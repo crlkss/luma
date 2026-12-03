@@ -39,6 +39,11 @@ export function useReleaseNotice(ready: boolean, canShow: boolean) {
 }
 
 export default function LumaReleaseSetting({release, show}: {release?: ReleaseInfo; show: () => void}) {
+  const [status,setStatus] = useState("");
+  const [checking,setChecking] = useState(false);
+  const bridge = typeof window === "undefined" ? undefined : (window as Window & {
+    multiversoDesktop?: {checkForUpdate?: () => Promise<{status:string;version?:string}>};
+  }).multiversoDesktop;
   if (!release) return null;
   const date = release.updatedAt && new Date(release.updatedAt);
   return <div className="release-setting">
@@ -46,6 +51,18 @@ export default function LumaReleaseSetting({release, show}: {release?: ReleaseIn
       {date && <> · Actualizado el <time dateTime={date.toISOString()}>{new Intl.DateTimeFormat("es-MX", {dateStyle:"long"}).format(date)}</time></>}
     </p>
     <button type="button" className="btn secondary" onClick={show}><Sparkles size={16}/> Ver novedades</button>
+    {bridge?.checkForUpdate && <button type="button" className="btn secondary" disabled={checking} onClick={async()=>{
+      setChecking(true);
+      setStatus("");
+      try {
+        const result=await bridge.checkForUpdate?.();
+        setStatus(result?.status==="current" ? "Tienes la última versión." :
+          result?.status==="available" ? `Luma ${result.version} está disponible.` :
+          result?.status==="busy" ? "Ya se está comprobando una actualización." : "No se pudo comprobar. Inténtalo de nuevo.");
+      } catch { setStatus("No se pudo comprobar. Inténtalo de nuevo."); }
+      finally { setChecking(false); }
+    }}>{checking?"Buscando…":"Buscar actualizaciones"}</button>}
+    {status && <p className="muted" role="status">{status}</p>}
   </div>;
 }
 
@@ -56,7 +73,7 @@ export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close
     node?.showModal();
     return () => {if (node?.open) node.close();};
   }, []);
-  const current = /(?:\.74\.14|android\.18)(?:-debug)?$/.test(release.version);
+  const current = /^(?:1\.0\.0(?:-debug)?|.*(?:\.74\.14|android\.18)(?:-debug)?)$/.test(release.version);
   const changes = current ? notes : [
     {icon:LibraryBig, title:"Biblioteca HTTPS", details:"Consulta la cobertura del catálogo en Ajustes → La biblioteca."},
     {icon:AudioLines, title:"Fuentes más rápidas", details:"La búsqueda muestra opciones conforme responden tus conectores."},

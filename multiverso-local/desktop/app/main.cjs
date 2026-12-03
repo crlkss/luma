@@ -10,6 +10,7 @@ const ROOT=app.isPackaged?process.resourcesPath:path.resolve(__dirname,'..');
 const DATA=path.join(app.getPath('appData'),'Multiverso');app.setPath('userData',DATA);fs.mkdirSync(DATA,{recursive:true});
 const updates=require('./luma-updates.cjs');
 let releaseInfo={version:app.getVersion(),updatedAt:null};
+let checkForUpdate=async()=>({status:'unavailable'});
 const discordPresence=require('./luma/discord.cjs').createDiscordPresence({dataDir:DATA});
 let discordMedia;
 
@@ -513,6 +514,7 @@ function waitFor(url,process,timeout=STARTUP_TIMEOUT,method='HEAD',headers,statu
 
 function trusted(event){if(event.sender!==win?.webContents||new URL(event.senderFrame.url).origin!==ORIGIN)throw new Error('Origen no permitido');}
 ipcMain.handle('luma:release-info',event=>{trusted(event);return releaseInfo;});
+ipcMain.handle('luma:check-for-update',event=>{trusted(event);return checkForUpdate(true);});
 
 function http(value){const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw new Error('Enlace de vídeo no permitido');return u.href;}
 
@@ -2223,7 +2225,7 @@ win=new BrowserWindow({width:1440,height:920,minWidth:800,minHeight:600,fullscre
  }
  await win.loadURL(ORIGIN);
  logStreamSync('web-navigation-ready',{ms:Math.round(performance.now()-visualStarted)});
- updates.startUpdates(win,install=>{
+ checkForUpdate=updates.startUpdates(win,install=>{
    installOnRestart=install;
    app.quit();
  },logStreamSync);

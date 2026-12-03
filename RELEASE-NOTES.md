@@ -1,3 +1,11 @@
+# Luma 1.0.0 para Windows
+
+- Primera versión estable de Luma Desktop.
+- El aviso de actualización consulta las publicaciones de GitHub y Ajustes incluye «Buscar actualizaciones».
+- La biblioteca integra Plex, archivos comunitarios y 15 películas y una serie en Biblioteca HTTPS.
+- El perfil sincronizado conserva los datos técnicos de cada reproducción y el aviso de novedades aparece al iniciar sesión tras actualizar.
+- Para actualizar esta edición de Windows, abre la publicación y ejecuta el instalador. La instalación automática requiere un certificado de firma.
+
 # Luma Desktop 1.0.0-rc.74.14 y Android 1.0.0-rc.74-android.18
 
 - **Bibliotecas Plex.** Conecta tu servidor desde Ajustes → La biblioteca para reproducir las películas y episodios disponibles en tu cuenta.

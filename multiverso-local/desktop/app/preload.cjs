@@ -3,6 +3,7 @@ let latestPlayerState={};
 ipcRenderer.on('player:state',(_,state)=>{if(state&&typeof state==='object')latestPlayerState=state;});
 contextBridge.exposeInMainWorld('multiversoDesktop',Object.freeze({
  releaseInfo:()=>ipcRenderer.invoke('luma:release-info'),
+ checkForUpdate:()=>ipcRenderer.invoke('luma:check-for-update'),
  ...(process.platform==='win32'?{discord:{
    status:()=>ipcRenderer.invoke('luma:discord:status'),
    setEnabled:enabled=>ipcRenderer.invoke('luma:discord:enabled',enabled),
