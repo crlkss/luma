@@ -26,6 +26,21 @@ Aporta enlaces del editor o de un espejo autorizado y documenta la licencia
 del medio. Los vídeos se sirven desde sus respectivos orígenes. Ajustes →
 La biblioteca muestra el inventario de TMDB y la cobertura de esta fuente.
 
+## Conectar una biblioteca Plex
+
+En Windows o Android, abre **Ajustes → La biblioteca** e introduce la raíz
+HTTPS del servidor Plex y un token de una cuenta con acceso. Luma busca
+la película o el episodio correspondiente y abre archivos que admiten
+reproducción directa con sus pistas integradas. La conexión se configura
+en cada dispositivo. La misma sección ofrece accesos a archivos comunitarios.
+
+Si tienes un perfil sincronizado, Luma guarda las dimensiones, el códec, el
+transporte y los idiomas detectados en la última reproducción de cada
+película o episodio. Utiliza el documento privado de progreso en Supabase.
+Las direcciones de los archivos y el token de Plex quedan en el dispositivo.
+
+## Actualizar el recuento de Biblioteca HTTPS
+
 `node media-library/refresh-coverage.cjs AAAA-MM-DD` vuelve a generar las
 cifras con las dos exportaciones diarias de [TMDB](https://developer.themoviedb.org/docs/daily-id-exports).
 El script escribe los inventarios locales de identificadores debajo de

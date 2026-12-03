@@ -61,8 +61,25 @@ final class Net {
         return result;
     }
 
+    JSONObject plex(HttpUrl url,String token,int timeout) throws Exception {
+        var request=new Request.Builder().url(url).header("Accept","application/json").header("X-Plex-Token",token)
+            .header("X-Plex-Client-Identifier","LumaAndroid").header("X-Plex-Product","Luma").build();
+        return new JSONObject(read(plexTransport(url).build(),request,timeout));
+    }
+
+    OkHttpClient.Builder plexTransport(HttpUrl origin) {
+        return client.newBuilder().cache(null).followRedirects(false).dns(host -> {
+            if(!host.equals(origin.host()))throw new java.net.UnknownHostException("El servidor Plex cambió de dominio");
+            return Dns.SYSTEM.lookup(host);
+        });
+    }
+
     private String read(Request request, int timeout) throws IOException {
-        var call = client.newCall(request);
+        return read(client, request, timeout);
+    }
+
+    private String read(OkHttpClient transport, Request request, int timeout) throws IOException {
+        var call = transport.newCall(request);
         call.timeout().timeout(Math.max(500, timeout), TimeUnit.MILLISECONDS);
         try (var response = call.execute()) {
             if (!response.isSuccessful() || response.body() == null) {

@@ -16,10 +16,12 @@ final class MobileApi {
         Map.entry("Misterio","Mystery"),Map.entry("Romance","Romance"),Map.entry("Suspenso","Thriller"),
         Map.entry("Terror","Horror"),Map.entry("Historias reales","Biography"),Map.entry("Realidades extrañas","Sci-Fi"));
     private final Services app;
+    private final Context context;
     private final MobileProviders providers;
     private final JSONArray catalogSamples;
 
     MobileApi(Context context) throws Exception {
+        this.context=context.getApplicationContext();
         app=Services.from(context);
         providers=new MobileProviders(context,app);
         try(var input=context.getAssets().open("catalog-samples.json");var output=new java.io.ByteArrayOutputStream()) {
@@ -43,6 +45,12 @@ final class MobileApi {
 
     private Object get(String route,List<String> parts,Uri uri) throws Exception {
         return switch(route) {
+            case "installed-release" -> {
+                var info=context.getPackageManager().getPackageInfo(context.getPackageName(),0);
+                yield new JSONObject().put("version",info.versionName).put("updatedAt",
+                    info.lastUpdateTime>info.firstInstallTime ? java.time.Instant.ofEpochMilli(info.lastUpdateTime).toString() : JSONObject.NULL);
+            }
+            case "plex-library" -> new JSONObject().put("connected",app.plex.connected());
             case "status" -> {
                 JSONObject status=app.sharedCatalog.status();
                 boolean tmdb=status.optBoolean("tmdb");
@@ -76,6 +84,7 @@ final class MobileApi {
 
     private JSONObject post(String route,JSONObject body) throws Exception {
         switch(route) {
+            case "plex-library" -> {return app.plex.configure(body);}
             case "resolve" -> {return new JSONObject().put("done",true).put("sources",providers.resolve(body)).put("errors",new JSONArray());}
             case "addon" -> {return providers.addon(body);}
             case "provider","provider-url","provider-toggle","provider-priority" -> providers.change(route,body);

@@ -76,6 +76,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private JSONObject media,segments,room;
     private JSONArray alternatives;
     private JSONObject finalProgress;
+    private JSONObject playbackFacts;
     private volatile TorrentPlayback torrent;
     private Uri source,subtitle,subtitleOriginal,audio;
     private String externalSubtitleLanguage;
@@ -466,13 +467,19 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         var network=new OkHttpDataSource.Factory(app.net.client);
         JSONObject selected=selectedSource();
         JSONObject headers=selected==null?null:selected.optJSONObject("requestHeaders");
-        if(headers!=null&&"https".equals(source.getScheme())){
+        String configuredPlexToken="";
+        if(selected!=null&&PlexLibrary.ID.equals(selected.optString("providerId")))
+            try{configuredPlexToken=app.plex.fileToken(okhttp3.HttpUrl.parse(source.toString()));}catch(Exception ignored){}
+        final String plexToken=configuredPlexToken;
+        if((headers!=null||!plexToken.isEmpty())&&"https".equals(source.getScheme())){
             okhttp3.HttpUrl origin=okhttp3.HttpUrl.parse(source.toString());
-            var mediaClient=app.net.client.newBuilder().addNetworkInterceptor(chain->{
+            var builder=plexToken.isEmpty()?app.net.client.newBuilder():app.net.plexTransport(origin);
+            var mediaClient=builder.addNetworkInterceptor(chain->{
                 var request=chain.request().newBuilder();
                 var target=chain.request().url();
                 if(target.scheme().equals(origin.scheme())&&target.host().equals(origin.host())&&target.port()==origin.port()){
-                    for(var names=headers.keys();names.hasNext();){
+                    if(!plexToken.isEmpty()&&target.equals(origin))request.header("X-Plex-Token",plexToken).header("X-Plex-Client-Identifier","LumaAndroid");
+                    if(headers!=null)for(var names=headers.keys();names.hasNext();){
                         String name=names.next(),value=headers.optString(name);
                         if(java.util.Set.of("accept","user-agent","referer","origin").contains(name.toLowerCase(java.util.Locale.ROOT))&&
                             value.length()<=512&&value.matches("[ -~]+"))request.header(name,value);
@@ -487,7 +494,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         var factory=new DefaultDataSource.Factory(this,network);
         mediaFactory=new DefaultMediaSourceFactory(()->current==null?factory.createDataSource():
             new PlaybackDataSource(factory.createDataSource(),current.dataSource()));
-        firstFrameSince=SystemClock.elapsedRealtime();rendered=false;
+        firstFrameSince=SystemClock.elapsedRealtime();rendered=false;playbackFacts=null;
         if(subtitles!=null)subtitles.setCues(java.util.Collections.emptyList());
         try{
             MediaItem.Builder item=new MediaItem.Builder().setUri(source);
@@ -665,12 +672,51 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     };
     @Override public void onRenderedFirstFrame(){
         handler.removeCallbacks(startupTimeout);
+        boolean first=!rendered;
         rendered=true;loading.setVisibility(View.GONE);
+        if(first){
+            playbackFacts=readPlaybackFacts();
+            if(playbackFacts!=null)save(true);
+        }
         long firstByte=initialTransfer==null?-1:initialTransfer.firstByteMs;
         getSharedPreferences("luma",MODE_PRIVATE).edit().putString("diagnostic",
             "Primer fotograma: "+(SystemClock.elapsedRealtime()-firstFrameSince)+" ms"+
             (firstByte>=0?"\nPrimer byte del medio: "+firstByte+" ms":"")+"\nReintentos: "+retries
             +"\nMemoria Java: "+((Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576)+" MiB").apply();
+    }
+
+    private JSONObject readPlaybackFacts(){
+        var video=player.getVideoFormat();
+        if(video==null||video.width<=0||video.height<=0||video.width>16384||video.height>16384)return null;
+        var audioLanguages=new java.util.TreeSet<String>();
+        var subtitleLanguages=new java.util.TreeSet<String>();
+        try{
+            for(var group:player.getCurrentTracks().getGroups()){
+                var languages=switch(group.getType()){
+                    case C.TRACK_TYPE_AUDIO -> audioLanguages;
+                    case C.TRACK_TYPE_TEXT -> subtitleLanguages;
+                    default -> null;
+                };
+                if(languages==null)continue;
+                for(int i=0;i<group.length&&languages.size()<16;i++){
+                    String code=group.getTrackFormat(i).language;
+                    if(code!=null&&!"und".equals(code)&&code.matches("(?i)[a-z]{2,3}(?:-[a-z0-9]{2,8})?"))languages.add(code);
+                }
+            }
+            JSONObject selected=selectedSource();
+            String kind=selected==null?"http":selected.optString("kind","http");
+            if(!java.util.Set.of("http","hls","dash","torrent").contains(kind))kind="http";
+            String mime=video.sampleMimeType;
+            String codec= mime==null ? "" : switch(mime){
+                case "video/avc" -> "h264";
+                case "video/hevc" -> "hevc";
+                default -> mime.substring(mime.indexOf('/')+1);
+            };
+            var facts=new JSONObject().put("transport",kind).put("width",video.width).put("height",video.height)
+                .put("audio",new JSONArray(audioLanguages)).put("subtitles",new JSONArray(subtitleLanguages));
+            if(codec.matches("(?i)[a-z0-9_.-]{1,32}"))facts.put("codec",codec);
+            return facts;
+        }catch(org.json.JSONException invalid){return null;}
     }
 
     private static final class InitialMediaTransfer implements TransferListener {
@@ -951,9 +997,21 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 .put("seconds",player.getCurrentPosition()/1000.0).put("duration",player.getDuration()/1000.0)
                 .put("updatedAt",java.time.Instant.now().toString()).put("media",media);
             if(season>=0)progress.put("season",season).put("episode",episode);
+            if(playbackFacts!=null)progress.put("playback",playbackFacts);
             finalProgress=progress;
             boolean cloud=app.together.connected()&&activeProfile.equals(app.together.profile());
-            app.writes.execute(()->app.store.put("progress:"+activeProfile,platform+":"+key,progress,cloud));
+            String bucket="progress:"+activeProfile, id=platform+":"+key;
+            String payload=progress.toString();
+            app.writes.execute(()->{
+                try{
+                    var saved=new JSONObject(payload);
+                    if(!saved.has("playback")){
+                        var previous=app.store.get(bucket,id);
+                        if(previous!=null)saved.put("playback",previous.optJSONObject("playback"));
+                    }
+                    app.store.put(bucket,id,saved,cloud);
+                }catch(org.json.JSONException ignored){}
+            });
         }catch(Exception ignored){}
     }
 

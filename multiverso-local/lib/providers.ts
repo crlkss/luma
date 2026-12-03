@@ -21,6 +21,7 @@ import {webDiagnostic,providerDiagnostics} from "./web-diagnostics";
 import { compatibleRelease, conflictsWithSeries, explicitlyWrongEpisode, matchesEpisodeFile } from "../desktop/app/episode-file.cjs";
 import type {ResolveRequest} from "./luma/connect";
 import {jellyfinSources} from "./jellyfin-playback";
+import {plexSources} from "./plex";
 import {cineHackExternal,isCineHackManifest} from "./cinehack";
 import {libraryId,librarySources} from "./open-media";
 import {createSourceLookupCache} from "./source-lookup-cache";
@@ -683,7 +684,12 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
   }).catch(()=>{
     if(!signal?.aborted)errors.push({provider:"Jellyfin",message:"La biblioteca no respondió a tiempo o su configuración es inválida."});
   }):undefined;
-  await Promise.all([personal,collectBounded(enabled.filter(provider=>!warm.has(provider.id)),resolve,{signal,pool,lane})]);
+  const plex=origin?plexSources(q,origin,signal).then(sources=>{
+    if(!signal?.aborted&&sources.length){lists.set("plex-library",sources);onPartial?.(result());}
+  }).catch(()=>{
+    if(!signal?.aborted)errors.push({provider:"Plex",message:"No se pudo consultar la biblioteca Plex conectada."});
+  }):undefined;
+  await Promise.all([personal,plex,collectBounded(enabled.filter(provider=>!warm.has(provider.id)),resolve,{signal,pool,lane})]);
   const final=result();
   webDiagnostic("sources-resolved",{operationId:q.operationId,count:final.sources.length,ms:Math.round(performance.now()-started),rssMiB:Math.round(process.memoryUsage.rss()/1048576)});
   return final;

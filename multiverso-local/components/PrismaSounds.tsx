@@ -84,13 +84,23 @@ export default function PrismaSounds() {
       cues[sound].forEach((frequency,index)=>tone(frequency,.12,.018,index*.065));
     };
     const unlock=()=>{if(enabled())void getContext()?.resume().catch(()=>{});};
+    const onRelease=()=>{
+      if(!enabled())return;
+      const audio=getContext();
+      if(!audio)return;
+      const chord=()=>{tone(392,.15,.010);tone(587.33,.18,.009,.07);tone(783.99,.20,.007,.15);};
+      if(audio.state==="running")chord();
+      else void audio.resume().then(chord).catch(()=>{});
+    };
     document.addEventListener("pointerdown",unlock,{passive:true,capture:true});
     document.addEventListener("click",onClick,true);
     window.addEventListener("luma:chat-sound",onChat);
+    window.addEventListener("luma:release-sound",onRelease);
     return()=>{
       document.removeEventListener("pointerdown",unlock,true);
       document.removeEventListener("click",onClick,true);
       window.removeEventListener("luma:chat-sound",onChat);
+      window.removeEventListener("luma:release-sound",onRelease);
       void context?.close().catch(()=>{});
     };
   },[]);

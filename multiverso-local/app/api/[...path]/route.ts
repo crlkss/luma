@@ -3,11 +3,12 @@ import { libraryId } from "@/lib/open-media";
 import { secret } from "@/lib/runtime-env";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { providerHealth,list, put, remove, ready, invalidateCache, deleteProfile, deleteProgress, deleteSeriesProgress } from "@/lib/db";
+import { db,providerHealth,list, put, remove, ready, invalidateCache, deleteProfile, deleteProgress, deleteSeriesProgress } from "@/lib/db";
 import {homeDiscoveryCategories} from "@/lib/home-discovery";
 import { catalog, detail, discoverCatalog, tmdb, searchCatalog, titleLogo, relatedTitles, seasonMetadata } from "@/lib/tmdb";
 import { localRequest, httpUrl, providerJson } from "@/lib/security";
 import { resolveSources } from "@/lib/providers";
+import {forgetPlex, plexConnection, savePlex} from "@/lib/plex";
 import {diagnosticOperation,webDiagnostic} from "@/lib/web-diagnostics";
 import { Platform, ProviderConfig } from "@/lib/types";
 import { addonResource, parseManifestUrl, validateManifest } from "@/lib/stremio";
@@ -64,6 +65,7 @@ async function handle(req: NextRequest) {
       return NextResponse.json(source,{headers:{"Cache-Control":"no-store"}});
     }
     if (req.method === "GET") {
+      if (action === "plex-library") return {connected:!!plexConnection()};
       if (action === "provider-health") return providerHealth()?.snapshot()??{health:[],metrics:[]};
       if (action === "title-logo") {
         const type=z.enum(["tv","movie"]).parse(parts[1]);
@@ -292,7 +294,16 @@ async function handle(req: NextRequest) {
         else await remove(`watchnotes:${profile}`,entry.key);
         return {ok:true};
       }
+      if (action === "plex-library") {
+        if (body.disconnect === true) await forgetPlex();
+        else {
+          const values=z.object({server:z.string().trim().min(1).max(300),token:z.string().trim().min(8).max(128)}).parse(body);
+          await savePlex(values.server,values.token);
+        }
+        return {connected:!!plexConnection()};
+      }
       if (action === "progress") {
+        const language = z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i);
         const v = z
           .object({
             profile: z.string().max(80),
@@ -301,11 +312,20 @@ async function handle(req: NextRequest) {
             seconds: z.number().min(0).finite(),
             duration: z.number().positive().finite(),
             media,
+            playback: z.object({
+              transport:z.enum(["http","hls","dash","torrent"]),
+              width:z.number().int().min(1).max(16384), height:z.number().int().min(1).max(16384),
+              codec:z.string().regex(/^[a-z0-9_.-]{1,32}$/i).optional(),
+              audio:z.array(language).max(16), subtitles:z.array(language).max(16),
+            }).optional(),
           })
           .parse(body);
         requireProfile(v.profile);
-        await put(`progress:${v.profile}`, `${v.platform || v.media.platform || "library"}:${v.key}`, {
+        const namespace=`progress:${v.profile}`, id=`${v.platform || v.media.platform || "library"}:${v.key}`;
+        const prior=v.playback ? undefined : db().prepare("SELECT json_extract(data,'$.playback') AS facts FROM documents WHERE namespace=? AND id=?").get(namespace,id);
+        await put(namespace, id, {
           ...v,
+          playback:v.playback ?? (typeof prior?.facts==="string" ? JSON.parse(prior.facts) : undefined),
           platform: v.platform || v.media.platform,
           season: v.key.split(":")[2] ? Number(v.key.split(":")[2]) : undefined,
           episode: v.key.split(":")[3] ? Number(v.key.split(":")[3]) : undefined,

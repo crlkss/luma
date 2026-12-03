@@ -17,6 +17,7 @@ final class Services {
     final Store store;
     final Vault vault;
     final Together together;
+    final PlexLibrary plex;
     final Catalog catalog;
     final SharedCatalog sharedCatalog;
     private final Context context;
@@ -37,6 +38,7 @@ final class Services {
         sharedCatalog=new SharedCatalog(net,store);
         catalog=new Catalog(net,store,sharedCatalog);
         together=new Together(context,net,vault,store);
+        plex=new PlexLibrary(this);
     }
     synchronized SharedCore core() throws Exception {
         if(shared==null) shared=new SharedCore(context,net);

@@ -9,7 +9,7 @@ import LumaGroups,{groupUnread,Unread,useGroupInbox} from "./LumaGroups";
 import {chatSound} from "@/lib/luma/chat";
 import type {SharedEpisode} from "@/lib/luma/social-client";
 import SetupGuide from "./SetupGuide";
-import LumaReleaseSetting from "./LumaReleaseSetting";
+import LumaReleaseSetting, {LumaReleaseNotice, useReleaseNotice} from "./LumaReleaseSetting";
 import LumaLibrarySetting from "./LumaLibrarySetting";
 import RecommendationShelves from "./RecommendationShelves";
 import GlobalSearch from "./GlobalSearch";
@@ -732,6 +732,16 @@ export default function Studio() {
   }
   const [nextEpisode,setNextEpisode]=useState<{from:string;episode:Episode}|null>(null);
   const preparedEpisode=useRef<{key:string;promise:Promise<Source[]>;sources?:Source[];preferredSourceId?:string;abort:AbortController}|null>(null);
+  useEffect(()=>{
+    const librariesChanged=()=>{
+      detailSources.current?.abort.abort();
+      detailSources.current=null;
+      preparedEpisode.current?.abort.abort();
+      preparedEpisode.current=null;
+    };
+    window.addEventListener("luma:library-changed",librariesChanged);
+    return()=>window.removeEventListener("luma:library-changed",librariesChanged);
+  },[]);
   const playingKey=playing?.key;
   const playingMedia=playing?.media;
   useEffect(()=>{
@@ -1086,6 +1096,7 @@ export default function Studio() {
       notify("Entrada eliminada del historial.");
     }catch(error){notify((error as Error).message);}
   }
+  const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen, !setupGuide && !panel && !playing && !selected);
   if(!profileChosen&&profilesLoaded)return <><WindowControls standalone/><ProfilePicker initial profiles={profiles} active={profile}
     onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/></>;
   if(!profilesLoaded&&!toast)return <main className="startup-loading"><WindowControls standalone/><span role="status" aria-label="Cargando"/></main>;
@@ -1093,6 +1104,7 @@ export default function Studio() {
     <>
       <div className="prisma-app" data-view={globalSearch?"search":platform?"platform":homeCategory?"category":homeTab}>
       <PrismaSounds/>
+      {releaseNotice.open && releaseNotice.release && <LumaReleaseNotice release={releaseNotice.release} close={()=>releaseNotice.setOpen(false)}/>}
 
       <header className="prisma-nav">
         <button className="prisma-brand" aria-label="Volver al inicio de Luma" onClick={()=>navigateHome("home")}>
@@ -1542,7 +1554,7 @@ export default function Studio() {
             <button className="secondary" onClick={()=>setPanel("references")}><ArrowUpRight size={16}/> Referencias</button>
           </div>
           <h3>Estado de Luma</h3>
-          <LumaReleaseSetting/>
+          <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)}/>
           <div className="settings-summary">
             <div>
               <Layers3 />
@@ -1588,7 +1600,7 @@ export default function Studio() {
             <TrackSettingsForm key={profile} profile={profile}/>
           </section>
           <section className="settings-section" id="settings-library" hidden={settingsTab!=="library"}>
-            <LumaLibrarySetting/>
+            <LumaLibrarySetting progress={progress}/>
           </section>
           <section className="settings-section" id="settings-sources" hidden={settingsTab!=="sources"}>
           <div className="settings-sources-header"><h3>Conectores</h3>

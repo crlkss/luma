@@ -43,7 +43,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    return {pip:!!initial?.pip,fullscreen:!!initial?.fullscreen,phase:'resolving',time:resume};
  }),[index,setIndex]=useState(0),[retry,setRetry]=useState(0),[fileIdx,setFileIdx]=useState<number|undefined>(),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null),latest=useRef<any>({time:resume}),lastSave=useRef(0),lastSavedPosition=useRef(""),queue=useRef(Promise.resolve()),resumeAt=useRef(resume),callback=useRef(onProgress);callback.current=onProgress;
- function save(){const s=latest.current;if(!(s.duration>0)||!Number.isFinite(s.time))return queue.current;const position=Math.max(0,Math.min(s.time,s.duration));const stamp=playKey+":"+Math.round(position);if(lastSavedPosition.current===stamp)return queue.current;lastSavedPosition.current=stamp;const parts=playKey.split(':');const record={key:playKey,platform:media.platform,seconds:position,duration:s.duration,media,updatedAt:new Date().toISOString(),season:parts[2]?Number(parts[2]):undefined,episode:parts[3]?Number(parts[3]):undefined};callback.current?.(record);queue.current=queue.current.then(async()=>{const r=await fetch('/api/progress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...record,profile}),keepalive:true});if(!r.ok)throw new Error('No se pudo guardar el progreso');}).catch(()=>{if(lastSavedPosition.current===stamp)lastSavedPosition.current='';});return queue.current;}
+ function save(){const s=latest.current;if(!(s.duration>0)||!Number.isFinite(s.time))return queue.current;const position=Math.max(0,Math.min(s.time,s.duration));const stamp=playKey+":"+Math.round(position)+":"+JSON.stringify(s.playbackFacts??null);if(lastSavedPosition.current===stamp)return queue.current;lastSavedPosition.current=stamp;const parts=playKey.split(':');const record={key:playKey,platform:media.platform,seconds:position,duration:s.duration,media,playback:s.playbackFacts,updatedAt:new Date().toISOString(),season:parts[2]?Number(parts[2]):undefined,episode:parts[3]?Number(parts[3]):undefined};callback.current?.(record);queue.current=queue.current.then(async()=>{const r=await fetch('/api/progress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...record,profile}),keepalive:true});if(!r.ok)throw new Error('No se pudo guardar el progreso');}).catch(()=>{if(lastSavedPosition.current===stamp)lastSavedPosition.current='';});return queue.current;}
  const startupToken=useRef<string|undefined>(undefined);
  const closing=useRef(false);
  const episodeSwitch=useRef(false);
@@ -52,9 +52,11 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
  useLayoutEffect(()=>{
    const off=bridge.onState((value:any)=>{
      if(closing.current||!startupToken.current||value.startupToken!==startupToken.current)return;
+     const newFacts=value.playbackFacts && latest.current.playbackFacts!==value.playbackFacts &&
+       JSON.stringify(latest.current.playbackFacts)!==JSON.stringify(value.playbackFacts);
      latest.current=value;
      setState(value);
-     if(Date.now()-lastSave.current>5000||value.phase==="ended"){
+     if(newFacts||Date.now()-lastSave.current>5000||value.phase==="ended"){
        lastSave.current=Date.now();
        void save();
      }

@@ -163,6 +163,7 @@ final class MobileProviders {
         String lookup = series?imdb+":"+season+":"+episode:imdb;
         String preferredLanguage = body.optString("preferredLanguage");
         var tasks = new ArrayList<Callable<JSONArray>>();
+        if(app.plex.connected())tasks.add(()->app.plex.resolve(body));
         JSONArray list=list();
         JSONArray found = new JSONArray();
         var ordered = new ArrayList<JSONObject>(list.length());

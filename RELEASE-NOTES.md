@@ -1,3 +1,10 @@
+# Luma Desktop 1.0.0-rc.74.14 y Android 1.0.0-rc.74-android.18
+
+- **Bibliotecas Plex.** Conecta tu servidor desde Ajustes → La biblioteca para reproducir las películas y episodios disponibles en tu cuenta.
+- **Archivos comunitarios.** La sección La biblioteca incluye Retina Latina, Filmoteca UNAM, Blender Video e Internet Archive. El índice abierto tiene 15 películas y una serie.
+- **Metadatos de reproducción.** Luma guarda en el perfil sincronizado la resolución, el códec y los idiomas que detectó al reproducir cada película o episodio.
+- **Aviso de novedades.** El resumen aparece al abrir el perfil por primera vez después de actualizar. Incluye una animación y un sonido breve que respeta el ajuste de efectos.
+
 # Luma 1.0.0-rc.74.13
 
 - Ajustes → La biblioteca muestra el recuento de 1.519.721 títulos de TMDB y cuántos tienen vídeo verificado en Biblioteca HTTPS.

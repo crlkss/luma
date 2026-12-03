@@ -109,6 +109,7 @@ async function verifySocial(evaluate,cdp){
 async function main(){
  const root=path.resolve(process.argv[2]), browser=process.argv[3], expected=process.argv[4]||"luma.";
  const social=process.argv.includes("--social");
+ const release=process.argv.includes("--release");
  const folder=await fs.mkdtemp(path.join(os.tmpdir(),"luma-ui-fixture-"));
  const p=await port(), debug=await port(), origin="http://127.0.0.1:"+p;
  const database=new DatabaseSync(path.join(folder,"multiverso.sqlite"));
@@ -146,9 +147,43 @@ async function main(){
    socket.send(JSON.stringify({id,method,params}));
   });
   const evaluate=async expression=>(await cdp("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true})).result.value;
+  const mockRelease=()=>evaluate(`(()=>{
+    window.multiversoDesktop={releaseInfo:async()=>({version:"1.0.0-rc.74.14",updatedAt:"2026-12-02T12:00:00Z"})};
+    window.releaseSoundCount=0;
+    window.addEventListener("luma:release-sound",()=>window.releaseSoundCount++);
+   })()`);
   await eventually(()=>evaluate(`document.querySelector('.profile-enter[aria-label="Perfil de prueba"]')?.getBoundingClientRect().width>0`));
+  if(release){
+   await mockRelease();
+   assert.equal(await evaluate("!!document.querySelector('.luma-release-notice')"),false);
+  }
   await evaluate(`document.querySelector('.profile-enter').click()`);
   await eventually(()=>evaluate(`document.querySelector('.prisma-brand span')?.textContent===${JSON.stringify(expected)}`));
+  if(release){
+   await eventually(()=>evaluate("document.querySelector('.luma-release-notice')?.open"));
+   assert.equal(await evaluate("document.querySelectorAll('.luma-release-notice li').length"),3);
+   assert.equal(await evaluate("window.releaseSoundCount"),1);
+   for(const [width,height] of [[1280,800],[393,765]]){
+    await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+    await eventually(()=>evaluate(`(()=>{
+     const rect=document.querySelector('.luma-release-notice').getBoundingClientRect();
+     return rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth;
+    })()`));
+   }
+   await evaluate("document.querySelector('.luma-release-notice button').click()");
+   assert.equal(await evaluate("localStorage.getItem('luma:seen-release')"),"1.0.0-rc.74.14");
+   await eventually(()=>evaluate("!document.querySelector('.luma-release-notice')"));
+   await cdp("Page.navigate",{url:address+"/?release-reload=1"});
+   await eventually(()=>evaluate("location.search.includes('release-reload=1') && !!document.querySelector('.profile-enter')"));
+   await mockRelease();
+   await evaluate("document.querySelector('.profile-enter').click()");
+   await eventually(()=>evaluate("!!document.querySelector('.prisma-brand')"));
+   await wait(650);
+   assert.equal(await evaluate("!!document.querySelector('.luma-release-notice')"),false);
+   assert.equal(await evaluate("window.releaseSoundCount"),0);
+   console.log("Aviso verificado después de entrar, en los dos tamaños y una vez por versión.");
+   return;
+  }
   if(social){await verifySocial(evaluate,cdp);return;}
   const point=await eventually(()=>evaluate(`(()=>{const card=document.querySelector('.home-continue .continue-card');if(!card)return;card.scrollIntoView({block:"center"});const rect=card.getBoundingClientRect();return {x:rect.left+20,y:rect.top+30};})()`));
   await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});

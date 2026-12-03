@@ -3,6 +3,7 @@ import { compareSources, diversifySources } from "@desktop/source-ranking";
 import {cineHackExternal} from "@desktop/cinehack";
 import { sourceMetadata } from "@desktop/source-metadata";
 import { trackLanguage } from "@desktop/track-language.cjs";
+import {plexChild, plexEditions, plexMatches} from "@desktop/luma/plex";
 import { playbackSourceLabel } from "@desktop/luma/playback-labels";
 import { latestByTitle, isFinished } from "@desktop/watch-progress";
 import { tasteSeeds, recommendationRows } from "@desktop/recommendations";
@@ -18,6 +19,9 @@ Object.assign(globalThis, {
         let result;
         switch (name) {
             case "track-languages": result = args[0].map(({language,label})=>trackLanguage(language,label)); break;
+            case "plex-matches": result=plexMatches(args[0],args[1]);break;
+            case "plex-child": result=plexChild(args[0],args[1],args[2],args[3]??undefined)??null;break;
+            case "plex-editions": result=plexEditions(args[0],args[1],"Plex · Biblioteca compartida");break;
             case "source-labels": result = args[0].map(source=>{
                 const details=playbackSourceLabel({...source,languages:[]});
                 return {...details, languages:source.languages||[]};

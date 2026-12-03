@@ -1102,6 +1102,17 @@ async function play(payload){
  if(e.event==='playback-restart'&&!firstDecodeReported){
    firstDecodeReported=true;
    if(httpPlayback)healthStore()?.recordFrame(mediaCatalogKey(payload),source,performance.now()-mediaOpenedAt);
+   void Promise.all(['video-params','video-codec','track-list'].map(name=>confirmedCommand(['get_property',name]).catch(()=>null)))
+     .then(([video,codec,tracks])=>{
+       if(generation!==playGeneration||!video||!Number.isInteger(video.w)||!Number.isInteger(video.h)||video.w<1||video.h<1)return;
+       const {trackLanguage}=require('./track-language.cjs');
+       const languages=type=>[...new Set((tracks||[]).filter(track=>track.type===type&&!track.external)
+         .map(track=>trackLanguage(track.lang,track.title)).filter(code=>code!=='und'&&/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(code)))].sort().slice(0,16);
+       const videoCodec=tracks?.find(track=>track.type==='video'&&track.selected)?.codec||codec;
+       publish({playbackFacts:{transport:source.kind,width:video.w,height:video.h,
+         codec:typeof videoCodec==='string'&&/^[a-z0-9_.-]{1,32}$/i.test(videoCodec)?videoCodec:undefined,
+         audio:languages('audio'),subtitles:languages('sub')}});
+     }).catch(()=>{});
    logStreamSync('mpv-open-to-frame',{generation,ms:Math.round(performance.now()-mediaOpenedAt)});
    logStreamSync('play-to-first-frame',{generation,ms:Math.round(performance.now()-playbackStarted),transport:source.kind});
  }
@@ -2206,17 +2217,12 @@ win=new BrowserWindow({width:1440,height:920,minWidth:800,minHeight:600,fullscre
  },204,35)]);
  logStreamSync('web-ready',{ms:Math.round(performance.now()-webStarted),nextPresent:true});
  const visualStarted=performance.now();
- let announceRelease=false;
  if(app.isPackaged){
-   try{
-     const {announce,...info}=updates.installedRelease(DATA,existingInstallation);
-     releaseInfo=info;
-     announceRelease=announce;
-   }catch(error){logStreamSync('installed-release-store-failed',{code:error.code});}
+   try{releaseInfo=updates.installedRelease(DATA,existingInstallation);}
+   catch(error){logStreamSync('installed-release-store-failed',{code:error.code});}
  }
  await win.loadURL(ORIGIN);
  logStreamSync('web-navigation-ready',{ms:Math.round(performance.now()-visualStarted)});
- if(announceRelease)void updates.showInstalledRelease(win,releaseInfo.version).catch(()=>{});
  updates.startUpdates(win,install=>{
    installOnRestart=install;
    app.quit();

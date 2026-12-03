@@ -44,6 +44,20 @@
         "credit": "Durian Open Movie Project / Blender Foundation",
         "license": "CC BY 3.0",
         "evidence": "https://durian.blender.org/about/"
+      },
+      {
+        "id": "blender-peertube-45745",
+        "name": "Sintel · 1080p · Blender Video",
+        "origin": "blender-peertube",
+        "url": "https://video.blender.org/object-storage/web_videos/0eb052d0-fd51-43e6-aa33-ecdbf77a5d40-818.mp4",
+        "quality": 1080,
+        "sizeBytes": 239096915,
+        "languages": [
+          "en"
+        ],
+        "credit": "Blender Foundation / Blender Studio",
+        "license": "CC BY 3.0",
+        "evidence": "https://durian.blender.org/about/"
       }
     ],
     "movie:133701": [
@@ -92,6 +106,18 @@
         "credit": "Peach Open Movie Project / Blender Foundation",
         "license": "CC BY 3.0",
         "evidence": "https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm"
+      },
+      {
+        "id": "blender-peertube-10378",
+        "name": "Big Buck Bunny (60 fps) · 1080p · Blender Video",
+        "origin": "blender-peertube",
+        "url": "https://video.blender.org/object-storage/web_videos/6402b77c-b61f-4a06-96ca-c8420a2becf4-1080.mp4",
+        "quality": 1080,
+        "sizeBytes": 276266905,
+        "languages": [],
+        "credit": "Blender Foundation / Blender Studio",
+        "license": "CC BY",
+        "evidence": "https://video.blender.org/w/6402b77c-b61f-4a06-96ca-c8420a2becf4"
       }
     ],
     "movie:9761": [
@@ -150,6 +176,18 @@
         "credit": "Andy Goralczyk / Blender Foundation",
         "license": "CC BY 4.0",
         "evidence": "https://commons.wikimedia.org/wiki/File%3ASpring_-_Blender_Open_Movie.webm"
+      },
+      {
+        "id": "blender-peertube-593048",
+        "name": "Spring · 1080p · Blender Video",
+        "origin": "blender-peertube",
+        "url": "https://video.blender.org/object-storage/web_videos/3d95fb3d-c866-42c8-9db1-fe82f48ccb95-804.mp4",
+        "quality": 1080,
+        "sizeBytes": 110388897,
+        "languages": [],
+        "credit": "Blender Foundation / Blender Studio",
+        "license": "CC BY",
+        "evidence": "https://video.blender.org/w/3d95fb3d-c866-42c8-9db1-fe82f48ccb95"
       }
     ],
     "movie:253777": [
@@ -400,6 +438,34 @@
         "credit": "Germán Doin y el equipo de La Educación Prohibida",
         "license": "CC BY-NC-SA 3.0",
         "evidence": "https://educacionprohibida.com/?p=legales&l=es"
+      }
+    ],
+    "movie:406956": [
+      {
+        "id": "blender-peertube-406956",
+        "name": "Caminandes: Llamigos · 1080p · Blender Video",
+        "origin": "blender-peertube",
+        "url": "https://video.blender.org/object-storage/web_videos/23f3ef79-15dc-44c5-aa45-cf92e78a4509-1080.mp4",
+        "quality": 1080,
+        "sizeBytes": 50940366,
+        "languages": [],
+        "credit": "Blender Foundation / Blender Studio",
+        "license": "CC BY",
+        "evidence": "https://video.blender.org/w/23f3ef79-15dc-44c5-aa45-cf92e78a4509"
+      }
+    ],
+    "movie:420577": [
+      {
+        "id": "blender-peertube-420577",
+        "name": "Glass Half · 1080p · Blender Video",
+        "origin": "blender-peertube",
+        "url": "https://video.blender.org/object-storage/web_videos/64222c8a-c4c7-4b3b-9850-7fb2078edcf6-1080.mp4",
+        "quality": 1080,
+        "sizeBytes": 41836933,
+        "languages": [],
+        "credit": "Blender Foundation / Blender Studio",
+        "license": "CC BY",
+        "evidence": "https://video.blender.org/w/64222c8a-c4c7-4b3b-9850-7fb2078edcf6"
       }
     ]
   },

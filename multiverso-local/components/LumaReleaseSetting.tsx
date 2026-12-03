@@ -1,28 +1,75 @@
 "use client";
 
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
+import {AudioLines, LibraryBig, Sparkles} from "lucide-react";
 
 type ReleaseInfo = {version: string; updatedAt: string | null};
 
-export default function LumaReleaseSetting() {
-  const [release, setRelease] = useState<ReleaseInfo>();
-  useEffect(() => {
-    const bridge = (window as Window & {
-      multiversoDesktop?: {releaseInfo?: () => Promise<ReleaseInfo>};
-    }).multiversoDesktop;
-    let mounted = true;
-    void bridge?.releaseInfo?.().then(info => {
-      if (mounted) setRelease(info);
-    }).catch(() => {});
-    return () => { mounted = false; };
-  }, []);
-  if (!release) return null;
+const notes = [
+  {icon:LibraryBig, title:"Más bibliotecas", details:"Conecta tu servidor Plex y explora archivos de cine abierto."},
+  {icon:AudioLines, title:"Pistas detectadas al reproducir", details:"Luma guarda la resolución, el códec y los idiomas detectados en tu perfil sincronizado."},
+  {icon:Sparkles, title:"Novedades al entrar", details:"Después de actualizar, verás este resumen al abrir tu perfil."},
+];
 
+export function useReleaseNotice(ready: boolean, canShow: boolean) {
+  const [release, setRelease] = useState<ReleaseInfo>();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    const bridge = (window as Window & {multiversoDesktop?: {releaseInfo?: () => Promise<ReleaseInfo>}}).multiversoDesktop;
+    const request = bridge?.releaseInfo?.() ?? (document.documentElement.classList.contains("luma-android")
+      ? fetch("/api/installed-release", {signal:controller.signal}).then(response => response.ok ? response.json() : undefined)
+      : Promise.resolve(undefined));
+    void request.then(info => {if (!controller.signal.aborted) setRelease(info);}).catch(() => {});
+    return () => controller.abort();
+  }, [ready]);
+  useEffect(() => {
+    if (!ready || !canShow || !release?.updatedAt) return;
+    const key = "luma:seen-release";
+    try {if (localStorage.getItem(key) === release.version) return;} catch {}
+    const timer = window.setTimeout(() => {
+      try {localStorage.setItem(key, release.version);} catch {}
+      setOpen(true);
+      window.dispatchEvent(new Event("luma:release-sound"));
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [ready, canShow, release]);
+  return {release, open, setOpen};
+}
+
+export default function LumaReleaseSetting({release, show}: {release?: ReleaseInfo; show: () => void}) {
+  if (!release) return null;
   const date = release.updatedAt && new Date(release.updatedAt);
-  return <p className="muted">
-    <strong>Luma {release.version}</strong>
-    {date && <> · Actualizado el <time dateTime={date.toISOString()}>
-      {new Intl.DateTimeFormat("es-MX", {dateStyle: "long"}).format(date)}
-    </time></>}
-  </p>;
+  return <div className="release-setting">
+    <p className="muted"><strong>Luma {release.version}</strong>
+      {date && <> · Actualizado el <time dateTime={date.toISOString()}>{new Intl.DateTimeFormat("es-MX", {dateStyle:"long"}).format(date)}</time></>}
+    </p>
+    <button type="button" className="btn secondary" onClick={show}><Sparkles size={16}/> Ver novedades</button>
+  </div>;
+}
+
+export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close: () => void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    node?.showModal();
+    return () => {if (node?.open) node.close();};
+  }, []);
+  const current = /(?:\.74\.14|android\.18)(?:-debug)?$/.test(release.version);
+  const changes = current ? notes : [
+    {icon:LibraryBig, title:"Biblioteca HTTPS", details:"Consulta la cobertura del catálogo en Ajustes → La biblioteca."},
+    {icon:AudioLines, title:"Fuentes más rápidas", details:"La búsqueda muestra opciones conforme responden tus conectores."},
+  ];
+  return <dialog ref={dialog} className="luma-release-notice" aria-labelledby="luma-release-heading" onCancel={event => {event.preventDefault();close();}}>
+    <div className="release-heading">
+      <img src="/prisma-mark.svg" alt="" width={30} height={30}/>
+      <span>Luma {release.version}</span>
+      <h2 id="luma-release-heading">Novedades de Luma</h2>
+    </div>
+    <ul>{changes.map(({icon:Icon,title,details}) => <li key={title}>
+      <Icon size={19} aria-hidden="true"/><div><strong>{title}</strong><p>{details}</p></div>
+    </li>)}</ul>
+    <button type="button" className="btn primary" onClick={close} autoFocus>Continuar</button>
+  </dialog>;
 }

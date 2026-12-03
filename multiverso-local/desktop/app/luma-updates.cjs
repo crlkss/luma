@@ -3,35 +3,20 @@ const path = require('node:path');
 const {app, dialog, shell} = require('electron');
 const {gt, valid} = require('semver');
 
-const releaseNotes = {
-  '1.0.0-rc.74.11': 'Las fuentes directas se consultan antes, el reproductor puede reutilizar las listas HLS de inicio y Sintel tiene una fuente adicional con subtítulos en español latinoamericano.',
-  '1.0.0-rc.74.12': 'Biblioteca HTTPS agrupa las copias verificadas en una sola fuente. Luma también puede avisarte cuando hay un instalador nuevo en GitHub.',
-  '1.0.0-rc.74.13': 'La biblioteca muestra en Ajustes cuántos títulos de TMDB tienen vídeo verificado y cuántos faltan. Biblioteca HTTPS incorpora películas y sus primeros episodios.',
-};
-
 function installedRelease(dataDir, existingInstallation) {
   const version = app.getVersion();
   const file = path.join(dataDir, 'luma-installed-release.json');
   let previous;
   try { previous = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-  if (previous?.version === version) return {...previous, announce: false};
+  if (previous?.version === version) return previous;
 
   const updated = previous
     ? valid(version) && valid(previous.version) && gt(version, previous.version)
     : existingInstallation;
   const info = {version, updatedAt: updated ? new Date().toISOString() : null};
-  // Persist before opening the notice to avoid showing it on normal relaunches.
   fs.writeFileSync(file + '.tmp', JSON.stringify(info), 'utf8');
   fs.renameSync(file + '.tmp', file);
-  return {...info, announce: Boolean(updated)};
-}
-
-function showInstalledRelease(window, version) {
-  return dialog.showMessageBox(window, {
-    type: 'info', title: 'Novedades de Luma', message: `Luma se actualizó a la versión ${version}`,
-    detail: releaseNotes[version] || 'Ya estás usando la nueva versión. Puedes consultar la versión instalada en Ajustes → General.',
-    buttons: ['Entendido'], defaultId: 0,
-  });
+  return info;
 }
 
 function startUpdates(window, restart, report) {
@@ -140,4 +125,4 @@ function schedule(window, check) {
   });
 }
 
-module.exports = {installedRelease, showInstalledRelease, startUpdates};
+module.exports = {installedRelease, startUpdates};

@@ -106,6 +106,15 @@ export type Progress = {
   duration: number;
   updatedAt: string;
   media: Media;
+  playback?: PlaybackFacts;
+};
+export type PlaybackFacts = {
+  transport: Source["kind"];
+  width: number;
+  height: number;
+  codec?: string;
+  audio: string[];
+  subtitles: string[];
 };
 export const platforms: {
   id: Platform;
