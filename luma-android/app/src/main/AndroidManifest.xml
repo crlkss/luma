@@ -1,12 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-feature android:name="android.software.leanback" android:required="false"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:label="Luma" android:icon="@drawable/ic_luma"
+        android:banner="@drawable/luma_tv_banner"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/LumaTheme">
         <activity android:name=".PlayerActivity" android:exported="false"
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
         <activity android:name=".MainActivity" android:exported="false"/>
+        <activity android:name=".TvBrowseActivity" android:exported="true" android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".CapacitorActivity" android:exported="true" android:theme="@style/LumaShellTheme"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|locale|layoutDirection|navigation"
             android:windowSoftInputMode="adjustResize">

@@ -1,10 +1,11 @@
-# Luma 1.0.0 para Windows
+# Luma 1.0.0
 
 - Primera versión estable de Luma Desktop.
 - El aviso de actualización consulta las publicaciones de GitHub y Ajustes incluye «Buscar actualizaciones».
 - La biblioteca integra Plex, archivos comunitarios y 15 películas y una serie en Biblioteca HTTPS.
 - El perfil sincronizado conserva los datos técnicos de cada reproducción y el aviso de novedades aparece al iniciar sesión tras actualizar.
 - Para actualizar esta edición de Windows, abre la publicación y ejecuta el instalador. La instalación automática requiere un certificado de firma.
+- Android y Android TV comparten el APK firmado. En TV, Jetpack Compose adapta los perfiles, el catálogo, la búsqueda y la elección de episodios y fuentes al mando. Media3 conserva los controles de reproducción, audio y subtítulos.
 
 # Luma Desktop 1.0.0-rc.74.14 y Android 1.0.0-rc.74-android.18
 

@@ -29,8 +29,18 @@ final class PlayerControls {
 
     static void pressable(View view, int color, int radius) {
         Context context = view.getContext();
+        Drawable background=shape(context,color,radius);
+        if(context instanceof Activity activity&&activity.getIntent().getBooleanExtra("television",false)){
+            view.setFocusable(true);
+            var focused=shape(context,0xd94c4c4c,radius);
+            focused.setStroke(dp(context,2),Color.WHITE);
+            var states=new StateListDrawable();
+            states.addState(new int[]{android.R.attr.state_focused},focused);
+            states.addState(new int[0],background);
+            background=states;
+        }
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x38ffffff),
-            shape(context, color, radius), shape(context, Color.WHITE, radius)));
+            background, shape(context, Color.WHITE, radius)));
         if(ValueAnimator.areAnimatorsEnabled()){
             var states=new android.animation.StateListAnimator();
             states.addState(new int[]{android.R.attr.state_pressed},pressScale(.92f,65));

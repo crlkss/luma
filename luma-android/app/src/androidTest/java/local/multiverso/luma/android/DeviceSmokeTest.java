@@ -117,6 +117,34 @@ public class DeviceSmokeTest {
         }
     }
 
+    @Test public void televisionPlaybackAcceptsRemotePauseAndPlay() throws Exception {
+        var runner=InstrumentationRegistry.getInstrumentation();
+        Context target=runner.getTargetContext();
+        File media=File.createTempFile("luma-tv-validation-",".mp4",target.getCacheDir());
+        try{
+            copyAsset(runner.getContext(),"validation.mp4",media);
+            var playback=new Intent(target,PlayerActivity.class).putExtra("fixturePath",media.getAbsolutePath())
+                .putExtra("television",true).putExtra("profile","default")
+                .putExtra("media",new org.json.JSONObject().put("id",888112).put("type","movie").put("title","Prueba TV").toString())
+                .putExtra("sources","[]");
+            var diagnostic=target.getSharedPreferences("luma",Context.MODE_PRIVATE);
+            diagnostic.edit().remove("diagnostic").commit();
+            try(var player=ActivityScenario.<PlayerActivity>launch(playback)){
+                long deadline=SystemClock.elapsedRealtime()+15000;
+                while(!diagnostic.contains("diagnostic")&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
+                assertTrue("Media3 no mostró el primer fotograma en TV",diagnostic.contains("diagnostic"));
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+                player.onActivity(screen->assertFalse(
+                    findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+                player.onActivity(screen->assertTrue(
+                    findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
+            }
+        }finally{
+            media.delete();
+        }
+    }
+
     @Test public void identityAndNativePlayback() throws Exception {
         var runner=InstrumentationRegistry.getInstrumentation();
         Context target=runner.getTargetContext();

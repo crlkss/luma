@@ -115,10 +115,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private float startBrightness,startVolume;
     private long startPosition, gesturePosition;
     private int gesture;
+    private boolean television;
     private DefaultMediaSourceFactory mediaFactory;
 
     @Override public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
+        television=getIntent().getBooleanExtra("television",false);
         source=getIntent().getData();
         if(source==null&&BuildConfig.DEBUG&&getIntent().hasExtra("fixturePath"))
             source=Uri.fromFile(new java.io.File(getIntent().getStringExtra("fixturePath")));
@@ -155,6 +157,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             return insets;
         });
         setContentView(root);
+        if(television)playButton.requestFocus();
         Window window=getWindow();window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(Build.VERSION.SDK_INT>=30){
             var controller=window.getInsetsController();
@@ -366,7 +369,33 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void scheduleHide(){
         handler.removeCallbacks(hideControls);
         if(controlsVisible&&player!=null&&player.isPlaying()&&activeMenu==null&&!scrubbing)
-            handler.postDelayed(hideControls,3300);
+            handler.postDelayed(hideControls,television?6500:3300);
+    }
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        if(!television||player==null||activeMenu!=null)return super.dispatchKeyEvent(event);
+        int key=event.getKeyCode();
+        if(event.getAction()==android.view.KeyEvent.ACTION_DOWN){
+            switch(key){
+                case android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {togglePlayback();setControls(true);return true;}
+                case android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> {player.play();setControls(true);return true;}
+                case android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> {player.pause();setControls(true);return true;}
+                case android.view.KeyEvent.KEYCODE_MEDIA_REWIND,android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    seekBy(key==android.view.KeyEvent.KEYCODE_MEDIA_REWIND?-10000:10000);
+                    setControls(true);return true;
+                }
+                case android.view.KeyEvent.KEYCODE_DPAD_UP,android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT,android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if(!controlsVisible){setControls(true);playButton.requestFocus();return true;}
+                    scheduleHide();
+                }
+                case android.view.KeyEvent.KEYCODE_DPAD_CENTER,android.view.KeyEvent.KEYCODE_ENTER -> {
+                    if(!controlsVisible){setControls(true);playButton.requestFocus();return true;}
+                    scheduleHide();
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private void setControls(boolean show){
@@ -1040,11 +1069,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     @Override public void onUserLeaveHint(){
         super.onUserLeaveHint();
-        if(player!=null&&player.isPlaying())pip();
+        if(!television&&player!=null&&player.isPlaying())pip();
     }
 
     private void pip(){
-        if(player==null||!getPackageManager().hasSystemFeature("android.software.picture_in_picture")||isInPictureInPictureMode())return;
+        if(television||player==null||!getPackageManager().hasSystemFeature("android.software.picture_in_picture")||isInPictureInPictureMode())return;
         try{
             enterPictureInPictureMode(pipParams());
         }catch(IllegalStateException|IllegalArgumentException ignored){}
