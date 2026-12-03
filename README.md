@@ -23,6 +23,10 @@ Aporta enlaces del editor o de un espejo autorizado y documenta la licencia
 del medio. El índice inicial cubre tres títulos con cinco enlaces de vídeo.
 Los vídeos se sirven desde sus respectivos orígenes.
 
+Desde `multiverso-local`, ejecuta `node media-library/verify.cjs` para
+reprobar las fuentes con mpv. Puedes pasar claves concretas o indicar otro
+binario en `LUMA_MPV`.
+
 ## Compilar Desktop
 
 Instala las dependencias en `multiverso-local` y en `multiverso-local/desktop/app`
