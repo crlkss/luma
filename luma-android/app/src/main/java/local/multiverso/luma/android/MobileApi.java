@@ -1,0 +1,423 @@
+package local.multiverso.luma.android;
+
+import android.content.Context;
+import android.net.Uri;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+
+final class MobileApi {
+    private static final Object PROFILE_LOCK=new Object();
+    private static final Map<String,String> GENRES=Map.ofEntries(Map.entry("Acción","Action"),Map.entry("Animación","Animation"),
+        Map.entry("Anime","Animation"),Map.entry("Aventura","Adventure"),Map.entry("Comedia","Comedy"),Map.entry("Crimen","Crime"),
+        Map.entry("Ciencia ficción","Sci-Fi"),Map.entry("Drama","Drama"),Map.entry("Documentales","Documentary"),
+        Map.entry("Familia","Family"),Map.entry("Fantasía","Fantasy"),Map.entry("Giros inesperados","Thriller"),
+        Map.entry("Misterio","Mystery"),Map.entry("Romance","Romance"),Map.entry("Suspenso","Thriller"),
+        Map.entry("Terror","Horror"),Map.entry("Historias reales","Biography"),Map.entry("Realidades extrañas","Sci-Fi"));
+    private final Services app;
+    private final MobileProviders providers;
+    private final JSONArray catalogSamples;
+
+    MobileApi(Context context) throws Exception {
+        app=Services.from(context);
+        providers=new MobileProviders(context,app);
+        try(var input=context.getAssets().open("catalog-samples.json");var output=new java.io.ByteArrayOutputStream()) {
+            byte[] buffer=new byte[4096];
+            for(int count;(count=input.read(buffer))!=-1;)output.write(buffer,0,count);
+            catalogSamples=new JSONArray(output.toString("UTF-8"));
+        }
+    }
+
+    Object handle(String method,Uri uri,JSONObject body) throws Exception {
+        List<String> parts=uri.getPathSegments();
+        if(parts.size()<2||!parts.get(0).equals("api"))throw new IllegalArgumentException("Ruta inválida.");
+        String route=parts.get(1);
+        return switch(method) {
+            case "GET" -> get(route,parts,uri);
+            case "POST" -> post(route,body);
+            case "DELETE" -> delete(route,parts,uri);
+            default -> throw new IllegalArgumentException("Operación no disponible.");
+        };
+    }
+
+    private Object get(String route,List<String> parts,Uri uri) throws Exception {
+        return switch(route) {
+            case "status" -> {
+                JSONObject status=app.sharedCatalog.status();
+                boolean tmdb=status.optBoolean("tmdb");
+                yield new JSONObject().put("database",true).put("tmdb",tmdb).put("catalog",tmdb?"TMDB":"Cinemeta")
+                    .put("region","MX").put("tvdbConfigured",status.optBoolean("tvdb"));
+            }
+            case "state" -> state(query(uri,"profile","default"));
+            case "discovery","catalog","search" -> catalog(route,uri);
+            case "detail" -> detail(parts.get(2),parts.get(3),uri);
+            case "season" -> {
+                long id=Long.parseLong(parts.get(2));
+                int number=Integer.parseInt(parts.get(3));
+                if(id>0&&id<1_000_000_000&&app.sharedCatalog.status().optBoolean("tmdb")){
+                    try{yield app.sharedCatalog.season(id,number);}catch(Exception unavailable){}
+                }
+                yield season(detail("tv",parts.get(2),uri),number);
+            }
+            case "title-logo" -> {
+                long id=Long.parseLong(parts.get(3));
+                if(id>0&&id<1_000_000_000&&app.sharedCatalog.status().optBoolean("tmdb")){
+                    try{yield new JSONObject().put("logo",app.sharedCatalog.logo(parts.get(2),id));}catch(Exception unavailable){}
+                }
+                yield new JSONObject().put("logo",detail(parts.get(2),parts.get(3),uri).optString("logo"));
+            }
+            case "recommendations" -> new JSONObject().put("items",recommend(parts.get(2),parts.get(3),uri));
+            case "provider-health" -> new JSONObject().put("health",new JSONArray()).put("metrics",new JSONArray());
+            case "playback-segments" -> new JSONObject().put("segments",new JSONArray());
+            default -> throw new NoSuchElementException("La función no está disponible en esta versión de Android.");
+        };
+    }
+
+    private JSONObject post(String route,JSONObject body) throws Exception {
+        switch(route) {
+            case "resolve" -> {return new JSONObject().put("done",true).put("sources",providers.resolve(body)).put("errors",new JSONArray());}
+            case "addon" -> {return providers.addon(body);}
+            case "provider","provider-url","provider-toggle","provider-priority" -> providers.change(route,body);
+            case "setup-guide" -> app.store.put("setup-guide","welcome",ok());
+            case "refresh" -> {}
+            case "profile" -> saveProfile(body);
+            case "family" -> {return family(body);}
+            case "watchlist","watchnote","progress" -> saveDocument(route,body);
+            case "library" -> {
+                if(!body.optBoolean("authorized"))throw new IllegalArgumentException("Confirma que tienes acceso al vídeo.");
+                Net.https(body.getString("url"));
+                if(!body.optString("subtitle").isBlank())Net.https(body.getString("subtitle"));
+                long id=System.currentTimeMillis();
+                JSONObject media=new JSONObject().put("type","movie").put("id",id).put("title",body.getString("title"))
+                    .put("overview","").put("poster","").put("backdrop","").put("rating",0).put("year","");
+                if(body.has("platform"))media.put("platform",body.getString("platform"));
+                JSONObject source=new JSONObject().put("id","own-"+id).put("name","Biblioteca personal")
+                    .put("kind","direct").put("priority",10).put("mediaKey","movie:"+id).put("url",body.getString("url"));
+                if(!body.optString("subtitle").isBlank())source.put("subtitles",new JSONArray().put(
+                    new JSONObject().put("url",body.getString("subtitle")).put("lang","es").put("label","Español")));
+                providers.change("provider",source);
+                app.store.put("library",Long.toString(id),media);
+                return ok().put("media",media);
+            }
+            default -> throw new NoSuchElementException("La función no está disponible en esta versión de Android.");
+        }
+        return ok();
+    }
+
+    private JSONObject delete(String route,List<String> parts,Uri uri) throws Exception {
+        switch(route) {
+            case "provider" -> providers.change("delete",new JSONObject().put("id",parts.get(2)));
+            case "profile" -> {
+                JSONObject target=app.store.get("profiles",parts.get(2));
+                if(target==null || target.optBoolean("cloud") || profiles().length()<2)
+                    throw new IllegalArgumentException("Este perfil no se puede borrar desde aquí.");
+                app.store.put("profiles",parts.get(2),null);
+            }
+            case "progress" -> {
+                String id=profileNamespace(query(uri,"profile","default"));
+                String bucket="progress:"+id,scope=query(uri,"scope","library"),series=query(uri,"series","");
+                if(series.isEmpty())app.store.put(bucket,scope+":"+query(uri,"key",""),null,isCloud(id));
+                else {
+                    JSONArray records=app.store.list(bucket);
+                    for(int i=0;i<records.length();i++) {
+                        JSONObject item=records.getJSONObject(i);
+                        String key=item.optString("key"), platform=item.optString("platform","library");
+                        if(key.startsWith("tv:"+series+":")&&scope.equals(platform))app.store.put(bucket,platform+":"+key,null,isCloud(id));
+                    }
+                }
+            }
+            case "library" -> app.store.put("library",parts.get(2),null);
+            default -> throw new NoSuchElementException("Operación no disponible.");
+        }
+        return ok();
+    }
+
+    private JSONObject catalog(String route,Uri uri) throws Exception {
+        int page=Math.max(1,Math.min(500,Integer.parseInt(query(uri,"page","1"))));
+        String query=query(uri,"q","").trim(), facet=query(uri,"facet","");
+        String type=query(uri,"type","tv"), genre=GENRES.getOrDefault(facet,"");
+        if(!route.equals("search")&&query.isBlank()&&app.sharedCatalog.status().optBoolean("tmdb")){
+            try{
+                JSONObject shared=app.sharedCatalog.browse(type,query(uri,"platform",""),facet,page);
+                if(shared!=null)return shared;
+            }catch(Exception unavailable){}
+        }
+        JSONArray items;
+        int pages;
+        if(route.equals("search")) {
+            if(query.length()<2) return page(page,1,new JSONArray());
+            String name=query.substring(0,Math.min(150,query.length()));
+            var films=CompletableFuture.supplyAsync(()->searchItems("movie",name));
+            var series=CompletableFuture.supplyAsync(()->searchItems("series",name));
+            JSONArray first=films.join(),second=series.join();
+            var merged=new ArrayList<JSONObject>();
+            for(int i=0;i<Math.max(first.length(),second.length());i++) {
+                if(i<first.length())merged.add(first.getJSONObject(i));
+                if(i<second.length())merged.add(second.getJSONObject(i));
+            }
+            if("flor prueba de reproducción".contains(query.toLowerCase(Locale.ROOT)))
+                merged.add(0,new JSONObject().put("id",1000000000001L).put("type","movie")
+                    .put("title","Flor · Prueba de reproducción").put("overview","Vídeo de prueba CC0 de MDN.")
+                    .put("poster","").put("backdrop","").put("year","").put("rating",0));
+            pages=Math.max(1,(merged.size()+19)/20);
+            items=new JSONArray(merged.subList(Math.min(merged.size(),(page-1)*20),Math.min(merged.size(),page*20)));
+        } else if(route.equals("catalog")&&!query(uri,"platform","").isBlank()) {
+            JSONArray samples=new JSONArray();
+            String platform=query(uri,"platform","");
+            for(int i=0;i<catalogSamples.length();i++){
+                JSONObject item=catalogSamples.getJSONObject(i);
+                if(platform.equals(item.optString("platform"))&&type.equals(item.optString("type"))&&
+                    item.optString("title").toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))samples.put(item);
+            }
+            return page(page,1,samples).put("demo",true);
+        } else {
+            items=app.catalog.items(type.equals("movie")?"movie":"series",query,genre,(page-1)*50);
+            pages=items.length()>=50?page+1:page;
+        }
+        if(route.equals("search")){
+            JSONArray hits=new JSONArray();
+            for(int i=0;i<items.length();i++)hits.put(new JSONObject().put("media",items.getJSONObject(i))
+                .put("checked",false).put("services",new JSONArray()));
+            return page(page,pages,hits).put("region","MX");
+        }
+        return page(page,pages,items);
+    }
+
+    private JSONArray searchItems(String type,String name) {
+        try{return app.catalog.items(type,name,"",0);}catch(Exception error){return new JSONArray();}
+    }
+
+    private JSONArray recommend(String type,String id,Uri uri) throws Exception {
+        JSONObject media=detail(type,id,uri);
+        JSONArray genres=media.optJSONArray("genres");
+        String genre="";
+        if(genres!=null && genres.length()>0) genre=Catalog.genreName(genres.optInt(0));
+        JSONArray source=app.catalog.items(type.equals("tv")?"series":"movie","",genre,0);
+        JSONArray result=new JSONArray();
+        int currentYear=Calendar.getInstance().get(Calendar.YEAR);
+        List<JSONObject> sorted=new ArrayList<>();
+        for(int i=0;i<source.length();i++) if(!id.equals(source.getJSONObject(i).optString("id"))) sorted.add(source.getJSONObject(i));
+        sorted.sort(Comparator.comparingDouble((JSONObject item) -> {
+            int year=item.optInt("year",1995);
+            return -(item.optDouble("rating",0)+Math.max(0,1.8-(currentYear-year)*.09));
+        }));
+        for(int i=0;i<Math.min(sorted.size(),24);i++)result.put(sorted.get(i));
+        return result;
+    }
+
+    private JSONObject detail(String type,String id,Uri uri) throws Exception {
+        if(!Set.of("tv","movie").contains(type)) throw new IllegalArgumentException("Tipo inválido.");
+        long number=Long.parseLong(id);
+        String imdb=query(uri,"imdb","");
+        if(number>0&&number<1_000_000_000&&app.sharedCatalog.status().optBoolean("tmdb")){
+            try{
+                JSONObject shared=app.sharedCatalog.detail(type,number);
+                if(shared!=null)return shared;
+            }catch(Exception unavailable){}
+        }
+        if(imdb.isBlank()&&number>100_000_000_000L&&number<110_000_000_000L)
+            imdb=String.format(Locale.ROOT,"tt%07d",number-100_000_000_000L);
+        if(imdb.isBlank()&&number<100_000_000_000L) {
+            String title=query(uri,"title","");
+            if(!title.isBlank()) {
+                JSONArray results=app.catalog.items(type.equals("tv")?"series":"movie",title,"",0);
+                for(int i=0;i<results.length();i++){
+                    JSONObject match=results.getJSONObject(i);
+                    if(match.optLong("tmdbId")==number || match.optString("title").equalsIgnoreCase(title)){
+                        imdb=match.optString("imdb");break;
+                    }
+                }
+            }
+        }
+        if(imdb.isBlank()) throw new NoSuchElementException("Los metadatos de este título necesitan su identificador de IMDb.");
+        JSONObject media=app.catalog.details(new JSONObject().put("type",type).put("id",number).put("imdb",imdb));
+        JSONArray episodes=media.optJSONArray("episodes"), desktopEpisodes=new JSONArray(),seasons=new JSONArray();
+        Map<Integer,Integer> counts=new TreeMap<>();
+        for(int i=0;episodes!=null&&i<episodes.length();i++) {
+            JSONObject item=episodes.getJSONObject(i);
+            int season=item.getInt("season"), episode=item.getInt("episode");
+            counts.merge(season,1,Integer::sum);
+            desktopEpisodes.put(new JSONObject().put("season_number",season).put("episode_number",episode)
+                .put("id",season*100000L+episode).put("name",item.optString("title")).put("overview",item.optString("overview"))
+                .put("air_date",item.optString("air_date")).put("thumbnail",item.optString("thumbnail")).put("still_path",JSONObject.NULL));
+        }
+        for(var entry:counts.entrySet())seasons.put(new JSONObject().put("season_number",entry.getKey())
+            .put("episode_count",entry.getValue()).put("name",entry.getKey()==0?"Especiales":"Temporada "+entry.getKey()));
+        return media.put("episodes",desktopEpisodes).put("seasons",seasons);
+    }
+
+    private static JSONObject season(JSONObject detail,int season) throws Exception {
+        JSONArray output=new JSONArray(), episodes=detail.getJSONArray("episodes");
+        for(int i=0;i<episodes.length();i++)if(episodes.getJSONObject(i).optInt("season_number")==season)output.put(episodes.getJSONObject(i));
+        return new JSONObject().put("episodes",output);
+    }
+
+    private JSONArray profiles() throws Exception {
+        synchronized(PROFILE_LOCK) {
+            JSONArray local=app.store.list("profiles");
+            JSONArray remote=app.store.list("mobile-roster");
+            if(local.length()==0&&remote.length()==0) {
+                JSONObject first=new JSONObject().put("id","default").put("name","Mi perfil").put("color","#787878");
+                app.store.put("profiles","default",first);
+                local.put(first);
+            }
+            for(int i=0;i<remote.length();i++){
+                JSONObject member=remote.getJSONObject(i);
+                boolean protectedProfile=hasPin(member);
+                member.put("locked",protectedProfile)
+                    .put("needsPin",protectedProfile&&!app.together.isUnlocked(member.getString("id")));
+                local.put(member);
+            }
+            return local;
+        }
+    }
+
+    private JSONObject state(String requested) throws Exception {
+        JSONArray roster=profiles();
+        JSONObject profile=roster.getJSONObject(0);
+        for(int i=0;i<roster.length();i++)if(requested.equals(roster.getJSONObject(i).optString("id"))) profile=roster.getJSONObject(i);
+        String id=profile.getString("id");
+        boolean locked=profile.optBoolean("needsPin");
+        String namespace=locked?"":profileNamespace(id);
+        return new JSONObject().put("profiles",roster).put("profileId",id).put("needsPin",locked)
+            .put("familyLinked",app.together.connected()).put("setupPending",app.store.get("setup-guide","welcome")==null)
+            .put("providers",providers.list()).put("library",app.store.list("library"))
+            .put("progress",locked?new JSONArray():app.store.list("progress:"+namespace))
+            .put("watchlist",locked?new JSONArray():app.store.list("watchlist:"+namespace))
+            .put("watchnotes",locked?new JSONArray():app.store.list("watchnotes:"+namespace));
+    }
+
+    private void saveProfile(JSONObject body) throws Exception {
+        String id=body.getString("id"), name=body.getString("name").trim(), color=body.getString("color");
+        if(!id.matches("[a-zA-Z0-9_-]{1,80}")||name.isBlank()||name.length()>40||!color.matches("#[0-9a-fA-F]{6}"))
+            throw new IllegalArgumentException("Revisa el nombre y el color del perfil.");
+        JSONObject profile=new JSONObject().put("id",id).put("name",name).put("color",color);
+        String avatar=body.optString("avatar");
+        if(avatar.length()<=180000&&avatar.matches("(?i)data:image/(?:webp|png);base64,[a-z0-9+/]+=*"))profile.put("avatar",avatar);
+        if(app.store.get("mobile-roster",id)!=null) {
+            if(!app.together.isUnlocked(id))throw new IllegalArgumentException("Abre primero el perfil con su PIN.");
+            app.together.action("edit",new JSONObject().put("profile",profile));
+            cacheRoster();
+        } else app.store.put("profiles",id,profile);
+    }
+
+    private JSONObject family(JSONObject body) throws Exception {
+        String action=body.getString("action"), selected="";
+        switch(action) {
+            case "status" -> {}
+            case "create","join" -> {app.together.connect(action,body.optString("code",""));cacheRoster();}
+            case "share" -> {return new JSONObject().put("code",app.together.invitation());}
+            case "login" -> {
+                app.together.login(body.getString("handle"),body.getString("pin"));
+                selected=app.together.profile();cacheRoster();
+            }
+            case "add" -> {
+                String local=body.optString("localId","");
+                JSONObject identity;
+                if(local.isEmpty()){
+                    String name=body.optString("name").trim(), color=body.optString("color","#787878");
+                    if(name.isBlank()||name.length()>40||!color.matches("#[0-9a-fA-F]{6}"))
+                        throw new IllegalArgumentException("Revisa el nombre y el color del perfil.");
+                    identity=new JSONObject().put("name",name).put("color",color);
+                    if(body.has("avatar"))identity.put("avatar",body.getString("avatar"));
+                }else{
+                    identity=app.store.get("profiles",local);
+                    if(identity==null)throw new IllegalArgumentException("No encontramos el perfil local.");
+                }
+                app.together.registerProfile(identity,body.getString("handle"),body.getString("pin"),local.isEmpty()?null:profileNamespace(local));
+                selected=app.together.profile();cacheRoster();
+                if(!local.isEmpty())app.store.put("profiles",local,null);
+            }
+            case "unlock" -> {
+                selected=body.getString("profileId");
+                app.together.unlock(selected,body.getString("pin"));cacheRoster();
+            }
+            case "pin","claim" -> {
+                JSONObject profile=app.store.get("mobile-roster",app.together.profile());
+                if(profile==null||!profile.optString("id").equals(body.optString("profileId"))||
+                    hasPin(profile)&&!app.together.isUnlocked(profile.optString("id")))
+                    throw new IllegalArgumentException("Abre el perfil para editar su PIN.");
+                app.together.editPin(profile,body);cacheRoster();
+                selected=profile.getString("id");
+            }
+            case "refresh" -> {if(app.together.connected()){app.together.refresh();cacheRoster();}}
+            case "party-create","party-list","party-state","party-invite","party-accept","party-dismiss","party-leave","party-end",
+                "party-room-join","party-room-beat","party-room-state","party-room-send","party-room-leave","party-room-react",
+                "social-list","social-directory","social-create","social-invite","social-accept","social-leave","social-chat","social-send","social-react" -> {
+                if(!app.together.isUnlocked(body.optString("profileId")))throw new IllegalArgumentException("Abre primero el perfil con su PIN.");
+                return app.together.action(action,body).put("connected",true).put("configured",true);
+            }
+            default -> throw new NoSuchElementException("Usa el usuario y el PIN del perfil para abrir el grupo en Android.");
+        }
+        JSONObject result=new JSONObject().put("connected",app.together.connected()).put("configured",true).put("profiles",profiles());
+        if(!selected.isBlank())result.put("selected",selected);
+        return result;
+    }
+
+    private void cacheRoster() throws Exception {
+        JSONArray roster=app.together.roster();
+        Set<String> ids=new HashSet<>();
+        for(int i=0;i<roster.length();i++) {
+            JSONObject profile=roster.getJSONObject(i);
+            if(profile.optJSONObject("profile")!=null) {
+                JSONObject info=profile.getJSONObject("profile");
+                for(String key:List.of("name","color","avatar"))if(info.has(key))profile.put(key,info.get(key));
+                profile.remove("profile");
+            }
+            String id=profile.getString("id");
+            ids.add(id);
+            app.store.put("mobile-roster",id,profile.put("cloud",true));
+        }
+        JSONArray previous=app.store.list("mobile-roster");
+        for(int i=0;i<previous.length();i++) {
+            String id=previous.getJSONObject(i).getString("id");
+            if(!ids.contains(id)) app.store.put("mobile-roster",id,null);
+        }
+    }
+
+    String profileNamespace(String profile) {
+        if(profile.equals("default")||profile.equals("local"))return "local";
+        if(app.together.isUnlocked(profile)||app.store.get("profiles",profile)!=null)return profile;
+        JSONObject cached=app.store.get("mobile-roster",profile);
+        if(cached!=null&&!hasPin(cached)&&profile.equals(app.together.profile()))return profile;
+        throw new IllegalArgumentException("Abre el perfil antes de acceder a su biblioteca.");
+    }
+
+    private static boolean hasPin(JSONObject member){
+        return member.optBoolean("locked")||!member.isNull("loginName")&&!member.optString("loginName").isBlank();
+    }
+
+    private boolean isCloud(String id){return app.together.connected()&&id.equals(app.together.profile());}
+
+    private void saveDocument(String route,JSONObject body) throws Exception {
+        String id=profileNamespace(body.getString("profile"));
+        String kind,key; JSONObject data;
+        switch(route) {
+            case "watchlist" -> {
+                kind=route;JSONObject media=body.getJSONObject("media");key=Catalog.key(media);
+                data=body.optBoolean("remove")?null:media;
+            }
+            case "watchnote" -> {
+                kind="watchnotes"; key=body.getString("key");data=new JSONObject(body.toString());data.remove("profile");
+                if(data.optString("note").isBlank()&&data.isNull("rating"))data=null;
+            }
+            default -> {
+                kind=route; key=body.optString("platform","library")+":"+body.getString("key");
+                data=new JSONObject(body.toString()).put("updatedAt",java.time.Instant.now().toString());
+                data.remove("profile");
+            }
+        }
+        app.store.put(kind+":"+id,key,data,isCloud(id));
+        app.syncIfDue();
+    }
+
+    private static JSONObject page(int page,int pages,JSONArray items) throws Exception {
+        return new JSONObject().put("items",items).put("page",page).put("totalPages",pages).put("demo",false);
+    }
+    private static JSONObject ok() throws Exception {return new JSONObject().put("ok",true);}
+    private static String query(Uri uri,String key,String fallback) {String value=uri.getQueryParameter(key);return value==null?fallback:value;}
+}
+
+
+

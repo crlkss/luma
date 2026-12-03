@@ -1,0 +1,14 @@
+{
+  "name": "multiverso-desktop",
+  "version": "1.0.0-rc.74.12",
+  "description": "Luma | Experiencias de cine, series y biblioteca personal",
+  "author": "Luma",
+  "main": "main.cjs",
+  "dependencies": {
+    "electron-updater": "6.8.3",
+    "koffi": "^3.3.3",
+    "ms": "2.1.3",
+    "sax": "^1.6.1",
+    "semver": "7.8.5"
+  }
+}

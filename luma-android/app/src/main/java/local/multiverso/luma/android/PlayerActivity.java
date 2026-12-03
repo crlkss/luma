@@ -1,0 +1,1414 @@
+package local.multiverso.luma.android;
+
+import android.app.*;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.net.Uri;
+import android.os.*;
+import android.util.Rational;
+import android.view.*;
+import android.widget.*;
+import androidx.media3.common.*;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.TransferListener;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.*;
+import androidx.media3.exoplayer.source.*;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.ui.PlayerView;
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary;
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+@UnstableApi
+public final class PlayerActivity extends Activity implements Player.Listener {
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final java.util.HashSet<String> tried=new java.util.HashSet<>();
+    private Services app;
+    private ExoPlayer player;
+    private PlayerView surface;
+    private androidx.media3.ui.SubtitleView subtitles;
+    private FrameLayout root;
+    private LinearLayout actions, transport, toolbar, primaryControls, secondaryControls;
+    private TextView skip, next, clock, gestureFeedback;
+    private PlayerControls.Icon lock, playButton, episodesButton, muteButton;
+    private SeekBar timeline;
+    private View countdown;
+    private Dialog activeMenu;
+    private Dialog roomChatDialog;
+    private PlayerControls.Icon roomChatButton;
+    private final java.util.Set<String> roomDepartures=new java.util.HashSet<>();
+    private boolean roomPresenceReady;
+    private long roomPresenceAt;
+    private String lastRoomMessage="";
+    private int roomUnread;
+    private android.media.ToneGenerator chatTone;
+    private long partySentAt;
+    private double partySentSeconds;
+    private boolean partySentPaused;
+    private boolean controlsVisible = true, scrubbing;
+    private final Runnable hideControls = () -> setControls(false);
+    private static final String PIP_ACTION="local.multiverso.luma.android.PIP_CONTROL";
+    private boolean offerSkip,offerNext,pipReceiverRegistered;
+    private final BroadcastReceiver pipReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(player==null||!isInPictureInPictureMode())return;
+            switch(intent.getIntExtra("control",0)){
+                case 1 -> togglePlayback();
+                case 2 -> {if(offerSkip)player.seekTo(skipTarget);}
+                case 3 -> {if(offerNext)playNext();}
+            }
+        }
+    };
+    private JSONObject following;
+    private JSONArray episodeList;
+    private ProgressBar loading;
+    private TextView status;
+    private JSONObject media,segments,room;
+    private JSONArray alternatives;
+    private JSONObject finalProgress;
+    private volatile TorrentPlayback torrent;
+    private Uri source,subtitle,subtitleOriginal,audio;
+    private String externalSubtitleLanguage;
+    private java.io.File adjustedSubtitle;
+    private String activeProfile, key, host;
+    private long firstFrameSince,lastSaved,roomAt,skipTarget;
+    private InitialMediaTransfer initialTransfer;
+    private int season,episode,retries;
+    private boolean locked,stopped,partyPending,segmentRequested,rendered,userPaused;
+    private boolean skipExternalSubtitles;
+    private int attempts;
+    private int sourceGeneration;
+    private String playbackSample="";
+    private int healthyTicks,stalls;
+    private Boolean recordedStable;
+    private long stalledAt,ignoreStallsUntil;
+    private long sourceStartPosition;
+    private String playbackFailure="";
+    private volatile boolean softwarePreferred;
+    private final java.util.Set<String> retriedCodecs=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Runnable hideGesture=()->gestureFeedback.setVisibility(View.GONE);
+    private final Runnable startupTimeout=()->{
+        if(player!=null&&!stopped&&!rendered&&player.getPlayWhenReady()){
+            recordSourceHealth(false);
+            recover(sourceStartPosition,true);
+        }
+    };
+    private final Runnable bufferTimeout=()->{
+        if(player==null||stopped||!rendered||!player.getPlayWhenReady()||
+            player.getPlaybackState()!=Player.STATE_BUFFERING||attempts>=4)return;
+        long position=player.getCurrentPosition();
+        recordSourceHealth(false);
+        if(tryAnother(position,true)){attempts++;retries++;}
+    };
+    private float startX,startY;
+    private float startBrightness,startVolume;
+    private long startPosition, gesturePosition;
+    private int gesture;
+    private DefaultMediaSourceFactory mediaFactory;
+
+    @Override public void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        source=getIntent().getData();
+        if(source==null&&BuildConfig.DEBUG&&getIntent().hasExtra("fixturePath"))
+            source=Uri.fromFile(new java.io.File(getIntent().getStringExtra("fixturePath")));
+        if(!isPlayableUri(source)){finish();return;}
+        try{
+            media=new JSONObject(getIntent().getStringExtra("media"));
+            alternatives=new JSONArray(getIntent().getStringExtra("sources"));
+        }catch(Exception error){finish();return;}
+        app=Services.from(this);
+        activeProfile=getIntent().getStringExtra("profile");
+        if(activeProfile==null)activeProfile=app.together.profile();
+        season=getIntent().getIntExtra("season",-1);episode=getIntent().getIntExtra("episode",-1);
+        key=Catalog.key(media,season,episode);
+        host=getIntent().getStringExtra("host");if(host==null)host="";
+        root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
+        surface=new PlayerView(this);surface.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
+        surface.setUseController(false);surface.setKeepScreenOn(true);
+        subtitles=LumaSubtitles.attach(surface);
+        root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
+        loading=new ProgressBar(this);
+        root.addView(loading,new FrameLayout.LayoutParams(dp(42),dp(42),Gravity.CENTER));
+        status=new TextView(this);status.setTextColor(Color.WHITE);status.setGravity(Gravity.CENTER);status.setVisibility(View.GONE);
+        root.addView(status,new FrameLayout.LayoutParams(-1,-1));
+        buildControls();
+        if(season>=0)findNext();
+        root.setOnApplyWindowInsetsListener((view,insets)->{
+            if(Build.VERSION.SDK_INT>=30){
+                var safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                actions.setPadding(dp(8)+safe.left,safe.top,dp(8)+safe.right,0);
+                FrameLayout.LayoutParams header=(FrameLayout.LayoutParams)actions.getLayoutParams();
+                if(header.height!=dp(60)+safe.top){header.height=dp(60)+safe.top;actions.setLayoutParams(header);}
+                transport.setPadding(dp(14)+safe.left,0,dp(14)+safe.right,dp(7)+safe.bottom);
+            } else actions.setPadding(dp(8),insets.getSystemWindowInsetTop(),dp(8),0);
+            return insets;
+        });
+        setContentView(root);
+        Window window=getWindow();window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(Build.VERSION.SDK_INT>=30){
+            var controller=window.getInsetsController();
+            if(controller!=null){controller.hide(WindowInsets.Type.systemBars());controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
+        }else root.setSystemUiVisibility(5894);
+        surface.setOnClickListener(view->setControls(!controlsVisible));
+        surface.setOnTouchListener(this::handleGesture);
+        softwarePreferred=BuildConfig.DEBUG&&getIntent().getBooleanExtra("softwareFixture",false);
+        var renderers=new NextRenderersFactory(this);
+        renderers.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        renderers.setEnableDecoderFallback(true);
+        renderers.setMediaCodecSelector((mime,secure,tunneling)->
+            !secure&&!tunneling&&(softwarePreferred||retriedCodecs.contains(mime))&&FfmpegLibrary.supportsFormat(mime)
+                ? java.util.Collections.emptyList()
+                : MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunneling));
+        player=new ExoPlayer.Builder(this,renderers)
+            .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(8000,35000,750,2200).build())
+            .build();
+        player.setAudioAttributes(AudioAttributes.DEFAULT,true);
+        var preferences=player.getTrackSelectionParameters().buildUpon();
+        preferences.setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN);
+        String[] audioLanguages=getIntent().getStringArrayExtra("audioLanguages");
+        String[] subtitleLanguages=getIntent().getStringArrayExtra("subtitleLanguages");
+        if(audioLanguages!=null&&audioLanguages.length>0)preferences.setPreferredAudioLanguages(audioLanguages);
+        preferences.setPreferredTextLanguages(subtitleLanguages==null||subtitleLanguages.length==0?
+            new String[]{"es-419","es","es-ES"}:subtitleLanguages);
+        player.setTrackSelectionParameters(preferences.build());
+        surface.setPlayer(player);player.addListener(this);
+        if(getPackageManager().hasSystemFeature("android.software.picture_in_picture")){
+            androidx.core.content.ContextCompat.registerReceiver(this,pipReceiver,new IntentFilter(PIP_ACTION),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
+            pipReceiverRegistered=true;
+        }
+        long position=bundle==null?getIntent().getLongExtra("position",0):bundle.getLong("position");
+        boolean start=bundle==null?!getIntent().getBooleanExtra("partyStartsPaused",false):bundle.getBoolean("playing",true);
+        load(position,start);
+        handler.post(tick);
+    }
+
+    private void buildControls(){
+        actions=new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setPadding(dp(8),0,dp(8),0);
+        actions.setBackground(new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xc9000000,0x00000000}));
+        icon(actions,"back","Volver",this::finish);
+        LinearLayout title=new LinearLayout(this);
+        title.setOrientation(LinearLayout.VERTICAL);
+        TextView name=PlayerControls.label(this,media.optString("title","Luma"),17,true);
+        name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.addView(name);
+        if(season>=0){
+            TextView episodeLabel=PlayerControls.label(this,"Temporada "+season+" · Episodio "+episode,12,false);
+            episodeLabel.setTextColor(0xffceced0);
+            title.addView(episodeLabel);
+        }
+        actions.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        if(!host.isEmpty())roomChatButton=icon(actions,"chat","Chat de la sala",this::openRoomChat);
+        icon(actions,"network","Conexión y fuentes",this::chooseSource);
+        root.addView(actions,new FrameLayout.LayoutParams(-1,dp(60),Gravity.TOP));
+
+        transport=new LinearLayout(this);
+        transport.setOrientation(LinearLayout.VERTICAL);
+        transport.setPadding(dp(14),0,dp(14),dp(7));
+        transport.setBackground(new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xed000000,0x88000000,0x00000000}));
+        timeline=new SeekBar(this);
+        timeline.setMax(1000);
+        timeline.setContentDescription("Posición de reproducción");
+        timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        timeline.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x88ffffff));
+        timeline.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x45ffffff));
+        timeline.setThumb(PlayerControls.shape(this,Color.TRANSPARENT,0));
+        timeline.setSplitTrack(false);
+        timeline.setPadding(dp(8),0,dp(8),0);
+        timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onStartTrackingTouch(SeekBar bar){scrubbing=true;handler.removeCallbacks(hideControls);}
+            @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
+                if(!user||player==null||player.getDuration()<=0)return;
+                long position=player.getDuration()*value/1000;
+                updateClock(position);
+                if(!scrubbing&&player.isCurrentMediaItemSeekable())player.seekTo(position);
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar){
+                scrubbing=false;
+                if(player!=null&&player.isCurrentMediaItemSeekable()&&player.getDuration()>0)
+                    player.seekTo(player.getDuration()*bar.getProgress()/1000);
+                scheduleHide();
+            }
+        });
+        transport.addView(timeline,new LinearLayout.LayoutParams(-1,dp(30)));
+        toolbar=new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        primaryControls=new LinearLayout(this);
+        primaryControls.setGravity(Gravity.CENTER_VERTICAL);
+        secondaryControls=new LinearLayout(this);
+        secondaryControls.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        playButton=icon(primaryControls,"pause","Pausar",this::togglePlayback);
+        icon(primaryControls,"rewind","Retroceder 10 segundos",()->seekBy(-10000));
+        icon(primaryControls,"forward","Avanzar 10 segundos",()->seekBy(10000));
+        muteButton=icon(primaryControls,"audio","Silenciar",this::toggleMute);
+        clock=PlayerControls.label(this,"0:00",13,true);
+        clock.setSingleLine();clock.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        clock.setPadding(dp(4),0,dp(4),0);
+        primaryControls.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
+        if(host.isEmpty())icon(secondaryControls,"speed","Velocidad",this::speeds);
+        if(season>=0){
+            episodesButton=icon(secondaryControls,"episodes","Episodios",()->chooseEpisode(season));
+            episodesButton.setEnabled(false);episodesButton.setAlpha(.4f);
+        }
+        icon(secondaryControls,"tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
+        icon(secondaryControls,"subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
+        if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+            icon(secondaryControls,"pip","Ventana flotante",this::pip);
+        icon(secondaryControls,"expand","Pantalla y calidad",this::displayOptions);
+        toolbar.addView(primaryControls);
+        toolbar.addView(secondaryControls);
+        arrangeToolbar(false);
+        transport.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
+        root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+            boolean wide=r-l>=dp(615);
+            if((toolbar.getOrientation()==LinearLayout.HORIZONTAL)!=wide)arrangeToolbar(wide);
+        });
+        JSONObject entry=media.optJSONObject("playbackEpisode");
+        if(entry!=null&&!entry.optString("name").isBlank()){
+            TextView episodeTitle=PlayerControls.label(this,entry.optString("name"),13,false);
+            episodeTitle.setTextColor(0xffc4c4c6);episodeTitle.setGravity(Gravity.CENTER);
+            episodeTitle.setMaxLines(2);
+            transport.addView(episodeTitle,new LinearLayout.LayoutParams(-1,-2));
+        }
+        root.addView(transport,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+
+        LinearLayout shortcuts=new LinearLayout(this);
+        shortcuts.setGravity(Gravity.END);
+        shortcuts.setOrientation(LinearLayout.VERTICAL);
+        skip=PlayerControls.pill(this,"Saltar intro",()->{if(player!=null)player.seekTo(skipTarget);});
+        next=PlayerControls.pill(this,"Siguiente episodio",this::playNext);
+        skip.setVisibility(View.GONE);next.setVisibility(View.GONE);
+        shortcuts.addView(skip);
+        LinearLayout.LayoutParams nextParams=new LinearLayout.LayoutParams(-2,-2);
+        nextParams.topMargin=dp(6);
+        shortcuts.addView(next,nextParams);
+        FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
+        corner.setMargins(0,0,dp(16),dp(16));
+        root.addView(shortcuts,corner);
+        transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+            int height=b-t;
+            if(corner.bottomMargin==height+dp(8))return;
+            corner.bottomMargin=height+dp(8);
+            shortcuts.setLayoutParams(corner);
+        });
+        lock=new PlayerControls.Icon(this,"lock","Desbloquear controles",this::toggleLock);
+        PlayerControls.pressable(lock,0xbb202022,24);
+        lock.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lockPosition=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        lockPosition.topMargin=dp(10);
+        root.addView(lock,lockPosition);
+        gestureFeedback=PlayerControls.label(this,"",16,true);
+        gestureFeedback.setGravity(Gravity.CENTER);
+        gestureFeedback.setPadding(dp(16),dp(10),dp(16),dp(10));
+        gestureFeedback.setBackground(PlayerControls.shape(this,0xe3202022,16));
+        gestureFeedback.setVisibility(View.GONE);
+        root.addView(gestureFeedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        countdown=shortcuts;
+    }
+
+    private void arrangeToolbar(boolean wide){
+        toolbar.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        primaryControls.setLayoutParams(new LinearLayout.LayoutParams(wide?0:-1,-2,wide?1:0));
+        secondaryControls.setLayoutParams(new LinearLayout.LayoutParams(wide?-2:-1,-2));
+        secondaryControls.setGravity((wide?Gravity.END:Gravity.CENTER_HORIZONTAL)|Gravity.CENTER_VERTICAL);
+    }
+
+    private PlayerControls.Icon icon(LinearLayout row,String icon,String label,Runnable action){
+        PlayerControls.Icon button=new PlayerControls.Icon(this,icon,label,action);
+        row.addView(button,new LinearLayout.LayoutParams(dp(44),dp(48)));
+        return button;
+    }
+
+    private void togglePlayback(){if(player!=null){if(player.getPlayWhenReady())player.pause();else player.play();}}
+
+    private void toggleMute(){
+        if(player==null)return;
+        if(player.getVolume()>0){volumeBeforeMute=player.getVolume();player.setVolume(0);}
+        else player.setVolume(volumeBeforeMute);
+        scheduleHide();
+    }
+
+    @Override public void onVolumeChanged(float volume){
+        muteButton.update(volume==0?"muted":"audio",volume==0?"Activar sonido":"Silenciar");
+    }
+
+    private void seekBy(long offset){
+        if(player==null||!player.isCurrentMediaItemSeekable())return;
+        player.seekTo(Math.max(0,Math.min(player.getDuration(),player.getCurrentPosition()+offset)));
+        scheduleHide();
+    }
+
+    private void updateClock(long position){
+        clock.setText(player.getDuration()>0?formatTime(position)+" / "+formatTime(player.getDuration()):formatTime(position));
+    }
+
+    private static String formatTime(long time){
+        long seconds=Math.max(0,time/1000);
+        return seconds>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60):
+            String.format(java.util.Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
+    }
+
+    private void scheduleHide(){
+        handler.removeCallbacks(hideControls);
+        if(controlsVisible&&player!=null&&player.isPlaying()&&activeMenu==null&&!scrubbing)
+            handler.postDelayed(hideControls,3300);
+    }
+
+    private void setControls(boolean show){
+        controlsVisible=show&&!locked&&!isInPictureInPictureMode();
+        for(View view:new View[]{actions,transport}){
+            view.animate().cancel();
+            if(controlsVisible){
+                boolean hidden=view.getVisibility()!=View.VISIBLE;
+                view.setVisibility(View.VISIBLE);
+                if(hidden&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+                    view.setAlpha(0);
+                    view.animate().alpha(1).setDuration(160).start();
+                }else view.setAlpha(1);
+            }else view.setVisibility(View.INVISIBLE);
+        }
+        countdown.setVisibility(locked||isInPictureInPictureMode()?View.GONE:View.VISIBLE);
+        scheduleHide();
+    }
+
+    private void findNext() {
+        app.io.execute(()->{
+            try{
+                JSONArray episodes=app.catalog.details(media).optJSONArray("episodes");
+                JSONObject candidate=null;
+                long current=(long)season*100000+episode, nearest=Long.MAX_VALUE;
+                for(int i=0;episodes!=null&&i<episodes.length();i++){
+                    JSONObject item=episodes.optJSONObject(i);
+                    int seriesSeason=item.optInt("season"),number=item.optInt("episode");
+                    long key=(long)seriesSeason*100000+number;
+                    if(key>current&&key<nearest){nearest=key;candidate=item;}
+                }
+                JSONObject found=candidate;
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    if(host.isEmpty())following=found;
+                    episodeList=episodes;
+                    if(episodesButton!=null){
+                        boolean available=host.isEmpty()&&episodes!=null&&episodes.length()>0;
+                        episodesButton.setEnabled(available);
+                        episodesButton.setAlpha(available?1f:.4f);
+                    }
+                });
+            }catch(Exception ignored){}
+        });
+    }
+
+    private void playNext() {
+        if(following==null)return;
+        save(true);
+        returnToCatalog(new Intent().putExtra("nextMedia",media.toString()).putExtra("nextSeason",following.optInt("season"))
+            .putExtra("nextEpisode",following.optInt("episode")));
+    }
+
+    @Override public void finish() {returnToCatalog(new Intent());}
+
+    private void returnToCatalog(Intent result) {
+        if(host!=null&&!host.isEmpty()){
+            String leader=host;
+            app.io.execute(()->{
+                try{app.together.action("party-room-leave",new JSONObject().put("host",leader).put("playKey",key));}
+                catch(Exception ignored){}
+            });
+        }
+        save(true);
+        if(finalProgress!=null)result.putExtra("progress",finalProgress.toString());
+        setResult(RESULT_OK,result);
+        super.finish();
+    }
+
+    private boolean isPlayableUri(Uri uri) {
+        if(uri==null)return false;
+        if("https".equals(uri.getScheme())||"content".equals(uri.getScheme()))return true;
+        if("luma-p2p".equals(uri.getScheme()))return uri.getHost()!=null&&uri.getHost().matches("[0-9a-f]{40}");
+        if(!"file".equals(uri.getScheme())||uri.getPath()==null)return false;
+        try{
+            return new java.io.File(uri.getPath()).getCanonicalPath()
+                .startsWith(getCacheDir().getCanonicalPath()+java.io.File.separator);
+        }catch(java.io.IOException error){return false;}
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if(player!=null){out.putLong("position",player.getCurrentPosition());out.putBoolean("playing",player.getPlayWhenReady());}
+    }
+
+    private void load(long position,boolean autoplay) {
+        if(player==null)return;
+        sourceGeneration++;
+        playbackSample=java.util.UUID.randomUUID().toString();
+        healthyTicks=0;stalls=0;stalledAt=0;recordedStable=null;ignoreStallsUntil=0;
+        sourceStartPosition=position;
+        handler.removeCallbacks(startupTimeout);
+        handler.removeCallbacks(bufferTimeout);
+        tried.add(source.toString());
+        try{updateTorrent();}
+        catch(org.json.JSONException invalid){recover(position,autoplay);return;}
+        final TorrentPlayback current=torrent;
+        var network=new OkHttpDataSource.Factory(app.net.client);
+        JSONObject selected=selectedSource();
+        JSONObject headers=selected==null?null:selected.optJSONObject("requestHeaders");
+        if(headers!=null&&"https".equals(source.getScheme())){
+            okhttp3.HttpUrl origin=okhttp3.HttpUrl.parse(source.toString());
+            var mediaClient=app.net.client.newBuilder().addNetworkInterceptor(chain->{
+                var request=chain.request().newBuilder();
+                var target=chain.request().url();
+                if(target.scheme().equals(origin.scheme())&&target.host().equals(origin.host())&&target.port()==origin.port()){
+                    for(var names=headers.keys();names.hasNext();){
+                        String name=names.next(),value=headers.optString(name);
+                        if(java.util.Set.of("accept","user-agent","referer","origin").contains(name.toLowerCase(java.util.Locale.ROOT))&&
+                            value.length()<=512&&value.matches("[ -~]+"))request.header(name,value);
+                    }
+                }
+                return chain.proceed(request.build());
+            }).build();
+            network=new OkHttpDataSource.Factory(mediaClient);
+        }
+        initialTransfer=new InitialMediaTransfer(source);
+        network.setTransferListener(initialTransfer);
+        var factory=new DefaultDataSource.Factory(this,network);
+        mediaFactory=new DefaultMediaSourceFactory(()->current==null?factory.createDataSource():
+            new PlaybackDataSource(factory.createDataSource(),current.dataSource()));
+        firstFrameSince=SystemClock.elapsedRealtime();rendered=false;
+        if(subtitles!=null)subtitles.setCues(java.util.Collections.emptyList());
+        try{
+            MediaItem.Builder item=new MediaItem.Builder().setUri(source);
+            Uri subtitle=skipExternalSubtitles?null:selectedSubtitle();
+            if(subtitle!=null){
+                item.setSubtitleConfigurations(java.util.Collections.singletonList(new MediaItem.SubtitleConfiguration.Builder(subtitle)
+                    .setMimeType(subtitleMimeType(subtitle)).setLanguage(subtitleLanguage(subtitle)).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()));
+            }
+            if(selected!=null){
+                String kind=selected.optString("kind");
+                if(kind.equals("hls"))item.setMimeType(MimeTypes.APPLICATION_M3U8);
+                if(kind.equals("dash"))item.setMimeType(MimeTypes.APPLICATION_MPD);
+            }
+            MediaSource base=mediaFactory.createMediaSource(item.build());
+            if(audio!=null)base=new MergingMediaSource(base,mediaFactory.createMediaSource(MediaItem.fromUri(audio)));
+            player.setMediaSource(base,Math.max(0,position));player.setPlayWhenReady(autoplay);
+            loading.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);player.prepare();
+            if(autoplay){
+                boolean fallback=hasAlternative();
+                handler.postDelayed(startupTimeout,current==null?(fallback?7500:11000):(fallback?15000:25000));
+            }
+        }catch(Exception invalid){recover(position,autoplay);}
+    }
+
+    private JSONObject selectedSource(){
+        for(int i=0;i<alternatives.length();i++){
+            JSONObject candidate=alternatives.optJSONObject(i);
+            if(candidate!=null&&source.toString().equals(candidate.optString("url")))return candidate;
+        }
+        return null;
+    }
+
+    private Uri selectedSubtitle(){
+        if(subtitle!=null)return subtitle;
+        JSONObject selected=selectedSource();
+        JSONArray tracks=selected==null?null:selected.optJSONArray("subtitles");
+        for(int i=0;tracks!=null&&i<tracks.length();i++){
+            JSONObject track=tracks.optJSONObject(i);
+            if(track==null)continue;
+            String language=track.optString("lang",track.optString("language")).toLowerCase(java.util.Locale.ROOT);
+            String address=Catalog.artwork(track.optString("url"));
+            if(!address.isEmpty()&&(language.matches("es([_-].*)?")||language.equals("spa")))return Uri.parse(address);
+        }
+        return null;
+    }
+
+    private String subtitleLanguage(Uri trackUri){
+        if(subtitle!=null&&subtitle.equals(trackUri))return externalSubtitleLanguage;
+        JSONArray tracks=selectedSource()==null?null:selectedSource().optJSONArray("subtitles");
+        for(int i=0;tracks!=null&&i<tracks.length();i++){
+            JSONObject entry=tracks.optJSONObject(i);
+            if(entry!=null&&trackUri.toString().equals(Catalog.artwork(entry.optString("url"))))
+                return subtitleCode(entry);
+        }
+        return null;
+    }
+
+    private static String subtitleMimeType(Uri uri) {
+        String path=uri.getPath()==null?"":uri.getPath().toLowerCase(java.util.Locale.ROOT);
+        if(path.endsWith(".ass")||path.endsWith(".ssa"))return MimeTypes.TEXT_SSA;
+        if(path.endsWith(".vtt")||("commons.wikimedia.org".equals(uri.getHost())&&"/w/api.php".equals(path)
+            &&"timedtext".equals(uri.getQueryParameter("action"))&&"vtt".equals(uri.getQueryParameter("trackformat"))))
+            return MimeTypes.TEXT_VTT;
+        return MimeTypes.APPLICATION_SUBRIP;
+    }
+
+    private static String subtitleCode(JSONObject entry){
+        String language=entry.optString("lang",entry.optString("language")).replace('_','-');
+        return language.equalsIgnoreCase("spa")?"es":language.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private void updateTorrent() throws org.json.JSONException {
+        if(torrent!=null) {
+            TorrentPlayback previous=torrent;
+            previous.cancel();
+            app.artwork.execute(previous::close);
+        }
+        JSONObject selected=selectedSource();
+        JSONObject position=new JSONObject().put("mediaId",media.optLong("id"));
+        if(season>=0)position.put("season",season).put("episode",episode);
+        torrent="luma-p2p".equals(source.getScheme())?
+            new TorrentPlayback(this,"",selected==null?null:selected.optJSONArray("trackers"),selected,position):null;
+    }
+
+    @Override public void onPlaybackStateChanged(int state){
+        if(player==null)return;
+        loading.setVisibility(state==Player.STATE_BUFFERING||state==Player.STATE_IDLE&&!rendered?View.VISIBLE:View.GONE);
+        monitorBuffer();
+        if(state==Player.STATE_READY){
+            int generation=sourceGeneration;
+            handler.post(()->checkTracks(generation));
+            requestSegments();
+        }
+        if(state==Player.STATE_ENDED){
+            save(true);
+            if(following!=null){
+                offerNext=true;
+                if(isInPictureInPictureMode())refreshPip();
+                else if(!locked)next.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private void checkTracks(int generation){
+        if(player==null||stopped||generation!=sourceGeneration||player.getPlaybackState()!=Player.STATE_READY)return;
+        Tracks tracks=player.getCurrentTracks();
+        if(!tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)){
+            if(tracks.containsType(C.TRACK_TYPE_VIDEO)){
+                playbackFailure="El dispositivo no pudo abrir la pista de vídeo.";
+                recover(sourceStartPosition,player.getPlayWhenReady());
+                return;
+            }
+            handler.removeCallbacks(startupTimeout);
+            loading.setVisibility(View.GONE);
+            showGesture("Esta fuente solo tiene audio");
+        }else if(!tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))showGesture("Sin pista de audio disponible");
+        playbackFailure="";
+    }
+
+    @Override public void onPlayWhenReadyChanged(boolean ready,int reason){
+        playButton.update(ready?"pause":"play",ready?"Pausar":"Reproducir");
+        if(!ready)setControls(true);
+        monitorBuffer();
+        if(isInPictureInPictureMode())refreshPip();
+        if(!stopped&&activeProfile!=null&&activeProfile.equals(host))handler.post(this::party);
+    }
+
+    @Override public void onIsPlayingChanged(boolean playing){scheduleHide();}
+
+    private void monitorBuffer(){
+        boolean waiting=rendered&&player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING;
+        long now=SystemClock.elapsedRealtime();
+        if(!waiting){
+            handler.removeCallbacks(bufferTimeout);
+            if(stalledAt!=0&&now-stalledAt>=1800&&now>=ignoreStallsUntil&&player.getPlayWhenReady())stalls++;
+            stalledAt=0;
+        }else if(stalledAt==0){
+            stalledAt=now;
+            long threshold=stalls>0?(torrent==null?4200:8300):(torrent==null?10000:18000);
+            handler.postDelayed(bufferTimeout,Math.max(threshold,ignoreStallsUntil-now+threshold));
+        }
+    }
+
+    @Override public void onPositionDiscontinuity(Player.PositionInfo before,Player.PositionInfo after,int reason){
+        if(reason!=Player.DISCONTINUITY_REASON_SEEK)return;
+        stalledAt=0;stalls=0;
+        ignoreStallsUntil=SystemClock.elapsedRealtime()+3800;
+        handler.removeCallbacks(bufferTimeout);
+        if(player!=null)monitorBuffer();
+    }
+
+    private void recordSourceHealth(boolean stable){
+        if(recordedStable!=null&&(!recordedStable||stable))return;
+        JSONObject candidate=selectedSource();
+        String provider=candidate==null?"":candidate.optString("providerId");
+        if(provider.isEmpty())return;
+        recordedStable=stable;
+        String sample=playbackSample;
+        app.writes.execute(()->{try{PlaybackHealth.save(app.store,provider,sample,stable);}catch(Exception ignored){}});
+    }
+
+    private final Runnable updateTransport=new Runnable(){
+        @Override public void run(){
+            if(player==null||stopped)return;
+            if(controlsVisible&&!scrubbing){
+                long duration=player.getDuration();
+                long position=player.getCurrentPosition();
+                timeline.setEnabled(player.isCurrentMediaItemSeekable()&&duration>0);
+                timeline.setProgress(duration>0?(int)(1000*position/duration):0);
+                timeline.setSecondaryProgress(duration>0?(int)(1000*player.getBufferedPosition()/duration):0);
+                updateClock(position);
+            }
+            handler.postDelayed(this,250);
+        }
+    };
+    @Override public void onRenderedFirstFrame(){
+        handler.removeCallbacks(startupTimeout);
+        rendered=true;loading.setVisibility(View.GONE);
+        long firstByte=initialTransfer==null?-1:initialTransfer.firstByteMs;
+        getSharedPreferences("luma",MODE_PRIVATE).edit().putString("diagnostic",
+            "Primer fotograma: "+(SystemClock.elapsedRealtime()-firstFrameSince)+" ms"+
+            (firstByte>=0?"\nPrimer byte del medio: "+firstByte+" ms":"")+"\nReintentos: "+retries
+            +"\nMemoria Java: "+((Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576)+" MiB").apply();
+    }
+
+    private static final class InitialMediaTransfer implements TransferListener {
+        private final Uri initialUri;
+        private long requestedAt=-1;
+        private volatile long firstByteMs=-1;
+
+        InitialMediaTransfer(Uri uri) {
+            initialUri=uri;
+        }
+
+        @Override public void onTransferInitializing(DataSource data,DataSpec request,boolean network) {
+            if(network&&requestedAt<0&&initialUri.equals(request.uri))requestedAt=SystemClock.elapsedRealtime();
+        }
+        @Override public void onTransferStart(DataSource data,DataSpec request,boolean network) {}
+        @Override public void onBytesTransferred(DataSource data,DataSpec request,boolean network,int bytes) {
+            if(network&&bytes>0&&requestedAt>=0&&firstByteMs<0&&initialUri.equals(request.uri))
+                firstByteMs=SystemClock.elapsedRealtime()-requestedAt;
+        }
+        @Override public void onTransferEnd(DataSource data,DataSpec request,boolean network) {}
+    }
+    @Override public void onPlayerError(PlaybackException error){
+        if(player==null||stopped)return;
+        long position=player.getCurrentPosition();boolean wasPlaying=player.getPlayWhenReady();
+        boolean decodingError=error.errorCode>=4001&&error.errorCode<=4006;
+        if(decodingError)playbackFailure="El dispositivo no pudo decodificar esta edición.";
+        if(decodingError&&error instanceof ExoPlaybackException renderer&&renderer.rendererFormat!=null){
+            String mime=renderer.rendererFormat.sampleMimeType;
+            if(mime!=null&&!softwarePreferred&&FfmpegLibrary.supportsFormat(mime)&&retriedCodecs.add(mime)){
+                player.stop();
+                load(rendered?position:sourceStartPosition,wasPlaying);
+                return;
+            }
+        }
+        if(!decodingError&&!rendered&&!skipExternalSubtitles&&selectedSubtitle()!=null){
+            skipExternalSubtitles=true;
+            load(position,wasPlaying);
+            return;
+        }
+        recover(rendered?position:sourceStartPosition,wasPlaying);
+    }
+
+    private void recover(long position,boolean autoplay){
+        handler.removeCallbacks(startupTimeout);
+        retries++;
+        if(++attempts>=5){showError();return;}
+        if(tryAnother(position,autoplay))return;
+        showError();
+    }
+
+    private boolean hasAlternative(){
+        for(int i=0;i<alternatives.length();i++){
+            JSONObject alternative=alternatives.optJSONObject(i);
+            if(alternative==null)continue;
+            String url=alternative.optString("url");
+            if(!tried.contains(url)&&isPlayableUri(Uri.parse(url)))return true;
+        }
+        return false;
+    }
+
+    private boolean tryAnother(long position,boolean autoplay){
+        JSONObject selected=selectedSource();
+        String previous=selected==null?"":selected.optString("provider");
+        boolean fromNuve=isNuve(selected);
+        Uri next=null,sameOrigin=null;
+        for(int i=0;i<alternatives.length();i++){
+            JSONObject alternative=alternatives.optJSONObject(i);
+            if(alternative==null)continue;
+            String url=alternative.optString("url");
+            Uri candidate=Uri.parse(url);
+            if(tried.contains(url)||!isPlayableUri(candidate))continue;
+            if(!fromNuve&&isNuve(alternative)){next=candidate;break;}
+            if(previous.equals(alternative.optString("provider"))){
+                if(sameOrigin==null)sameOrigin=candidate;
+            }else if(next==null)next=candidate;
+        }
+        if(next==null)next=sameOrigin;
+        if(next==null)return false;
+        clearEditionTracks();
+        retriedCodecs.clear();
+        source=next;skipExternalSubtitles=false;load(position,autoplay);return true;
+    }
+
+    private static boolean isNuve(JSONObject source){
+        return source!=null&&("943f5671-9627-433f-87db-1f11b8bb4197".equals(source.optString("providerId"))
+            ||source.optString("provider").matches("(?i)^nuve\\s*\\+.*"));
+    }
+
+    private void showError(){
+        handler.removeCallbacks(startupTimeout);
+        handler.removeCallbacks(bufferTimeout);
+        player.stop();
+        loading.setVisibility(View.GONE);
+        status.setText((playbackFailure.isBlank()?"Las fuentes probadas no pudieron reproducirse.":playbackFailure)
+            +"\nToca para elegir otra fuente.");status.setVisibility(View.VISIBLE);
+        status.setOnClickListener(v->chooseSource());
+        setControls(true);
+    }
+
+    private final Runnable tick=new Runnable(){
+        public void run(){
+            if(player==null)return;
+            save(false);
+            if(!stopped&&rendered&&player.isPlaying()&&player.getTotalBufferedDuration()>=3500&&++healthyTicks==10&&stalls<2)
+                recordSourceHealth(true);
+            if(!stopped)app.syncIfDue();
+            if((segments!=null||following!=null)&&!locked)updateSkip();
+            handler.postDelayed(this,1800);
+        }
+    };
+    private final Runnable partyTick=new Runnable(){
+        @Override public void run(){
+            if(player==null)return;
+            if(!host.isEmpty()&&(!stopped||isInPictureInPictureMode()))party();
+            handler.postDelayed(this,800);
+        }
+    };
+
+    private void requestSegments(){
+        long duration=player.getDuration();
+        if(duration<=0||segmentRequested||!media.optString("imdb").matches("tt[0-9]{7,10}"))return;
+        segmentRequested=true;
+        app.io.execute(()->{
+            try{
+                JSONObject query=new JSONObject().put("type",media.optString("type")).put("imdb_id",media.optString("imdb")).put("duration_ms",duration);
+                if(season>=0)query.put("season",season).put("episode",episode);
+                if(media.optJSONArray("genres")!=null&&media.optJSONArray("genres").toString().matches(".*\\b16\\b.*"))query.put("anime","1");
+                JSONObject data=new JSONObject(app.core().call("segments",query));
+                runOnUiThread(()->{segments=data;if(player!=null)updateSkip();});
+            }catch(Exception ignored){}
+        });
+    }
+
+    private boolean skipPending;
+    private void updateSkip(){
+        if(skipPending||player==null)return;
+        skipPending=true;
+        double seconds=player.getCurrentPosition()/1000.0,duration=player.getDuration()/1000.0;
+        app.io.execute(()->{
+            JSONObject result=null;boolean showNext=false;
+            try{
+                String value=app.core().call("skip",segments==null?JSONObject.NULL:segments,seconds,duration);
+                if(!value.equals("null"))result=new JSONObject(value);
+                if(following!=null)showNext=!app.core().call("next",segments==null?JSONObject.NULL:segments,seconds,duration,false).equals("null");
+            }
+            catch(Exception ignored){}
+            var target=result;boolean offerNext=showNext;
+            runOnUiThread(()->{
+                skipPending=false;
+                if(player==null||locked)return;
+                boolean nextAvailable=offerNext||following!=null&&player.getPlaybackState()==Player.STATE_ENDED;
+                boolean changed=offerSkip!=(target!=null)||this.offerNext!=nextAvailable;
+                offerSkip=target!=null;this.offerNext=nextAvailable;
+                if(target!=null){skipTarget=(long)(target.optDouble("target")*1000);skip.setText(target.optString("label"));}
+                if(isInPictureInPictureMode()){
+                    if(changed)refreshPip();
+                }else{
+                    skip.setVisibility(offerSkip?View.VISIBLE:View.GONE);
+                    next.setVisibility(nextAvailable?View.VISIBLE:View.GONE);
+                }
+            });
+        });
+    }
+
+    private void party(){
+        if(partyPending||player==null||host.isEmpty())return;
+        boolean ready=player.getPlaybackState()==Player.STATE_READY;
+        boolean playerDurationKnown=player.getDuration()>0;
+        partyPending=true;
+        double seconds=player.getCurrentPosition()/1000.0;
+        boolean paused=!player.getPlayWhenReady();
+        app.io.execute(()->{
+            JSONObject correction=null;boolean gone=false;
+            JSONObject presence=null;
+            try{
+                if((ready||paused&&playerDurationKnown)&&activeProfile.equals(host)){
+                    long now=SystemClock.elapsedRealtime();
+                    double expected=partySentSeconds+(partySentPaused?0:(now-partySentAt)/1000.0);
+                    if(now-partySentAt>=4200||paused!=partySentPaused||Math.abs(expected-seconds)>1.25){
+                        app.together.parties("party-state",new JSONObject().put("playKey",key)
+                            .put("seconds",Math.round(seconds*1000)/1000.0).put("paused",paused));
+                        partySentAt=now;partySentSeconds=seconds;partySentPaused=paused;
+                    }
+                }else if(ready){
+                    JSONArray rooms=app.together.parties("party-list",new JSONObject());
+                    JSONObject latest=null;
+                    for(int i=0;i<rooms.length();i++){
+                        JSONObject candidate=rooms.optJSONObject(i);
+                        if(host.equals(candidate.optString("host"))&&key.equals(candidate.optString("playKey")))latest=candidate;
+                    }
+                    if(latest!=null){
+                        long received=SystemClock.elapsedRealtime();
+                        boolean joining=room==null;
+                        if(joining||latest.optLong("serverTime")>room.optLong("serverTime")){room=latest;roomAt=received;}
+                        var clock=new JSONObject().put("seconds",seconds).put("paused",paused);
+                        String value=app.core().call("party",room,clock,Math.max(0,received-roomAt),joining);
+                        if(!value.equals("null"))correction=new JSONObject(value);
+                    }else gone=true;
+                }
+            }catch(Exception ignored){}
+            if(SystemClock.elapsedRealtime()-roomPresenceAt>=2200){
+                roomPresenceAt=SystemClock.elapsedRealtime();
+                try{presence=app.together.action("party-room-beat",new JSONObject().put("host",host).put("playKey",key));}
+                catch(Exception ignored){}
+            }
+            var adjustment=correction;boolean ended=gone;var roomState=presence;
+            runOnUiThread(()->{
+                partyPending=false;
+                if(player==null||stopped)return;
+                if(roomState!=null)updateRoomPresence(roomState);
+                if(ended){host="";Toast.makeText(this,"La sala se cerró.",Toast.LENGTH_SHORT).show();return;}
+                if(adjustment!=null){
+                    long desired=(long)(adjustment.optDouble("seconds")*1000);
+                    boolean pausedNow=adjustment.optBoolean("paused");
+                    boolean changed=player.getPlayWhenReady()==pausedNow;
+                    if(changed&&pausedNow)player.pause();
+                    if(Math.abs(desired-player.getCurrentPosition())>((changed||pausedNow)?250:550))player.seekTo(desired);
+                    if(changed&&!pausedNow)player.play();
+                }
+                if(activeProfile.equals(host)&&paused!=!player.getPlayWhenReady()&&!stopped){
+                    handler.post(this::party);
+                }
+            });
+        });
+    }
+
+    private void openRoomChat(){
+        if(host.isEmpty()||roomChatDialog!=null&&roomChatDialog.isShowing())return;
+        String leader=getIntent().getStringExtra("hostName");
+        roomChatDialog=RoomChatDialog.show(this,activeProfile,host,leader==null?"Anfitrión":leader,key);
+        if(roomChatDialog!=null&&roomChatButton!=null){roomUnread=0;roomChatButton.setUnread(0);}
+        if(roomChatDialog==null)showGesture("El chat está disponible en Ver juntos");
+    }
+
+    private void updateRoomPresence(JSONObject roomState){
+        JSONArray members=roomState.optJSONArray("members"), departures=roomState.optJSONArray("departures"), messages=roomState.optJSONArray("messages");
+        boolean chatClosed=roomChatDialog==null||!roomChatDialog.isShowing();
+        if(messages!=null&&messages.length()>0){
+            int index=-1;
+            for(int i=messages.length()-1;i>=0;i--)if(lastRoomMessage.equals(messages.optJSONObject(i).optString("id"))){index=i;break;}
+            int unread=0;
+            for(int i=index+1;i<messages.length();i++)if(!activeProfile.equals(messages.optJSONObject(i).optString("author")))unread++;
+            lastRoomMessage=messages.optJSONObject(messages.length()-1).optString("id");
+            if(roomPresenceReady&&chatClosed&&unread>0){
+                roomUnread+=unread;
+                if(roomChatButton!=null)roomChatButton.setUnread(roomUnread);
+                playChatTone(android.media.ToneGenerator.TONE_PROP_ACK);
+            }
+        }
+        if(roomChatButton!=null&&members!=null)roomChatButton.setContentDescription("Chat de la sala · "+members.length()+" conectados · "+roomUnread+" sin leer");
+        for(int i=0;departures!=null&&i<departures.length();i++){
+            JSONObject departure=departures.optJSONObject(i);
+            if(departure!=null&&roomDepartures.add(departure.optString("event"))&&roomPresenceReady&&
+                !isInPictureInPictureMode()&&chatClosed){
+                showGesture(departure.optString("name")+" salió de la sala.");
+                handler.removeCallbacks(hideGesture);
+                handler.postDelayed(hideGesture,4200);
+                playChatTone(android.media.ToneGenerator.TONE_PROP_PROMPT);
+            }
+        }
+        roomPresenceReady=true;
+    }
+    private void playChatTone(int tone){
+        if(!getIntent().getBooleanExtra("interfaceSounds",true))return;
+        try{
+            if(chatTone==null)chatTone=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,22);
+            chatTone.startTone(tone,140);
+        }catch(RuntimeException ignored){}
+    }
+    private void save(boolean force){
+        if(player==null||media.optLong("id")<=0||player.getDuration()<=0)return;
+        long now=SystemClock.elapsedRealtime();
+        if(!force&&(stopped||now-lastSaved<9000))return;
+        lastSaved=now;
+        try{
+            String platform=media.optString("platform","library");
+            JSONObject progress=new JSONObject().put("key",key).put("platform",platform)
+                .put("seconds",player.getCurrentPosition()/1000.0).put("duration",player.getDuration()/1000.0)
+                .put("updatedAt",java.time.Instant.now().toString()).put("media",media);
+            if(season>=0)progress.put("season",season).put("episode",episode);
+            finalProgress=progress;
+            boolean cloud=app.together.connected()&&activeProfile.equals(app.together.profile());
+            app.writes.execute(()->app.store.put("progress:"+activeProfile,platform+":"+key,progress,cloud));
+        }catch(Exception ignored){}
+    }
+
+    @Override public void onStart(){
+        super.onStart();stopped=false;
+        if(player!=null&&userPaused){player.play();userPaused=false;}
+        handler.removeCallbacks(updateTransport);handler.post(updateTransport);
+        handler.removeCallbacks(partyTick);handler.post(partyTick);
+    }
+    @Override public void onStop(){
+        save(true);stopped=true;
+        if(player!=null&&!isInPictureInPictureMode()){userPaused=player.getPlayWhenReady()&&!isFinishing();player.pause();}
+        super.onStop();
+    }
+    @Override public void onDestroy(){
+        if(roomChatDialog!=null)roomChatDialog.dismiss();
+        if(chatTone!=null)chatTone.release();
+        handler.removeCallbacksAndMessages(null);
+        if(pipReceiverRegistered)unregisterReceiver(pipReceiver);
+        if(torrent!=null)torrent.cancel();
+        if(player!=null){player.release();player=null;}
+        if(torrent!=null){app.artwork.execute(torrent::close);torrent=null;}
+        if(adjustedSubtitle!=null)adjustedSubtitle.delete();
+        super.onDestroy();
+    }
+
+    @Override public void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(player!=null&&player.isPlaying())pip();
+    }
+
+    private void pip(){
+        if(player==null||!getPackageManager().hasSystemFeature("android.software.picture_in_picture")||isInPictureInPictureMode())return;
+        try{
+            enterPictureInPictureMode(pipParams());
+        }catch(IllegalStateException|IllegalArgumentException ignored){}
+    }
+
+    private PictureInPictureParams pipParams(){
+        Rect area=new Rect();
+        VideoSize size=player.getVideoSize();
+        float aspect=size.width>0&&size.height>0?(size.width*size.pixelWidthHeightRatio)/size.height:16f/9;
+        int ratio=Math.round(Math.max(.43f,Math.min(2.38f,aspect))*1000);
+        View video=surface.getVideoSurfaceView();
+        (video==null?surface:video).getGlobalVisibleRect(area);
+        var options=new java.util.ArrayList<RemoteAction>();
+        boolean playing=player.getPlayWhenReady();
+        options.add(pipAction(1,playing?"Pausar":"Reproducir",playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play));
+        if(offerSkip)options.add(pipAction(2,skip.getText().toString(),android.R.drawable.ic_media_ff));
+        if(offerNext)options.add(pipAction(3,"Siguiente episodio",android.R.drawable.ic_media_next));
+        PictureInPictureParams.Builder parameters=new PictureInPictureParams.Builder()
+            .setAspectRatio(new Rational(ratio,1000)).setActions(options);
+        if(!area.isEmpty())parameters.setSourceRectHint(area);
+        return parameters.build();
+    }
+
+    private RemoteAction pipAction(int control,String label,int icon){
+        Intent intent=new Intent(PIP_ACTION).setPackage(getPackageName()).putExtra("control",control);
+        var pending=PendingIntent.getBroadcast(this,control,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        return new RemoteAction(android.graphics.drawable.Icon.createWithResource(this,icon),label,label,pending);
+    }
+
+    private void refreshPip(){
+        try{setPictureInPictureParams(pipParams());}
+        catch(IllegalStateException|IllegalArgumentException ignored){}
+    }
+    @Override public void onPictureInPictureModeChanged(boolean enabled,Configuration configuration){
+        super.onPictureInPictureModeChanged(enabled,configuration);
+        if(enabled&&activeMenu!=null)activeMenu.dismiss();
+        lock.setVisibility(!enabled&&locked?View.VISIBLE:View.GONE);
+        setControls(!enabled);
+        if(enabled){skip.setVisibility(View.GONE);next.setVisibility(View.GONE);}
+        else updateSkip();
+    }
+
+    private void toggleLock(){
+        locked=!locked;
+        lock.setVisibility(locked?View.VISIBLE:View.GONE);
+        setControls(!locked);
+        if(!locked)updateSkip();
+    }
+
+    private void menu(String title,java.util.List<PlayerControls.Choice> choices){
+        trackMenuRequest++;
+        if(activeMenu!=null)activeMenu.dismiss();
+        boolean top=title.equals("Conexión y fuentes")||title.equals("Información de reproducción");
+        Dialog dialog=PlayerControls.menu(this,title,choices,top?actions:transport,top);
+        activeMenu=dialog;
+        handler.removeCallbacks(hideControls);
+        dialog.setOnDismissListener(window->{if(activeMenu==dialog){activeMenu=null;scheduleHide();}});
+    }
+
+    private void displayOptions(){
+        if(player==null)return;
+        var options=new java.util.ArrayList<PlayerControls.Choice>();
+        options.add(new PlayerControls.Choice("Calidad de vídeo",false,()->tracks(C.TRACK_TYPE_VIDEO)));
+        boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
+        options.add(new PlayerControls.Choice(landscape?"Girar a vertical":"Girar a horizontal",false,
+            ()->setRequestedOrientation(landscape?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT:
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)));
+        int fit=androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        int fill=androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
+        boolean zoom=surface.getResizeMode()==fill;
+        options.add(new PlayerControls.Choice(zoom?"Ajustar imagen":"Llenar pantalla",false,()->surface.setResizeMode(zoom?fit:fill)));
+        options.add(new PlayerControls.Choice("Bloquear controles",false,this::toggleLock));
+        menu("Pantalla y calidad",options);
+    }
+
+    private void playbackInfo(){
+        Format video=player.getVideoFormat(), sound=player.getAudioFormat();
+        JSONObject selected=selectedSource();
+        String provider=selected==null?"Archivo local":selected.optString("provider", "Fuente");
+        long buffered=Math.max(0,player.getBufferedPosition()-player.getCurrentPosition())/1000;
+        var rows=java.util.List.of(
+            PlayerControls.Choice.info(provider),
+            PlayerControls.Choice.info(video==null?"Vídeo · sin pista activa":
+                "Vídeo · "+video.width+" × "+video.height+" · "+mimeLabel(video)),
+            PlayerControls.Choice.info(sound==null?"Audio · sin pista activa":
+                "Audio · "+mimeLabel(sound)+(sound.channelCount>0?" · "+sound.channelCount+" canales":"")),
+            PlayerControls.Choice.info("Búfer · "+buffered+" s"));
+        menu("Información de reproducción",rows);
+    }
+
+    private static String mimeLabel(Format format){
+        String mime=format.sampleMimeType;
+        return mime==null?"Códec desconocido":mime.substring(mime.indexOf('/')+1);
+    }
+
+    private float volumeBeforeMute=1;
+
+    private String speedLabel(float speed){
+        return java.text.NumberFormat.getNumberInstance(new java.util.Locale("es","MX")).format(speed)+"×";
+    }
+
+    private void speeds(){
+        var options=new java.util.ArrayList<PlayerControls.Choice>();
+        for(float speed:new float[]{.5f,.75f,1f,1.25f,1.5f,1.75f,2f})
+            options.add(new PlayerControls.Choice(speed==1?"Normal · 1×":speedLabel(speed),
+                player.getPlaybackParameters().speed==speed,()->player.setPlaybackSpeed(speed)));
+        menu("Velocidad",options);
+    }
+
+    private void chooseSeason(){
+        if(episodeList==null)return;
+        var numbers=new java.util.TreeSet<Integer>();
+        for(int i=0;i<episodeList.length();i++){
+            JSONObject item=episodeList.optJSONObject(i);
+            if(item!=null)numbers.add(item.optInt("season"));
+        }
+        if(numbers.size()==1){chooseEpisode(numbers.first());return;}
+        var choices=new java.util.ArrayList<PlayerControls.Choice>();
+        for(int number:numbers)
+            choices.add(new PlayerControls.Choice(number==0?"Especiales":"Temporada "+number,number==season,()->chooseEpisode(number)));
+        menu("Temporadas",choices);
+    }
+
+    private void chooseEpisode(int selectedSeason){
+        if(episodeList==null)return;
+        var items=new java.util.ArrayList<JSONObject>();
+        for(int i=0;i<episodeList.length();i++){
+            JSONObject item=episodeList.optJSONObject(i);
+            if(item!=null&&item.optInt("season")==selectedSeason)items.add(item);
+        }
+        items.sort(java.util.Comparator.comparingInt(item->item.optInt("episode")));
+        var choices=new java.util.ArrayList<PlayerControls.Choice>();
+        String seasonName=selectedSeason==0?"Especiales":"Temporada "+selectedSeason;
+        if(items.size()<episodeList.length())
+            choices.add(new PlayerControls.Choice(seasonName,"Cambiar temporada",false,this::chooseSeason));
+        else choices.add(PlayerControls.Choice.info(seasonName));
+        var watched=new java.util.HashMap<Integer,Double>();
+        try{
+            JSONArray progress=app.store.list("progress:"+activeProfile);
+            String platform=media.optString("platform","library");
+            for(int i=0;i<progress.length();i++){
+                JSONObject item=progress.optJSONObject(i);
+                if(item==null||item.optInt("season",-1)!=selectedSeason||!platform.equals(item.optString("platform","library")))continue;
+                JSONObject title=item.optJSONObject("media");
+                double duration=item.optDouble("duration",0);
+                if(title!=null&&title.optLong("id")==media.optLong("id")&&duration>0)
+                    watched.put(item.optInt("episode"),Math.max(0,Math.min(1,item.optDouble("seconds",0)/duration)));
+            }
+        }catch(Exception ignored){}
+        for(JSONObject item:items){
+            int number=item.optInt("episode");
+            boolean current=season==selectedSeason&&number==episode;
+            choices.add(new PlayerControls.Choice(number+". "+item.optString("title","Episodio "+number),"",current,()->{
+                if(!current)returnToCatalog(new Intent().putExtra("nextMedia",media.toString())
+                    .putExtra("nextSeason",selectedSeason).putExtra("nextEpisode",number));
+            },watched.getOrDefault(number,0d)));
+        }
+        menu("Episodios",choices);
+    }
+
+    private void chooseSource(){
+        if(player==null)return;
+        var choices=new java.util.ArrayList<PlayerControls.Choice>();
+        JSONObject selected=selectedSource();
+        for(int i=0;i<alternatives.length();i++){
+            JSONObject option=alternatives.optJSONObject(i);
+            if(option==null)continue;
+            JSONObject presentation=option.optJSONObject("presentation");
+            String provider=option.optString("provider","Fuente");
+            String release=option.optString("name","");
+            String meta=presentation==null?"":presentation.optString("meta","");
+            JSONArray languages=presentation==null?null:presentation.optJSONArray("languages");
+            var names=new java.util.LinkedHashSet<String>();
+            for(int n=0;languages!=null&&n<languages.length();n++){
+                names.add(trackName(languages.optString(n)));
+            }
+            names.remove("Sin identificar");
+            if(!names.isEmpty())meta+=(meta.isBlank()?"":" · ")+String.join(" · ",names);
+            if(!release.equalsIgnoreCase(provider)&&!release.isBlank())
+                meta+=(meta.isBlank()?"":"\n")+release.replaceAll("\\s+"," ").trim();
+            choices.add(new PlayerControls.Choice(provider,meta,option==selected,
+                ()->switchSource(Uri.parse(option.optString("url")))));
+        }
+        choices.add(new PlayerControls.Choice("Reintentar esta fuente",false,()->switchSource(source)));
+        if(FfmpegLibrary.isAvailable())choices.add(new PlayerControls.Choice(
+            softwarePreferred?"Decodificación automática":"Probar decodificación por software",false,()->{
+                long position=player.getCurrentPosition();
+                boolean autoplay=player.getPlayWhenReady()||status.getVisibility()==View.VISIBLE;
+                softwarePreferred=!softwarePreferred;retriedCodecs.clear();
+                player.stop();
+                retries=0;attempts=0;skipExternalSubtitles=false;tried.clear();
+                load(position,autoplay);
+            }));
+        choices.add(new PlayerControls.Choice("Información de reproducción",false,this::playbackInfo));
+        menu("Conexión y fuentes",choices);
+    }
+
+    private void switchSource(Uri candidate){
+        if(player==null||!isPlayableUri(candidate))return;
+        if(!source.equals(candidate)){clearEditionTracks();retriedCodecs.clear();}
+        source=candidate;
+        retries=0;attempts=0;skipExternalSubtitles=false;tried.clear();playbackFailure="";
+        load(player.getCurrentPosition(),player.getPlayWhenReady()||status.getVisibility()==View.VISIBLE);
+    }
+
+    private void clearEditionTracks(){
+        audio=null;subtitle=null;subtitleOriginal=null;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverrides().build());
+    }
+
+    @Override public void onCues(androidx.media3.common.text.CueGroup group){
+        if(subtitles!=null)subtitles.setCues(LumaSubtitles.style(group.cues));
+    }
+
+    private static String trackName(String code){
+        if(code.equals("es-419"))return "Esp. Lat.";
+        if(code.equals("es-ES"))return "Esp. España";
+        if(code.isBlank()||code.equals("und"))return "Sin identificar";
+        String name=java.util.Locale.forLanguageTag(code).getDisplayLanguage(new java.util.Locale("es"));
+        return name.isBlank()||name.equals(code)?"Sin identificar":
+            name.substring(0,1).toUpperCase(new java.util.Locale("es"))+name.substring(1);
+    }
+
+    private record TrackOption(Tracks.Group group,int index,Format format){}
+    private int trackMenuRequest;
+
+    private void tracks(int type){
+        if(player==null)return;
+        var available=new java.util.ArrayList<TrackOption>();
+        var labels=new JSONArray();
+        for(Tracks.Group group:player.getCurrentTracks().getGroups()){
+            if(group.getType()!=type)continue;
+            for(int i=0;i<group.length;i++){
+                if(!group.isTrackSupported(i))continue;
+                Format format=group.getTrackFormat(i);
+                available.add(new TrackOption(group,i,format));
+                try{labels.put(new JSONObject().put("language",format.language).put("label",format.label));}
+                catch(org.json.JSONException invalid){labels.put(new JSONObject());}
+            }
+        }
+        int generation=sourceGeneration, request=++trackMenuRequest;
+        if(type==C.TRACK_TYPE_VIDEO||available.isEmpty()){showTracks(type,available,new JSONArray());return;}
+        app.artwork.execute(()->{
+            JSONArray resolved;
+            try{resolved=new JSONArray(app.core().call("track-languages",labels));}
+            catch(Exception unavailable){resolved=new JSONArray();}
+            JSONArray languages=resolved;
+            runOnUiThread(()->{
+                if(player!=null&&!isFinishing()&&generation==sourceGeneration&&request==trackMenuRequest)
+                    showTracks(type,available,languages);
+            });
+        });
+    }
+
+    private void showTracks(int type,java.util.List<TrackOption> available,JSONArray languages){
+        boolean text=type==C.TRACK_TYPE_TEXT;
+        boolean video=type==C.TRACK_TYPE_VIDEO;
+        var choices=new java.util.ArrayList<PlayerControls.Choice>();
+        var selection=player.getTrackSelectionParameters();
+        boolean disabled=selection.disabledTrackTypes.contains(type);
+        boolean overridden=selection.overrides.values().stream().anyMatch(option->option.getType()==type);
+        choices.add(new PlayerControls.Choice(text?"Automáticos":"Automático",!disabled&&!overridden&&(!text||subtitleOriginal==null),()->{
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(type).setTrackTypeDisabled(type,false).build());
+            if(text&&subtitleOriginal!=null){
+                subtitleOriginal=null;subtitle=null;
+                load(player.getCurrentPosition(),player.getPlayWhenReady());
+            }
+        }));
+        if(text)choices.add(new PlayerControls.Choice("Desactivados",disabled,()->player.setTrackSelectionParameters(
+            player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(type,true).build())));
+        var counts=new java.util.HashMap<String,Integer>();
+        for(int i=0;i<available.size();i++)counts.merge(languages.optString(i,"und"),1,Integer::sum);
+        var ordinals=new java.util.HashMap<String,Integer>();
+        for(int i=0;i<available.size();i++){
+                TrackOption option=available.get(i);
+                Tracks.Group group=option.group();
+                int track=option.index();
+                Format format=option.format();
+                String code=languages.optString(i,format.language==null?"und":format.language);
+                String display=video&&format.height>0?format.height+"p":trackName(code);
+                var hints=new java.util.ArrayList<String>();
+                if(!video&&counts.getOrDefault(code,0)>1)hints.add("Pista "+ordinals.merge(code,1,Integer::sum));
+                if(!video&&!text&&(format.roleFlags&C.ROLE_FLAG_COMMENTARY)!=0)hints.add("Comentarios");
+                if(text&&(format.selectionFlags&C.SELECTION_FLAG_FORCED)!=0)hints.add("Forzado");
+                if(!text)hints.add(mimeLabel(format).toUpperCase(java.util.Locale.ROOT));
+                if(!video&&!text&&format.channelCount>0)hints.add(format.channelCount+" canales");
+                choices.add(new PlayerControls.Choice(display,String.join(" · ",hints),overridden&&!disabled&&group.isTrackSelected(track),
+                    ()->player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .setTrackTypeDisabled(type,false)
+                        .setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(),track)).build())));
+        }
+        if(text){
+            JSONObject currentSource=selectedSource();
+            JSONArray attached=currentSource==null?null:currentSource.optJSONArray("subtitles");
+            var seen=new java.util.HashSet<String>();
+            for(int i=0;attached!=null&&i<attached.length();i++){
+                JSONObject track=attached.optJSONObject(i);
+                if(track==null)continue;
+                String address=Catalog.artwork(track.optString("url"));
+                if(address.isBlank()||!seen.add(address))continue;
+                String code=subtitleCode(track);
+                String title=trackName(code);
+                Uri candidate=Uri.parse(address);
+                choices.add(new PlayerControls.Choice(title,"Fuente externa",candidate.equals(subtitleOriginal)&&!disabled,
+                    ()->selectSubtitle(candidate,code)));
+            }
+        }
+        if(!video)choices.add(new PlayerControls.Choice(text?"Cargar subtítulos desde enlace":"Cargar audio desde enlace",false,()->attachment(text)));
+        if(text&&subtitleOriginal!=null){
+            String path=subtitleOriginal.getPath();
+            if(path!=null&&(path.endsWith(".srt")||path.endsWith(".vtt"))){
+                choices.add(new PlayerControls.Choice("Ajustar desfase",false,this::subtitleOffset));
+            }
+        }
+        if(!video&&!text&&audio!=null)choices.add(new PlayerControls.Choice("Quitar audio externo",false,
+            ()->{audio=null;load(player.getCurrentPosition(),player.getPlayWhenReady());}));
+        menu(video?"Calidad de vídeo":text?"Subtítulos":"Audio",choices);
+    }
+
+    private void attachment(boolean text){
+        EditText input=new EditText(this);input.setSingleLine();input.setHint("https://");
+        new AlertDialog.Builder(this).setTitle(text?"Subtítulos externos":"Audio de la misma edición")
+            .setView(input).setPositiveButton("Cargar",(d,w)->{
+                try{
+                    Uri result=Uri.parse(Net.https(input.getText().toString().trim()).toString());
+                    if(text)selectSubtitle(result,null);
+                    else{audio=result;load(player.getCurrentPosition(),player.getPlayWhenReady());}
+                }catch(Exception error){Toast.makeText(this,error.getMessage(),Toast.LENGTH_SHORT).show();}
+            }).setNegativeButton("Cancelar",null).show();
+    }
+
+    private void selectSubtitle(Uri target,String language){
+        subtitleOriginal=target;subtitle=target;externalSubtitleLanguage=language;skipExternalSubtitles=false;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build());
+        load(player.getCurrentPosition(),player.getPlayWhenReady());
+    }
+
+    private void subtitleOffset(){
+        EditText input=new EditText(this);
+        input.setHint("Segundos, por ejemplo −1.5");
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        new AlertDialog.Builder(this).setTitle("Ajuste manual de subtítulos").setView(input).setPositiveButton("Aplicar",(dialog,which)->{
+            double seconds;
+            try{
+                seconds=Double.parseDouble(input.getText().toString().replace(',','.'));
+                if(!Double.isFinite(seconds)||Math.abs(seconds)>300)throw new NumberFormatException();
+            }catch(NumberFormatException error){Toast.makeText(this,"Usa un número entre −300 y 300.",Toast.LENGTH_SHORT).show();return;}
+            Uri original=subtitleOriginal;
+            app.io.execute(()->{
+                java.io.File adjusted=null;
+                try{
+                    String text=app.net.get(original.toString(),5000);
+                    String extension=MimeTypes.TEXT_VTT.equals(subtitleMimeType(original))?".vtt":".srt";
+                    adjusted=java.io.File.createTempFile("luma-subtitle-",extension,getCacheDir());
+                    try(var output=new java.io.FileOutputStream(adjusted)){
+                        output.write(SubtitleTiming.shift(text,Math.round(seconds*1000)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    var ready=adjusted;
+                    runOnUiThread(()->{
+                        if(player==null||!original.equals(subtitleOriginal)){ready.delete();return;}
+                        java.io.File previous=adjustedSubtitle;
+                        adjustedSubtitle=ready;subtitle=Uri.fromFile(ready);
+                        load(player.getCurrentPosition(),player.getPlayWhenReady());
+                        if(previous!=null)previous.delete();
+                    });
+                }catch(Exception error){
+                    if(adjusted!=null)adjusted.delete();
+                    runOnUiThread(()->Toast.makeText(this,"No se pudo ajustar el subtítulo.",Toast.LENGTH_SHORT).show());
+                }
+            });
+        }).setNegativeButton("Cancelar",null).show();
+    }
+
+    private boolean handleGesture(View view,MotionEvent event) {
+        if(locked||isInPictureInPictureMode()||player==null)return false;
+        switch(event.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                startX=event.getX();startY=event.getY();gesture=0;startPosition=player.getCurrentPosition();gesturePosition=startPosition;
+                startVolume=player.getVolume();startBrightness=getWindow().getAttributes().screenBrightness;
+                if(startBrightness<0)startBrightness=.5f;
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                float x=event.getX()-startX,y=event.getY()-startY;
+                if(gesture==0&&Math.max(Math.abs(x),Math.abs(y))>dp(18))
+                    gesture=Math.abs(x)>Math.abs(y)?1:startX>view.getWidth()/2f?2:3;
+                if(gesture==1&&player.isCurrentMediaItemSeekable()){
+                    gesturePosition=Math.max(0,Math.min(player.getDuration(),startPosition+(long)(x/Math.max(1,view.getWidth())*120000)));
+                    showGesture(formatTime(gesturePosition));
+                }
+                if(gesture==2){
+                    player.setVolume(Math.max(0,Math.min(1,startVolume-y/Math.max(1,view.getHeight()))));
+                    showGesture("Volumen "+Math.round(player.getVolume()*100)+" %");
+                }
+                if(gesture==3){
+                    var layout=getWindow().getAttributes();layout.screenBrightness=Math.max(.05f,Math.min(1,startBrightness-y/Math.max(1,view.getHeight())));
+                    getWindow().setAttributes(layout);
+                    showGesture("Brillo "+Math.round(layout.screenBrightness*100)+" %");
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                if(gesture==1&&gesturePosition!=startPosition)player.seekTo(gesturePosition);
+                if(gesture==0)view.performClick();
+                return true;
+            case MotionEvent.ACTION_CANCEL:gesture=0;return true;
+            default:return true;
+        }
+    }
+
+    private void showGesture(String text){
+        gestureFeedback.setText(text);
+        gestureFeedback.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideGesture);
+        handler.postDelayed(hideGesture,650);
+    }
+    private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+}
+
+
+
+
+
+
+

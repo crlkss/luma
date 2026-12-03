@@ -1,0 +1,177 @@
+{
+  "master_concurrency_limit": 25,
+  "read_ahead_budget_mb": 256,
+  "metadata_cache_size_mb": 50,
+  "fuse_block_size_bytes": 1048576,
+  "streaming_threshold_kb": 128,
+  "log_level": "INFO",
+  "attr_timeout_seconds": 1,
+  "entry_timeout_seconds": 1,
+  "negative_timeout_seconds": 0,
+  "fuse_max_inflight_mb": 0,
+  "max_retry_attempts": 6,
+  "retry_delay_ms": 500,
+  "rescue_grace_period_seconds": 240,
+  "rescue_cooldown_hours": 24,
+  "preload_workers_count": 4,
+  "preload_initial_delay_ms": 1000,
+  "warm_start_idle_seconds": 6,
+  "max_concurrent_prefetch": 3,
+  "cache_cleanup_interval_min": 5,
+  "max_cache_entries": 10000,
+  "gostorm_url": "http://127.0.0.1:8090",
+  "proxy_listen_port": 8080,
+  "metrics_port": 9080,
+  "blocklist_enabled": false,
+  "blocklist_url": "https://list.iblocklist.com/?list=ydxerpxkpcfqjaybcssw&fileformat=p2p&archiveformat=gz",
+  "blocklist_filter": "(?i)\\bap2p\\b|anti-?p2p",
+  "physical_source_path": "/mnt/tiramisu-mkv-real",
+  "fuse_mount_path": "/mnt/tiramisu-mkv-virtual",
+  "disk_warmup_quota_gb": 15,
+  "warmup_head_size_mb": 64,
+  "natpmp": {
+    "enabled": false,
+    "gateway": "",
+    "local_port": 8091,
+    "vpn_interface": "wg0",
+    "lifetime": 60,
+    "refresh": 45
+  },
+  "plex": {
+    "url": "http://127.0.0.1:32400",
+    "token": "",
+    "library_id": 0,
+    "tv_library_id": 0,
+    "music_library_id": 0
+  },
+  "tmdb_api_key": "",
+  "torrentio_url": "https://torrentio.strem.fun",
+  "prowlarr": {
+    "enabled": false,
+    "api_key": "",
+    "url": ""
+  },
+  "scheduler": {
+    "enabled": false,
+    "movies_sync": {
+      "enabled": true,
+      "days_of_week": [
+        1,
+        4
+      ],
+      "hour": 3,
+      "minute": 0
+    },
+    "tv_sync": {
+      "enabled": true,
+      "days_of_week": [
+        3,
+        5
+      ],
+      "hour": 4,
+      "minute": 0
+    },
+    "music_sync": {
+      "enabled": true,
+      "days_of_week": [
+        0
+      ],
+      "hour": 15,
+      "minute": 0
+    },
+    "watchlist_sync": {
+      "enabled": true,
+      "interval_hours": 1
+    }
+  },
+  "music_discovery": {
+    "mode": "hard",
+    "max_similar_artists": 9,
+    "max_recordings_per_artist": 3,
+    "pop_begin": 10,
+    "pop_end": 60,
+    "min_listen_count": 50,
+    "seeds_count": 20,
+    "seeds_min_plays": 3,
+    "seeds_windows_days": [
+      7,
+      30,
+      90,
+      365,
+      0
+    ],
+    "seeds_recency_days": [
+      1,
+      7,
+      30,
+      60
+    ],
+    "album_types": [
+      "Album",
+      "EP"
+    ],
+    "max_albums_per_run": 20,
+    "max_albums_per_artist": 1,
+    "min_seeders": 5,
+    "max_size_gb": 3,
+    "pace_seconds": 10,
+    "max_attempts": 3,
+    "new_releases": {
+      "enabled": true,
+      "window_days": 30
+    },
+    "new_artists": {
+      "enabled": true,
+      "window_days": 30,
+      "debut_years": 3
+    },
+    "genres": {
+      "enabled": true,
+      "count": 8,
+      "debut_years": 15
+    },
+    "similar": {
+      "min_fans": 10000,
+      "max_fans": 100000,
+      "debut_years": 15
+    }
+  },
+  "media_server_type": "",
+  "quality_scoring": {},
+  "language": {
+    "preferred_terms": [
+      "ita",
+      "multi",
+      "dual"
+    ],
+    "preferred_flags": [
+      "IT"
+    ],
+    "excluded_flags": [
+      "ES",
+      "FR",
+      "DE",
+      "RU",
+      "CN",
+      "JP",
+      "KR",
+      "TH",
+      "PT",
+      "BR",
+      "UA",
+      "PL",
+      "NL",
+      "TR",
+      "SA",
+      "IN",
+      "CZ",
+      "HU",
+      "RO"
+    ]
+  },
+  "telemetry_id": "461060b7-091e-4b62-bbbd-d1ad02a92c1b",
+  "telemetry": false,
+  "telemetry_url": "https://telemetry.gostream.workers.dev",
+  "enable_state_db": true,
+  "state_db_path": ""
+}

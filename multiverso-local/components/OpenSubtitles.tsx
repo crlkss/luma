@@ -1,0 +1,9 @@
+"use client";
+import {useState} from "react";
+export default function OpenSubtitles({imdb,playKey,onSubtitle}:{imdb?:string;playKey:string;onSubtitle:(text:string,label:string,language?:string,id?:number)=>Promise<void>}){
+ const [selected,setSelected]=useState<number|null>(null);
+ const [items,setItems]=useState<any[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ async function search(){setBusy(true);setMessage("");try{const parts=playKey.split(":");const q=new URLSearchParams({imdb:imdb||"",...(parts[2]?{season:parts[2],episode:parts[3]}:{})});const r=await fetch(`/api/opensubtitles?${q}`);const data=await r.json();if(!r.ok)throw new Error(data.error);setItems(data.items);if(!data.items.length)setMessage("No se encontraron subtítulos en español o inglés.");}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}}
+ async function select(item:any){setBusy(true);setMessage("Descargando y activando subtítulo…");try{const r=await fetch('/api/opensubtitles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});if(!r.ok)throw new Error((await r.json()).error);await onSubtitle(await r.text(),`${item.language} · ${item.release}`,item.language,item.id);setSelected(item.id);setMessage("");}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}}
+ return <details className="opensubtitles"><summary>OpenSubtitles</summary><button disabled={busy} onClick={search}>{busy?"Consultando…":"Buscar español / inglés"}</button>{message&&<p role="status">{message}</p>}<div className="subtitle-results">{items.map((item,i)=><button disabled={busy} aria-pressed={selected===item.id} key={`${item.id}-${i}`} onClick={()=>select(item)}>{item.language.toUpperCase()} · {item.release}{item.hearingImpaired?' · SDH':''}</button>)}</div></details>;
+}

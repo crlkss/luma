@@ -1,0 +1,135 @@
+package local.multiverso.luma.android;
+
+import android.content.Intent;
+import android.net.Uri;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.*;
+import com.getcapacitor.annotation.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.NoSuchElementException;
+
+@CapacitorPlugin(name="LumaAndroid")
+public final class LumaAndroidPlugin extends Plugin {
+    @PluginMethod public void tapFeedback(PluginCall call) {
+        getActivity().runOnUiThread(()->{
+            getActivity().getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            call.resolve();
+        });
+    }
+    private MobileApi api;
+
+    private synchronized MobileApi api() throws Exception {
+        if(api==null)api=new MobileApi(getContext().getApplicationContext());
+        return api;
+    }
+
+    @PluginMethod public void request(PluginCall call) {
+        Services app=Services.from(getContext());
+        String method=call.getString("method","GET"), raw=call.getString("body","");
+        if(raw.length()>1_000_000){reply(call,413,"application/json","{\"error\":\"La solicitud excede el tamaño permitido.\"}");return;}
+        app.io.execute(()->{
+            try {
+                Uri uri=Uri.parse(call.getString("path",""));
+                Object result=api().handle(method,uri,raw.isBlank()?new JSONObject():new JSONObject(raw));
+                boolean resolve="/api/resolve".equals(uri.getPath());
+                reply(call,200,resolve?"application/x-ndjson":"application/json",result.toString()+(resolve?"\n":""));
+            } catch (Exception error) {
+                String message=(error instanceof IllegalArgumentException||error instanceof NoSuchElementException||
+                    ("/api/family".equals(Uri.parse(call.getString("path","")).getPath()) && error instanceof java.io.IOException))
+                    ? error.getMessage() : "No se pudo completar esta operación. Intenta de nuevo.";
+                try {reply(call,error instanceof NoSuchElementException?404:400,"application/json",
+                    new JSONObject().put("error",message).toString());}
+                catch (Exception serialization) {call.reject("No se pudo completar esta operación.");}
+            }
+        });
+    }
+
+    private static void reply(PluginCall call,int status,String type,String body) {
+        JSObject result=new JSObject();
+        result.put("status",status);result.put("type",type);result.put("body",body);
+        call.resolve(result);
+    }
+
+    @PluginMethod public void play(PluginCall call) {
+        Services app=Services.from(getContext());
+        app.io.execute(()->{
+            try {
+                JSONObject media=call.getObject("media"), episode=media.optJSONObject("playbackEpisode");
+                JSONArray candidates=call.getArray("candidates");
+                JSONArray playable=new JSONArray();
+                JSONObject preferred=null;
+                String preferredId=call.getString("preferred","");
+                for(int i=0;i<candidates.length();i++) {
+                    JSONObject candidate=candidates.optJSONObject(i);
+                    if(candidate==null)continue;
+                    boolean p2p="torrent".equals(candidate.optString("kind"));
+                    Uri torrent=p2p?TorrentPlayback.uri(candidate):null;
+                    if(p2p&&torrent!=null) candidate.put("url",torrent.toString());
+                    else if(Catalog.artwork(candidate.optString("url")).isBlank())continue;
+                    if(preferredId.equals(candidate.optString("id")))preferred=candidate;
+                    if(playable.length()<25)playable.put(candidate);
+                }
+                if(playable.length()==0) {
+                    call.reject("Los proveedores no devolvieron una fuente que Media3 pueda abrir.");
+                    return;
+                }
+                JSONArray diverse=new JSONArray(app.core().call("diverse-sources",playable));
+                JSONObject first=preferred!=null?preferred:diverse.getJSONObject(0);
+                JSONArray ordered=new JSONArray().put(first);
+                for(int i=0;i<diverse.length()&&ordered.length()<25;i++){
+                    JSONObject candidate=diverse.getJSONObject(i);
+                    if(!candidate.optString("id").equals(first.optString("id")))ordered.put(candidate);
+                }
+                String url=first.getString("url");
+                int season=episode==null?-1:episode.optInt("season_number",-1), number=episode==null?-1:episode.optInt("episode_number",-1);
+                if(season<0&&"tv".equals(media.optString("type"))) {
+                    String[] key=call.getString("playKey","").split(":");
+                    if(key.length==4){season=Integer.parseInt(key[2]);number=Integer.parseInt(key[3]);}
+                }
+                String profile=api().profileNamespace(call.getString("profile","default"));
+                JSONObject party=call.getObject("party"), room=party==null?null:party.optJSONObject("room");
+                String host=room==null?"":room.optString("host");
+                Intent intent=new Intent(getContext(),PlayerActivity.class).setData(Uri.parse(url))
+                    .putExtra("media",media.toString()).putExtra("sources",ordered.toString()).putExtra("profile",profile)
+                    .putExtra("host",host)
+                    .putExtra("hostName",room==null?"":room.optString("hostName","Anfitrión"))
+                    .putExtra("partyStartsPaused",room!=null&&!profile.equals(host)&&room.optBoolean("paused",true))
+                    .putExtra("interfaceSounds",Boolean.TRUE.equals(call.getBoolean("interfaceSounds",true)))
+                    .putExtra("audioLanguages",languageArray(call.getData().optJSONArray("audioLanguages")))
+                    .putExtra("subtitleLanguages",languageArray(call.getData().optJSONArray("subtitleLanguages")))
+                    .putExtra("position",Math.round(call.getData().optDouble("resume",0)*1000)).putExtra("season",season).putExtra("episode",number);
+                getActivity().runOnUiThread(()->{
+                    if(getActivity().isFinishing())call.reject("Luma se está cerrando.");
+                    else startActivityForResult(call,intent,"played");
+                });
+            } catch (Exception error){call.reject("No se pudo abrir esta reproducción.");}
+        });
+    }
+
+    private static String[] languageArray(JSONArray values) {
+        var result=new java.util.ArrayList<String>();
+        for(int i=0;values!=null&&i<Math.min(4,values.length());i++){
+            String code=values.optString(i);
+            if(code.matches("(?i)[a-z]{2,3}(-[a-z0-9]{2,8})?"))result.add(code);
+        }
+        return result.toArray(new String[0]);
+    }
+
+    @ActivityCallback private void played(PluginCall call,ActivityResult activity) {
+        if(call==null)return;
+        JSObject result=new JSObject();
+        Intent data=activity.getData();
+        if(data!=null) {
+            int next=data.getIntExtra("nextEpisode",-1);
+            if(next>0){result.put("nextEpisode",next);result.put("nextSeason",data.getIntExtra("nextSeason",1));}
+            String progress=data.getStringExtra("progress");
+            if(progress!=null)try{result.put("progress",new JSONObject(progress));}catch(Exception ignored){}
+        }
+        call.resolve(result);
+    }
+}
+
+
+
+

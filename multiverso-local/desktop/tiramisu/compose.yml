@@ -1,0 +1,23 @@
+services:
+  tiramisu:
+    image: mrrobotogit/tiramisu:latest
+    container_name: multiverso-tiramisu
+    restart: unless-stopped
+    devices:
+      - /dev/fuse:/dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    ports:
+      - "127.0.0.1:18090:8090"
+      - "127.0.0.1:19080:9080"
+    volumes:
+      - ./config.json:/config.json
+      - state:/state
+      - library:/mnt/tiramisu-mkv-real
+      - mount:/mnt/tiramisu-mkv-virtual
+volumes:
+  state:
+  library:
+  mount:

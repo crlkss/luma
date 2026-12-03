@@ -1,0 +1,25 @@
+pluginManagement {
+    repositories {
+        if (System.getenv('LUMA_GOOGLE_MAVEN')) maven { url = uri(System.getenv('LUMA_GOOGLE_MAVEN')); content { includeGroupByRegex('androidx.*'); includeGroupByRegex('com[.]android.*'); includeGroupByRegex('com[.]google.*') } }
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositories {
+        if (System.getenv('LUMA_GOOGLE_MAVEN')) maven { url = uri(System.getenv('LUMA_GOOGLE_MAVEN')); content { includeGroupByRegex('androidx.*'); includeGroupByRegex('com[.]android.*'); includeGroupByRegex('com[.]google.*') } }
+        google()
+        mavenCentral()
+        maven { url = uri("https://dl.frostwire.com/maven"); content { includeGroup("com.frostwire") } }
+    }
+}
+rootProject.name = 'LumaAndroid'
+include ':app'
+
+include ':capacitor-android'
+project(':capacitor-android').projectDir = new File(rootDir,'node_modules/@capacitor/android/capacitor')
+
+
+

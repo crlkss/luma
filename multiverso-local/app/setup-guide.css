@@ -1,0 +1,52 @@
+.modal.prisma-setup-modal { width: min(640px, calc(100vw - 32px)); }
+.prisma-setup { max-width: 100%; color: #e7e7ed; }
+.prisma-setup-intro {
+  margin: 2px 0 20px;
+  max-width: 52ch;
+  color: #b6b7c2;
+  font-size: .94rem;
+  line-height: 1.5;
+}
+.prisma-setup-list { list-style: none; padding: 0; margin: 0; }
+.prisma-setup-list li {
+  display: grid;
+  grid-template-columns: 36px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid #ffffff16;
+}
+.prisma-setup-list li:last-child { border-bottom: 1px solid #ffffff16; }
+.prisma-setup-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  background: #b1baff13;
+  color: #cbd0ef;
+  border-radius: 10px;
+}
+.prisma-setup-copy h3 { margin: 0 0 3px; font-size: .92rem; color: #f4f4f8; }
+.prisma-setup-copy p { margin: 0; color: #b6b7c2; font-size: .81rem; line-height: 1.4; }
+.prisma-setup-copy a { display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; }
+.prisma-setup-copy a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.prisma-setup-copy a svg { color: #a2a6bd; }
+.prisma-setup-connect,.prisma-setup-active { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.modal .prisma-setup-connect {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #ffffff20;
+  border-radius: 9px;
+  background: #ffffff08;
+  font-size: .81rem;
+  color: #eeeeF4;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.modal .prisma-setup-connect:hover { background: #ffffff16; border-color: #ffffff40; }
+.prisma-setup-active { color: #b2dabe; font-size: .81rem; padding: 0 5px; }
+.prisma-setup-footer { display: flex; justify-content: end; margin-top: 20px; }
+@media (max-width: 470px) {
+  .prisma-setup-list li { grid-template-columns: 34px minmax(0,1fr); }
+  .prisma-setup-connect,.prisma-setup-active { grid-column: 2; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) { .modal .prisma-setup-connect { transition: none; } }

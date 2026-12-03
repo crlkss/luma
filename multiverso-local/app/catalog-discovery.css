@@ -1,0 +1,78 @@
+/* Catalogue navigation and the title detail each keep a single vertical scroll surface. */
+.modal.detail-shell { overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+.modal.detail-shell > header { position: sticky; top: 0; height: 0; padding: 22px 18px 0; margin: 0; }
+.modal.detail-shell > header button { min-height: 44px; min-width: 44px; margin-top: 20px; }
+.modal.detail-shell .detail-body { overflow: visible; }
+.modal.detail-shell .episodes { max-height: none; overflow: visible; }
+.clone-experience .clone-row { scroll-margin-top: 130px; }
+.general-search > header {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+}
+.general-search h2 { margin: 0; }
+.general-search { padding: 24px clamp(16px,4vw,76px); background: #121622; color: #f5f6fb; }
+.general-search > header button { min-width: 44px; min-height: 44px; }
+.general-search > label { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.general-search > label input { flex: 1; min-height: 48px; }
+.search-credit { color: #c0c4d2; font-size: 13px; }
+.general-results { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(360px,100%),1fr)); gap: 12px; margin: 14px 0; }
+.general-results article { display: grid; grid-template-columns: 74px minmax(0,1fr); align-items: start; gap: 12px; padding: 12px; background: #ffffff0b; border-radius: 10px; }
+.general-results .result-art { padding: 0; }
+.result-art img,.result-art .empty-art { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; }
+.result-title { display: block; padding: 4px 0; font-weight: 700; text-align: left; min-height: 36px; }
+.general-results small { display: block; color: #c2c3d1; }
+.result-services { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.result-services > * { padding: 5px 8px; border-radius: 6px; background: #ffffff16; font-size: 12px; }
+.result-services button { min-height: 40px; }
+.general-results article a { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; color: #b4caff; }
+
+/* The page owns vertical scrolling. Each track only has horizontal overflow. */
+.clone-experience .clone-track,
+.clone-experience .continue-track,
+.clone-experience .nf-ranking-track {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  overscroll-behavior-y: auto;
+  scrollbar-width: none;
+  scroll-snap-type: none;
+}
+.clone-experience .clone-track {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  gap: clamp(9px,1vw,16px);
+}
+.clone-experience .clone-track::-webkit-scrollbar,
+.clone-experience .continue-track::-webkit-scrollbar,
+.clone-experience .nf-ranking-track::-webkit-scrollbar { display: none; }
+.clone-experience .clone-row { margin-bottom: 26px; }
+.clone-experience .clone-card {
+  align-self: flex-start;
+  border-radius: 7px;
+  overflow: clip;
+}
+.clone-experience .clone-card:hover,
+.clone-experience .clone-card:focus-within { transform: none; }
+.clone-experience .clone-card-image { transition: filter .16s ease; }
+.clone-experience .clone-card:hover .clone-card-image,
+.clone-experience .clone-card:focus-within .clone-card-image { filter: brightness(.66); }
+.clone-experience .clone-card:focus-within { outline: 2px solid #eee; outline-offset: -2px; }
+.clone-experience .clone-card-info {
+  box-sizing: border-box;
+  inset: auto 0 0;
+  padding: 20px 10px 8px;
+  gap: 4px;
+  pointer-events: none;
+  box-shadow: none;
+  background: linear-gradient(transparent,#07070beb 54%);
+}
+.clone-experience .clone-card-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clone-experience .clone-card-actions { pointer-events: auto; }
+.clone-experience .clone-row-wrap .row-arrow {
+  top: 8px;
+  bottom: 8px;
+  height: auto;
+}
+@media(prefers-reduced-motion:reduce) {
+  .clone-experience .clone-card-image { transition: none; }
+}
+

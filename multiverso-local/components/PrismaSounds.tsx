@@ -1,0 +1,99 @@
+"use client";
+
+import {useEffect} from "react";
+import type {ChatSound} from "@/lib/luma/chat";
+
+/** Tiny synthesized interface sounds; no audio assets or network requests. */
+export default function PrismaSounds() {
+  useEffect(()=>{
+    let context:AudioContext|undefined;
+    let startupPlayed=false;
+    const mountedAt=performance.now();
+    const enabled=()=>{
+      try{return localStorage.getItem("prisma:sound-effects")!=="off";}catch{return true;}
+    };
+    const getContext=()=>{
+      if(context)return context;
+      const AudioCtor=window.AudioContext||
+        (window as Window&typeof globalThis&{webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
+      if(!AudioCtor)return undefined;
+      context=new AudioCtor();
+      return context;
+    };
+    const tone=(frequency:number,duration:number,volume:number,delay=0)=>{
+      const audio=getContext();
+      if(!audio||audio.state!=="running")return;
+      const oscillator=audio.createOscillator();
+      const gain=audio.createGain();
+      const start=audio.currentTime+delay;
+      oscillator.type="sine";
+      oscillator.frequency.setValueAtTime(frequency,start);
+      gain.gain.setValueAtTime(.0001,start);
+      gain.gain.exponentialRampToValueAtTime(volume*1.85,start+.012);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+      oscillator.start(start);
+      oscillator.stop(start+duration+.01);
+      oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();};
+    };
+    const startup=()=>{
+      if(startupPlayed||!enabled())return false;
+      const audio=getContext();
+      if(!audio||audio.state!=="running")return false;
+      startupPlayed=true;
+      tone(392,.115,.0065);
+      tone(523.25,.14,.0055,.075);
+      return true;
+    };
+
+    // Play on launch where Chromium permits it; if autoplay is gated, the
+    // first interaction within a few seconds gently unlocks the launch cue.
+    try{
+      const audio=getContext();
+      if(audio){
+        if(audio.state==="running")startup();
+        else void audio.resume().then(startup).catch(()=>{});
+      }
+    }catch{}
+
+    const onClick=(event:MouseEvent)=>{
+      if(!enabled())return;
+      const node=event.target as Element|null;
+      if(!node?.closest)return;
+      if(node.closest(".cinema-player,.native-cinema,.video-js,[data-player-controls]")&&!node.closest(".luma-room-tools"))return;
+      const control=node.closest("button,[role=button]");
+      if(!control||control.matches(":disabled,[aria-disabled=true]"))return;
+      const isTab=!!control.closest(".prisma-nav-links");
+      if(isTab&&control.getAttribute("aria-current")==="page")return;
+      const startupDue=!startupPlayed&&performance.now()-mountedAt<9000;
+      const playControl=()=>{
+        if(startupDue){startup();return;}
+        if(isTab){tone(494,.055,.0055);tone(659.25,.065,.0045,.04);}
+        else tone(622.25,.042,.005);
+      };
+      const audio=getContext();
+      if(!audio)return;
+      if(audio.state==="running"){playControl();return;}
+      void audio.resume().then(playControl).catch(()=>{});
+    };
+    const cues:Record<ChatSound,number[]>={message:[523,784],invite:[392,523,784],send:[660],reaction:[587,698],depart:[523,392],join:[440,587]};
+    const onChat=(event:Event)=>{
+      const sound=(event as CustomEvent<ChatSound>).detail;
+      if(!enabled()||!cues[sound])return;
+      cues[sound].forEach((frequency,index)=>tone(frequency,.12,.018,index*.065));
+    };
+    const unlock=()=>{if(enabled())void getContext()?.resume().catch(()=>{});};
+    document.addEventListener("pointerdown",unlock,{passive:true,capture:true});
+    document.addEventListener("click",onClick,true);
+    window.addEventListener("luma:chat-sound",onChat);
+    return()=>{
+      document.removeEventListener("pointerdown",unlock,true);
+      document.removeEventListener("click",onClick,true);
+      window.removeEventListener("luma:chat-sound",onChat);
+      void context?.close().catch(()=>{});
+    };
+  },[]);
+
+  return null;
+}

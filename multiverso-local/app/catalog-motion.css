@@ -1,0 +1,61 @@
+/* Catalog motion runs on the surfaces that actually enter or move. */
+.prisma-skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,148px),1fr));
+  gap: clamp(12px,1.6vw,24px);
+}
+.prisma-skeleton > span {
+  aspect-ratio: 2/3;
+  border-radius: 14px;
+  background: linear-gradient(150deg,#24252b,#18191d 72%);
+}
+.prisma-skeleton-rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(130px,13vw,220px);
+  grid-template-columns: none;
+  overflow: hidden;
+}
+@media (max-width:720px) {
+  .prisma-skeleton:not(.prisma-skeleton-rail) { grid-template-columns: repeat(auto-fill,minmax(min(100%,103px),1fr)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prisma-skeleton > span { animation: prisma-poster-loading 1.15s ease-in-out infinite alternate; }
+  .prisma-skeleton > span:nth-child(3n + 2) { animation-delay: -.33s; }
+  .prisma-skeleton > span:nth-child(3n + 3) { animation-delay: -.66s; }
+  .prisma-app :is(.prisma-nav-tools,.continue-actions,.detail-actions,.prisma-providers,.prisma-spotlight-actions) button:active:enabled {
+    scale: .96;
+    transition-duration: 80ms;
+  }
+  .prisma-app .prisma-poster {
+    transition: transform 240ms cubic-bezier(.18,.78,.26,1),box-shadow 220ms ease-out;
+  }
+  .prisma-app .prisma-poster:active:enabled { transform: translateY(-1px) scale(.99); transition-duration: 80ms; }
+  .prisma-app .prisma-poster-grid { animation: prisma-results-in 230ms ease-out both; }
+  .prisma-app dialog.detail-shell[open]:not(.menu-leaving)::backdrop {
+    animation: prisma-detail-backdrop 230ms ease-out both;
+  }
+  .cinema-player.floating-player .native-content .native-side.player-menu,
+  .cinema-player .cinema-settings.player-menu { transform-origin: right bottom; }
+  .prisma-select .prisma-select-options { transform-origin: top; }
+  .prisma-select[data-up=true] .prisma-select-options { transform-origin: bottom; }
+}
+@supports (view-transition-name: prisma-content) {
+  @media (prefers-reduced-motion: no-preference) {
+    html:active-view-transition { view-transition-name: none; }
+    html:active-view-transition .prisma-app .platform-transition {
+      view-transition-name: prisma-content;
+      animation: none;
+    }
+    ::view-transition-group(prisma-content) { animation-duration: 245ms; }
+    ::view-transition-old(prisma-content) { animation: 160ms ease-in both prisma-results-out; }
+    ::view-transition-new(prisma-content) { animation: 245ms cubic-bezier(.2,.75,.24,1) both prisma-results-in; }
+  }
+}
+@keyframes prisma-poster-loading { from { opacity: .49; } to { opacity: .95; } }
+@keyframes prisma-results-in { from { opacity: .45; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes prisma-results-out { to { opacity: 0; transform: translateY(-4px); } }
+@keyframes prisma-detail-backdrop {
+  from { background: #0005; }
+  to { background: #000c; }
+}

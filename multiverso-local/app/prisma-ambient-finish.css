@@ -1,0 +1,593 @@
+/* Prisma's shared finish: quiet surfaces, ambient color and motion that follows intent. */
+.prisma-app {
+  --prisma-base: #050506;
+  --prisma-page-glow: #8e99ad;
+  --prisma-page-light-y: 90px;
+  position: relative;
+  min-height: 100vh;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 58vw 420px at 13% var(--prisma-page-light-y),
+      color-mix(in srgb, var(--prisma-page-glow) 20%, transparent), transparent 100%),
+    radial-gradient(ellipse 62vw 610px at 101% calc(var(--prisma-page-light-y) + 450px),
+      color-mix(in srgb, var(--prisma-page-glow) 13%, transparent), transparent 100%),
+    var(--prisma-base);
+}
+body:has(.prisma-app),
+body:has(.prisma-app) * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+body:has(.prisma-app) :is(input,textarea,[contenteditable="true"]),
+body:has(.prisma-app) :is(input,textarea,[contenteditable="true"]) * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+body:has(.prisma-app) :is(input,textarea,[contenteditable="true"])::selection {
+  color: #08090c;
+  background: #f4f3f1;
+}
+.prisma-app[data-view="home"] { --prisma-page-glow: #778697; --prisma-page-light-y: calc(clamp(520px, 78svh, 1000px) + 560px); }
+.prisma-app[data-view="movie"] { --prisma-page-glow: #987aa7; }
+.prisma-app[data-view="tv"] { --prisma-page-glow: #b47780; }
+.prisma-app[data-view="list"] { --prisma-page-glow: #ac936d; }
+.prisma-app[data-view="history"] { --prisma-page-glow: #7795ae; }
+.prisma-app[data-view="platform"] { --prisma-page-glow: #669e95; }
+.prisma-app[data-view="category"] { --prisma-page-glow: #9a7ca6; }
+.prisma-app[data-view="search"] { --prisma-page-glow: #7b8598; }
+.prisma-app .minimal-home { background: transparent; }
+
+.prisma-app::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  opacity: .075;
+  background: url("/prisma-grain.svg") 0 0 / 144px 144px repeat;
+  contain: paint;
+}
+
+.prisma-app .prisma-nav {
+  background: linear-gradient(180deg, rgba(8,9,12,.94), rgba(8,9,12,.65));
+  border-bottom: 1px solid rgba(255,255,255,.035);
+  transition: background-color 260ms ease, border-color 260ms ease;
+}
+.prisma-app .prisma-brand,
+.prisma-app .prisma-nav-tools button,
+.prisma-app .prisma-spotlight-actions button,
+.prisma-app .home-continue header button,
+.prisma-app .prisma-shelf-edge,
+.prisma-app .detail-actions button,
+.prisma-app .collection-tools button,
+.prisma-app .history-actions button,
+.prisma-app .watchlist-actions button,
+.prisma-app .watchlist-editor button,
+.prisma-app .prisma-settings-links button {
+  transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease,
+    box-shadow 220ms ease, transform 220ms cubic-bezier(.2,.75,.24,1);
+}
+.prisma-app :is(.prisma-brand,.prisma-nav-tools button,.prisma-spotlight-actions button,
+  .home-continue header button,.prisma-shelf-edge,.detail-actions button,.collection-tools button,
+  .history-actions button,.watchlist-actions button,.watchlist-editor button,.prisma-settings-links button):active {
+  transform: scale(.975);
+}
+.prisma-app .prisma-nav .prisma-nav-tools button { border-radius: 12px; }
+.prisma-app .prisma-nav .prisma-nav-tools button:focus-visible,
+.prisma-app .prisma-spotlight :is(button,a):focus-visible,
+.prisma-app .prisma-shelf :is(button,a):focus-visible,
+.prisma-app .modal :is(button,a,input,select,textarea):focus-visible {
+  outline: 2px solid rgba(238,243,255,.92);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgba(180,197,255,.12);
+}
+
+.prisma-cinema-main > .prisma-spotlight {
+  --prisma-hero-spill: clamp(140px, 24svh, 285px);
+  --prisma-hero-bottom: clamp(54px, 8svh, 112px);
+  overflow: visible;
+  padding-bottom: var(--prisma-hero-bottom);
+}
+.prisma-cinema-main > .prisma-cinema-shelves { position: relative; }
+.prisma-cinema-main > .prisma-spotlight .prisma-spotlight-visual {
+  inset-block-end: calc(-1 * var(--prisma-hero-spill));
+  mask-image: linear-gradient(to bottom, #000 54%, #000e 70%, #0008 83%, #0002 94%, transparent);
+}
+.prisma-cinema-main > .prisma-spotlight .prisma-hero-art {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(100% - var(--prisma-hero-spill));
+  mask-image: linear-gradient(to bottom, #000 57%, #000f 69%, #000b 82%, #0004 95%, transparent);
+}
+.prisma-cinema-main > .prisma-spotlight .prisma-spotlight-scene::before {
+  content: "";
+  position: absolute;
+  inset: auto -5% -20px;
+  height: calc(var(--prisma-hero-spill) + clamp(100px, 19svh, 210px));
+  background: var(--prisma-hero-image) center 83% / cover no-repeat;
+  filter: blur(clamp(28px, 4vw, 64px)) brightness(.5) saturate(.86);
+  opacity: .64;
+  mask-image: linear-gradient(to bottom, transparent 1%, #0008 25%, #000 49%, #0008 77%, transparent);
+}
+.prisma-spotlight {
+  --prisma-hero-bottom: clamp(70px, 12svh, 152px);
+  overflow: hidden;
+  background: transparent;
+}
+.prisma-spotlight-visual {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  isolation: isolate;
+  mask-image: linear-gradient(to bottom, #000 47%, #000e 61%, #0008 77%, #0002 91%, transparent 99%);
+}
+.prisma-spotlight-scene {
+  z-index: 0;
+  animation: none;
+}
+.prisma-spotlight { --prisma-scene-duration: 520ms; --prisma-scene-ease: cubic-bezier(.25,.65,.28,1); }
+.prisma-spotlight-scene.is-outgoing, .prisma-spotlight-copy.is-outgoing {
+  animation: prisma-hero-fade-out var(--prisma-scene-duration) var(--prisma-scene-ease) both;
+}
+.prisma-spotlight-scene.is-transitioning, .prisma-spotlight-copy.is-transitioning {
+  animation: prisma-hero-fade-in var(--prisma-scene-duration) var(--prisma-scene-ease) both;
+}
+.prisma-spotlight-scene.is-transitioning { z-index: 1; mix-blend-mode: plus-lighter; }
+.prisma-spotlight-scene .prisma-hero-art {
+  animation: none;
+  transform: translate3d(var(--prisma-hero-parallax-x,0px),var(--prisma-hero-parallax-y,0px),0) scale(1.035);
+  transition: transform 480ms cubic-bezier(.2,.75,.24,1);
+}
+.prisma-spotlight-scene.is-transitioning .prisma-hero-art {
+  animation: prisma-hero-slide-in var(--prisma-scene-duration) var(--prisma-scene-ease) both;
+}
+.prisma-spotlight-content { animation: none; display: grid; isolation: isolate; }
+.prisma-spotlight-copy { grid-area: 1 / 1; align-self: end; min-width: 0; }
+.prisma-spotlight-copy.is-outgoing { pointer-events: none; }
+.prisma-spotlight-copy.is-transitioning { mix-blend-mode: plus-lighter; }
+.prisma-spotlight-title .tile-title { position: relative; display: block; min-height: clamp(68px, 10svh, 135px); }
+.prisma-spotlight-title .tile-title-text { align-content: end; min-height: inherit; }
+.prisma-spotlight-title .tile-title[data-logo=true] .tile-title-text { display: -webkit-box; visibility: hidden; }
+.prisma-spotlight-title .tile-title .tile-wordmark { position: absolute; inset: auto auto 0 0; max-height: 100%; }
+.prisma-sound-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 15px 17px;
+  margin-top: 12px;
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 13px;
+  background: rgba(255,255,255,.035);
+}
+.prisma-sound-setting span { display: grid; gap: 4px; }
+.prisma-sound-setting small { color: rgba(255,255,255,.62); font-size: 12px; }
+.prisma-sound-setting input { width: 18px; height: 18px; accent-color: #f5f5f5; }
+.prisma-spotlight::after {
+  z-index: 1;
+  mask-image: linear-gradient(to bottom,#000 32%,#000d 61%,#0006 80%,transparent 99%);
+  background:
+    linear-gradient(90deg,#08090cf4 1%,#08090cb1 29%,#08090c20 61%,transparent 86%,#08090c2a),
+    linear-gradient(180deg,#08090ca0,transparent 26%);
+}
+.prisma-spotlight-content { position: relative; z-index: 3; }
+.prisma-spotlight-progress {
+  position: absolute;
+  z-index: 4;
+  right: var(--prisma-gutter);
+  bottom: var(--prisma-hero-bottom, clamp(54px,8vh,112px));
+  display: flex;
+  align-items: center;
+}
+.prisma-spotlight-progress > button {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 26px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+}
+.prisma-spotlight-progress > button.is-current { width: 64px; }
+.prisma-spotlight-progress > button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.prisma-spotlight-marker {
+  position: relative;
+  flex: 1 1 auto;
+  margin-inline: 8px;
+  height: 9px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #ffffff70;
+  box-shadow: 0 2px 5px #0007;
+}
+.prisma-spotlight-progress > button:is(.is-past,:hover) .prisma-spotlight-marker { background: #fff; }
+.prisma-spotlight-progress > button.is-current:hover .prisma-spotlight-marker { background: #ffffff90; }
+@media (prefers-reduced-motion: no-preference) {
+  .prisma-spotlight-progress > button { transition: width 280ms cubic-bezier(.2,.78,.24,1); }
+  .prisma-spotlight-marker { transition: background-color 140ms ease, scale 260ms cubic-bezier(.25,.9,.25,1.2); }
+  .prisma-spotlight-progress > button.is-current:hover .prisma-spotlight-marker { scale: 1.12 1.22; }
+  .prisma-spotlight-progress > button:active .prisma-spotlight-marker { scale: 1.2 1.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prisma-spotlight-progress > button.is-current .prisma-spotlight-marker { background: #fff; }
+}
+.prisma-spotlight-progress i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  border-radius: inherit;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: prisma-hero-progress 9s linear both;
+}
+.prisma-spotlight-progress i.is-paused { animation-play-state: paused; }
+
+.prisma-app .home-continue { margin-top: clamp(2px,.45vh,6px); }
+.prisma-app .home-continue header { margin-bottom: 15px; }
+.prisma-app .home-continue h2 {
+  font-size: clamp(21px,1.9vw,27px);
+  line-height: 1.18;
+  letter-spacing: -.028em;
+}
+.prisma-app .home-continue ul { max-width: none; padding-bottom: 60px; }
+.prisma-app .home-continue .continue-card {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: 0;
+  overflow: visible;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 14px;
+  background: linear-gradient(180deg,#17181d,#111216 62%);
+  box-shadow: 0 8px 24px rgba(0,0,0,.2),0 1px 0 rgba(255,255,255,.035) inset;
+  transition: border-color 220ms ease, box-shadow 260ms ease, transform 240ms cubic-bezier(.2,.75,.24,1);
+}
+.prisma-app .home-continue .continue-card:hover,
+.prisma-app .home-continue .continue-card:focus-within {
+  border-color: rgba(255,255,255,.34);
+  box-shadow: 0 14px 34px rgba(0,0,0,.3);
+  transform: translateY(-2px);
+}
+.prisma-app .home-continue li button.continue-cover {
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: none;
+  transition: filter 220ms ease;
+}
+.prisma-app .home-continue li button.continue-cover:is(:hover,:focus-visible) {
+  transform: none;
+  filter: brightness(1.045);
+}
+.prisma-app .continue-caption { gap: 4px; padding: 10px 12px 8px; background: transparent; }
+.prisma-app .continue-caption strong { font-size: 14px; }
+.prisma-app .continue-caption small { font-size: 12px; color: rgba(255,255,255,.82); }
+.prisma-app .home-continue .continue-card .continue-actions {
+  position: absolute;
+  inset: 100% -1px auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 60px;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 0 10px;
+  overflow: clip;
+  border: 1px solid rgba(255,255,255,.25);
+  border-top: 0;
+  border-radius: 0 0 13px 13px;
+  background: #111216;
+  opacity: 1;
+  visibility: hidden;
+  pointer-events: none;
+  transform: none;
+  clip-path: inset(0 0 100% 0 round 0 0 13px 13px);
+  transition: clip-path 250ms cubic-bezier(.2,.75,.24,1), visibility 0s linear 250ms;
+}
+.prisma-app .home-continue .continue-actions > button {
+  margin-top: 9px;
+  opacity: 0;
+  translate: 0 -4px;
+  transition: opacity 140ms ease, translate 190ms cubic-bezier(.2,.75,.24,1);
+}
+.prisma-app .home-continue .continue-card:is(:hover,:focus-within,:has(.continue-visual[data-preview-engaged="true"])) .continue-actions {
+  clip-path: inset(0 round 0 0 13px 13px);
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.prisma-app .home-continue .continue-card:is(:hover,:focus-within,:has(.continue-visual[data-preview-engaged="true"])) .continue-actions > button {
+  opacity: 1;
+  translate: none;
+  transition-delay: 45ms;
+}
+.prisma-app .home-continue .continue-card:is(:hover,:focus-within,:has(.continue-visual[data-preview-engaged="true"])) .continue-actions > button:nth-child(2) {
+  transition-delay: 65ms;
+}
+.prisma-app .home-continue .continue-card:is(:hover,:focus-within,:has(.continue-visual[data-preview-engaged="true"])) .continue-actions > button:nth-child(3) {
+  transition-delay: 85ms;
+}
+.prisma-app .home-continue .continue-card:is(:hover,:focus-within,:has(.continue-visual[data-preview-engaged="true"])) {
+  border-bottom-color: transparent;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.continue-visual {
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 13px 13px 0 0;
+}
+.detail-art > .detail-preview-region { position: absolute; inset: 0; background: none; }
+.prisma-preview-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: #000;
+  transition: opacity 260ms cubic-bezier(.22,.73,.28,1);
+}
+.prisma-preview-layer[data-visible="true"] { opacity: 1; }
+.prisma-preview-layer video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+}
+.prisma-app .home-continue li button.prisma-preview-sound,
+.prisma-preview-sound {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  z-index: 3;
+  right: 10px;
+  bottom: 14px;
+  width: 34px;
+  min-height: 34px;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #ffffff65;
+  background: #141418d9;
+  color: white;
+  transition: background-color 160ms ease, scale 160ms ease;
+}
+.prisma-preview-sound.is-detail { right: 5%; bottom: 5%; }
+.prisma-preview-sound:hover { background: #33343c; scale: 1.08; }
+.detail-art > h2 { z-index: 2; pointer-events: none; }
+.detail-art > .detail-art-shade { z-index: 1; pointer-events: none; }
+.prisma-app dialog.modal.detail-shell::backdrop { backdrop-filter: none; background: #000c; }
+.prisma-cinema-shelves > .prisma-shelf { content-visibility: auto; contain-intrinsic-block-size: auto 350px; }
+@media (prefers-reduced-motion: reduce) {
+  .prisma-preview-layer, .prisma-preview-sound, .prisma-app .home-continue ul, .prisma-app .home-continue .continue-card .continue-actions { transition: none; }
+}
+.prisma-app .continue-actions button { min-height: 38px; border-radius: 10px; }
+.prisma-app .continue-actions .continue-play { min-height: 40px; }
+
+.cinema-player .vjs-text-track-cue > div,
+.cinema-player video::cue {
+  color: #fff !important;
+  background: transparent !important;
+  font-family: "Segoe UI",Arial,sans-serif !important;
+  font-weight: 700 !important;
+  text-shadow: 0 0 2px rgba(0,0,0,.98), 0 0 6px rgba(0,0,0,.92), 0 0 12px rgba(0,0,0,.62) !important;
+}
+
+.prisma-app .prisma-poster { border-radius: 14px; background: #17181d; }
+.prisma-app .prisma-poster > :is(img,.empty-art) { transition: transform 420ms cubic-bezier(.2,.75,.24,1); }
+.prisma-app .prisma-poster:is(:hover,:focus-visible) > :is(img,.empty-art) { transform: scale(1.035); }
+.prisma-app .prisma-poster-overlay {
+  background: linear-gradient(180deg,rgba(5,6,9,.24),rgba(5,6,9,.88));
+  backdrop-filter: blur(2px);
+  transition: opacity 220ms ease, transform 260ms cubic-bezier(.2,.75,.24,1);
+}
+.prisma-app .prisma-poster-open { box-shadow: 0 8px 28px rgba(0,0,0,.34); }
+
+.prisma-app .prisma-grid-page { width: min(100%,1640px); }
+.prisma-app .prisma-grid-heading { margin-bottom: 28px; }
+.prisma-app dialog.modal {
+  color-scheme: dark;
+  border-color: rgba(255,255,255,.13);
+  box-shadow: 0 36px 120px rgba(0,0,0,.62), 0 1px 0 rgba(255,255,255,.06) inset;
+  background: linear-gradient(150deg,rgba(26,27,32,.98),rgba(14,15,19,.985));
+}
+.prisma-app dialog.modal[open] { animation: prisma-modal-enter 260ms cubic-bezier(.2,.75,.24,1) both; }
+.prisma-app dialog.modal::backdrop { background: rgba(0,0,0,.72); backdrop-filter: blur(8px); }
+.prisma-app dialog.modal > header button { transition: background-color 160ms ease, transform 200ms ease; }
+.prisma-app dialog.modal > header button:hover { background: rgba(255,255,255,.16); }
+.prisma-app dialog.modal > header button:active { transform: scale(.94); }
+.prisma-app :is(input,select,textarea) { transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease; }
+.prisma-app :is(input,select,textarea):focus-visible { border-color: rgba(225,234,255,.78); box-shadow: 0 0 0 3px rgba(180,197,255,.14); outline: none; }
+
+.prisma-app .watchlist-card,
+.prisma-app .history-card { transition: border-color 220ms ease, box-shadow 260ms ease, translate 260ms cubic-bezier(.2,.75,.24,1); }
+.prisma-app .watchlist-card:hover,
+.prisma-app .history-card:hover { box-shadow: 0 16px 40px rgba(0,0,0,.26); }
+.prisma-app .platform-transition { animation: prisma-view-in 300ms cubic-bezier(.2,.75,.24,1) both; }
+.prisma-app .platform-transition.is-leaving { animation: prisma-view-out 170ms ease-in both; }
+
+.native-cinema[data-pip="true"] .native-header { display: none !important; }
+.native-cinema[data-pip="true"] .pip-drag-handle {
+  position: absolute;
+  z-index: 8;
+  inset: 5px auto auto 50%;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  color: #fff;
+  background: #101116b0;
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.native-cinema[data-pip="true"] .pip-drag-handle:active { cursor: grabbing; }
+.native-cinema[data-pip="true"] .pip-drag-handle span { width: 30px; height: 3px; border-radius: 99px; background: #fff9; }
+.native-cinema[data-pip="true"].show-controls .pip-drag-handle,
+.native-cinema[data-pip="true"] .pip-drag-handle:is(:hover,:focus-visible,:active) { opacity: 1; }
+.native-cinema[data-pip="true"] .pip-restore {
+  position: absolute;
+  z-index: 8;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid rgba(255,255,255,.24);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(12,13,16,.72);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(.88);
+  transition: opacity 180ms ease, transform 220ms cubic-bezier(.2,.75,.24,1), background 160ms ease;
+}
+.native-cinema[data-pip="true"].show-controls .pip-restore,
+.native-cinema[data-pip="true"] .pip-restore:focus-visible { opacity: 1; pointer-events: auto; transform: scale(1); }
+.native-cinema[data-pip="true"] .pip-restore:hover { background: rgba(38,39,44,.94); }
+.native-cinema[data-pip="true"] .native-controls { background: linear-gradient(transparent,rgba(5,6,8,.86)); }
+.native-cinema.floating-player[data-pip="true"] .native-content .native-side {
+  inset: auto 8px 43px auto;
+  width: min(320px,calc(100% - 16px));
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 52px);
+  padding: 11px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.native-cinema.floating-player[data-pip="true"] .native-content .native-side > header { margin-bottom: 7px; padding-bottom: 7px; }
+.native-cinema.floating-player[data-pip="true"] .native-content .native-side > header h3 { font-size: 15px; }
+.native-cinema.floating-player[data-pip="true"] .native-content .native-side .native-track { min-height: 32px; padding: 5px 7px; font-size: 12px; }
+.native-cinema.floating-player[data-pip="true"] .native-content .native-side button { min-height: 30px; font-size: 12px; }
+.native-cinema.floating-player[data-pip="true"] .native-header,
+.native-cinema.floating-player[data-pip="true"] .native-controls {
+  will-change: opacity,transform;
+  backface-visibility: hidden;
+}
+.native-cinema[data-pip="true"].hide-controls :is(.skip-intro-button,.next-episode-button,.pip-restore) {
+  opacity: .92;
+  pointer-events: auto;
+  transform: none;
+}
+.native-cinema[data-pip="true"].hide-controls .pip-restore { opacity: 0; pointer-events: none; transform: translateY(4px) scale(.97); }
+.native-cinema[data-pip="true"] :is(.skip-intro-button,.next-episode-button,.pip-restore) {
+  will-change: opacity,transform;
+}
+.native-cinema[data-pip="true"] .pip-loading-indicator {
+  position: absolute;
+  z-index: 5;
+  inset: 50% auto auto 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid #ffffff14;
+  border-radius: 999px;
+  background: #08090ba8;
+  color: #ffffffc9;
+  font-size: 10px;
+  transform: translate(-50%,-50%);
+  pointer-events: none;
+}
+.pip-loading-indicator button {
+  padding: 3px 7px;
+  border: 1px solid #fff3;
+  border-radius: 99px;
+  color: #fff;
+  background: #fff2;
+  font: inherit;
+  pointer-events: auto;
+}
+.native-cinema[data-pip="true"] .pip-loading-indicator > span {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #ffffff3d;
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: prisma-pip-spinner .7s linear infinite;
+}
+@keyframes prisma-pip-spinner { to { transform: rotate(360deg); } }
+@keyframes prisma-hero-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes prisma-hero-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes prisma-hero-slide-in { from { translate: -1.4% 0; } to { translate: 0 0; } }
+
+.prisma-app .prisma-spotlight-actions .prisma-play,
+.cinema-player :is(.skip-intro-button,.next-episode-button) {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  font-weight: 800;
+}
+.prisma-app .prisma-spotlight-actions .prisma-play:hover,
+.cinema-player :is(.skip-intro-button,.next-episode-button):hover { outline-color: #fff; }
+.prisma-app .prisma-spotlight-actions .prisma-play { background: #303034; color: #fff; }
+.prisma-app .prisma-spotlight-actions .prisma-play:is(:hover,:focus-visible) { background: #fff; color: #101010; }
+.prisma-app .prisma-spotlight-actions .prisma-play:focus-visible,
+.cinema-player :is(.skip-intro-button,.next-episode-button):focus-visible {
+  outline-color: #fff;
+  outline-width: 3px;
+  outline-offset: 3px;
+}
+@keyframes prisma-hero-progress { to { transform: scaleX(1); } }
+@keyframes prisma-modal-enter { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: none; } }
+@keyframes prisma-view-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes prisma-view-out { from { opacity: 1; } to { opacity: 0; } }
+
+@media (max-width: 640px) {
+  .prisma-spotlight-progress { right: var(--prisma-gutter); bottom: 12px; }
+  .prisma-app .continue-caption { padding: 25px 10px 8px; }
+  .prisma-app .continue-caption strong { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prisma-spotlight-scene.is-transitioning { animation-duration: .01ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prisma-spotlight-scene,
+  .prisma-spotlight-scene .prisma-hero-art,
+  .prisma-spotlight-copy,
+  .prisma-spotlight-content,
+  .prisma-spotlight-progress i,
+  .prisma-app dialog.modal[open],
+  .prisma-app .platform-transition,
+  .prisma-app .platform-transition.is-leaving { animation: none !important; }
+  .prisma-spotlight-scene .prisma-hero-art { transform: none; transition: none; }
+  .prisma-app :is(button,.watchlist-card,.history-card,.prisma-poster) { transition-duration: 0s !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .native-cinema[data-pip="true"] :is(.skip-intro-button,.next-episode-button,.pip-restore) { transition: none; }
+  .native-cinema[data-pip="true"] .pip-loading-indicator > span { animation: none; }
+}
+
+
+
+
+.prisma-preview-layer > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+}
+.prisma-app .home-continue li .continue-visual .continue-cover {
+  min-height: 200px;
+}
+.continue-visual .prisma-preview-layer { border-radius: 12px 12px 0 0; }
+.prisma-preview-bounds { position: absolute; inset: 0; pointer-events: none; }
+

@@ -1,0 +1,177 @@
+package local.multiverso.luma.android;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Same Supabase RPC and document keys as Desktop. */
+final class Together {
+    private static final String ENDPOINT="https://simmoxdguvnigzulgpbf.supabase.co/rest/v1/rpc/prisma_family_sync";
+    private static final String PUBLIC_KEY="sb_publishable_bzm0bq9HzD9hIUbseKdmTQ_0MtnKUBV";
+    private final Net net;
+    private final Vault vault;
+    private final Store store;
+    private final SharedPreferences prefs;
+
+    Together(Context context,Net net,Vault vault,Store store) {
+        this.net=net;
+        this.vault=vault;
+        this.store=store;
+        prefs=context.getSharedPreferences("luma",Context.MODE_PRIVATE);
+    }
+
+    private volatile String unlockedProfile="";
+
+    String profile() { return prefs.getString("profile","local"); }
+    boolean isUnlocked(String id) { return id.equals(unlockedProfile)&&id.equals(profile()); }
+    boolean connected() { return vault.contains("family-group")||vault.contains("group:"+profile()); }
+    private String group() throws Exception {
+        String group=vault.get("family-group");
+        return group.isBlank()?vault.get("group:"+profile()):group;
+    }
+
+    synchronized void connect(String action, String invite) throws Exception {
+        if(connected())throw new IllegalArgumentException("Este dispositivo ya pertenece a un grupo.");
+        String code=invite.trim();
+        if(action.equals("create")){
+            code=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","create")).getString("code");
+        } else if(code.startsWith("prisma1.")) {
+            try {
+                byte[] decoded=android.util.Base64.decode(code.substring(8),android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP);
+                JSONObject data=new JSONObject(new String(decoded,java.nio.charset.StandardCharsets.UTF_8));
+                if(!ENDPOINT.startsWith(data.getString("url").replaceFirst("/$","")+"/rest/"))
+                    throw new IllegalArgumentException("La invitación pertenece a otro servidor.");
+                code=data.getString("code");
+            }catch(IllegalArgumentException bad){throw bad;}
+            catch(Exception bad){throw new IllegalArgumentException("La invitación no es válida.");}
+        }
+        code=code.toLowerCase(java.util.Locale.ROOT);
+        if(!code.matches("[0-9a-f]{48}"))throw new IllegalArgumentException("La invitación no es válida.");
+        net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","roster").put("code",code));
+        vault.put("family-group",code);
+    }
+
+    String invitation() throws Exception {
+        if(!connected())throw new IllegalArgumentException("Primero crea un grupo o únete a uno.");
+        JSONObject data=new JSONObject().put("url",ENDPOINT.substring(0,ENDPOINT.indexOf("/rest/")))
+            .put("key",PUBLIC_KEY).put("code",group());
+        return "prisma1."+android.util.Base64.encodeToString(data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP|android.util.Base64.NO_PADDING);
+    }
+
+    synchronized void login(String user,String pin) throws Exception {
+        if (!user.matches("[a-z0-9_-]{3,32}") || !pin.matches("[0-9]{4}")) {
+            throw new IllegalArgumentException("Usa tu nombre de usuario y un PIN de cuatro dígitos.");
+        }
+        JSONObject value=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","login").put("handle",user).put("pin",pin));
+        String profile=value.getString("selected");
+        String code=value.getString("code"), previous=group();
+        if(!previous.isBlank()&&!previous.equals(code))throw new IllegalArgumentException("Ese perfil pertenece a otro grupo.");
+        vault.put("family-group",code);
+        vault.put("session:"+profile,value.getString("token"));
+        vault.put("group:"+profile,code);
+        prefs.edit().putString("profile",profile).putString("handle",user).apply();
+        refresh();
+        unlockedProfile=profile;
+    }
+
+    synchronized void register(String name,String user,String pin) throws Exception {
+        if(name.isEmpty()||name.length()>40||!user.matches("[a-z0-9_-]{3,32}")||!pin.matches("[0-9]{4}")) {
+            throw new IllegalArgumentException("Introduce un nombre, un usuario y un PIN de cuatro dígitos.");
+        }
+        registerProfile(new JSONObject().put("name",name).put("color","#7c88c0"),user,pin,"local");
+    }
+
+    synchronized void registerProfile(JSONObject identity,String user,String pin,String local) throws Exception {
+        if(!user.matches("[a-z0-9_-]{3,32}")||!pin.matches("[0-9]{4}")) throw new IllegalArgumentException("Usa un usuario válido y cuatro dígitos.");
+        String profile=java.util.UUID.randomUUID().toString();
+        String code=group();
+        JSONObject value=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action",code.isBlank()?"register":"add")
+            .put("code",code.isBlank()?null:code).put("profileId",profile)
+            .put("profile",identity).put("handle",user).put("pin",pin));
+        if(value.has("code"))code=value.getString("code");
+        vault.put("family-group",code);
+        vault.put("session:"+profile,value.getString("token"));
+        vault.put("group:"+profile,code);
+        if(local!=null)for(String kind:java.util.Arrays.asList("progress","watchlist","watchnotes")) {
+            JSONArray records=store.list(kind+":"+local);
+            for(int i=0;i<records.length();i++) {
+                JSONObject row=records.optJSONObject(i);
+                String key=kind.equals("watchlist")?Catalog.key(row):row.optString("key");
+                if(!key.isEmpty())store.put(kind+":"+profile,kind.equals("progress")?row.optString("platform","library")+":"+key:key,row,true);
+            }
+        }
+        prefs.edit().putString("profile",profile).putString("handle",user).apply();
+        refresh();
+        unlockedProfile=profile;
+    }
+
+    synchronized void logout() throws Exception {
+        unlockedProfile="";
+        vault.put("session:"+profile(),"");
+        vault.put("group:"+profile(),"");
+        vault.put("family-group","");
+        prefs.edit().remove("profile").remove("handle").apply();
+    }
+
+    synchronized void refresh() throws Exception {
+        String profile=profile();
+        if(profile.equals("local")) return;
+        long cursor=prefs.getLong("cursor:"+profile,0);
+        for(int page=0;page<4;page++) {
+            JSONArray outgoing=store.changes(profile);
+            JSONArray changes=request("sync",new JSONObject().put("cursor",cursor).put("changes",outgoing)).optJSONArray("changes");
+            if(changes==null) changes=new JSONArray();
+            store.apply(profile,outgoing,changes);
+            if(changes.length()>0) {
+                cursor=changes.getJSONObject(changes.length()-1).getLong("revision");
+                prefs.edit().putLong("cursor:"+profile,cursor).apply();
+            }
+            if(changes.length()<200 && outgoing.length()<60) return;
+        }
+    }
+
+    JSONArray parties(String action,JSONObject extra) throws Exception {
+        JSONArray value=request(action,extra).optJSONArray("parties");
+        return value==null?new JSONArray():value;
+    }
+
+    JSONArray roster() throws Exception {
+        JSONArray values=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","roster").put("code",group())).optJSONArray("profiles");
+        return values==null?new JSONArray():values;
+    }
+
+    synchronized void unlock(String id,String pin) throws Exception {
+        if(!pin.matches("[0-9]{4,8}"))throw new IllegalArgumentException("Escribe el PIN del perfil.");
+        String code=group();
+        if(code.isBlank())throw new IllegalArgumentException("Inicia sesión con tu usuario y PIN.");
+        JSONObject result=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","unlock").put("profileId",id).put("code",code).put("pin",pin));
+        vault.put("session:"+id,result.getString("token"));vault.put("group:"+id,code);
+        prefs.edit().putString("profile",id).apply();refresh();
+        unlockedProfile=id;
+    }
+
+    synchronized void editPin(JSONObject profile,JSONObject body) throws Exception {
+        JSONObject update=new JSONObject().put("profile",profile).put("pin",body.getString("pin"));
+        if(body.has("handle"))update.put("handle",body.getString("handle"));
+        JSONObject result=request("edit",update);
+        if(result.has("token"))vault.put("session:"+profile(),result.getString("token"));
+        if(!body.getString("pin").isBlank())unlockedProfile=profile();
+    }
+
+    JSONObject action(String action,JSONObject body) throws Exception {return request(action,body);}
+
+    private JSONObject request(String action,JSONObject extra) throws Exception {
+        String id=profile();
+        if(id.equals("local")) throw new IllegalStateException("Inicia sesión para usar esta función.");
+        JSONObject payload=new JSONObject(extra.toString()).put("action",action).put("profileId",id)
+            .put("token",vault.get("session:"+id)).put("code",group());
+        return net.rpc(ENDPOINT,PUBLIC_KEY,payload);
+    }
+}
+
+
+
+
+

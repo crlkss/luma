@@ -1,0 +1,79 @@
+package local.multiverso.luma.android;
+
+import android.content.Context;
+import java.io.File;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import okhttp3.Cache;
+import okhttp3.Dns;
+import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.MediaType;
+import org.json.JSONObject;
+
+/** Connections and bounded JSON are shared by catalog, providers, segments and cloud. */
+final class Net {
+    final OkHttpClient client;
+    Net(Context context) {
+        client = new OkHttpClient.Builder()
+            .cache(new Cache(new File(context.getCacheDir(), "metadata-http"), 24L * 1024 * 1024))
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .followSslRedirects(false)
+            .dns(host -> {
+                List<InetAddress> addresses = Dns.SYSTEM.lookup(host);
+                for (InetAddress address : addresses) {
+                    byte[] b = address.getAddress();
+                    boolean ipv4Shared = b.length == 4 && (b[0] & 255) == 100 && (b[1] & 192) == 64;
+                    boolean ipv6Local = b.length == 16 && (b[0] & 254) == 252;
+                    if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                        || address.isSiteLocalAddress() || address.isMulticastAddress() || ipv4Shared || ipv6Local) {
+                        throw new java.net.UnknownHostException("Dirección de red local");
+                    }
+                }
+                return addresses;
+            }).build();
+    }
+
+    static HttpUrl https(String value) {
+        HttpUrl url = HttpUrl.parse(value);
+        if (url == null || !url.isHttps() || !url.username().isEmpty() || !url.password().isEmpty()) {
+            throw new IllegalArgumentException("Introduce una dirección HTTPS válida.");
+        }
+        return url;
+    }
+
+    String get(String url, int timeout) throws IOException {
+        return read(new Request.Builder().url(https(url)).build(),timeout);
+    }
+
+    JSONObject rpc(String endpoint, String publicKey, JSONObject payload) throws Exception {
+        JSONObject wrapper = new JSONObject().put("request", payload);
+        Request request = new Request.Builder().url(https(endpoint))
+            .header("apikey", publicKey)
+            .post(RequestBody.create(wrapper.toString(), MediaType.get("application/json"))).build();
+        JSONObject result = new JSONObject(read(request,6500));
+        if (result.has("error")) throw new IOException(result.optString("error"));
+        return result;
+    }
+
+    private String read(Request request, int timeout) throws IOException {
+        var call = client.newCall(request);
+        call.timeout().timeout(Math.max(500, timeout), TimeUnit.MILLISECONDS);
+        try (var response = call.execute()) {
+            if (!response.isSuccessful() || response.body() == null) {
+                throw new IOException("El servicio respondió " + response.code());
+            }
+            var source = response.body().source();
+            long maximum = 16L * 1024 * 1024;
+            if (response.body().contentLength() > maximum || source.request(maximum + 1)) {
+                throw new IOException("Respuesta demasiado grande");
+            }
+            return source.readUtf8();
+        }
+    }
+}

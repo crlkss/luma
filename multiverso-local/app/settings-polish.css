@@ -1,0 +1,156 @@
+
+.prisma-select-options {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.prisma-select-options::-webkit-scrollbar,
+.prisma-settings-modal .settings-scroll::-webkit-scrollbar { display: none; }
+.prisma-select :is(.prisma-select-trigger,[role="option"]) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 16px;
+  align-items: center;
+  height: auto;
+  gap: 10px;
+}
+.prisma-select :is(.prisma-select-trigger,[role="option"]) > span {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  text-overflow: clip;
+}
+.prisma-select[data-variant="season"] :is(.prisma-select-trigger,[role="option"]) {
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 570;
+  padding: 9px 11px;
+}
+.detail-shell .episodes .prisma-select[data-variant="season"] { width: min(340px,100%); }
+.cinema-player .player-menu .episode-picker .episode-picker-season { grid-template-columns: minmax(0,1.45fr) minmax(0,1fr); }
+
+dialog.modal.prisma-settings-modal {
+  width: min(790px, calc(100% - 32px));
+  max-width: none;
+  max-height: min(80dvh, 730px);
+  padding: 0;
+  overflow: hidden;
+  grid-template-rows: auto auto minmax(0,1fr);
+  border-radius: 19px;
+  border: 1px solid #ffffff25;
+  background: #141417;
+  color: #f4f4f7;
+}
+dialog.modal.prisma-settings-modal[open] { display: grid; }
+.prisma-settings-modal > header { padding: 19px 24px 12px; margin: 0; border: 0; }
+.prisma-settings-modal > header h2 { margin: 0; font-size: 22px; letter-spacing: -.025em; }
+.prisma-settings-modal .settings-tabs {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 4px;
+  margin: 0 24px 2px;
+  padding: 4px;
+  border: 1px solid #ffffff15;
+  border-radius: 11px;
+  background: #101012;
+}
+.prisma-settings-modal .settings-tabs button {
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #bdbdc6;
+  font-size: 13px;
+  font-weight: 650;
+}
+.prisma-settings-modal .settings-tabs button:hover { background: #fff1; color: #fff; }
+.prisma-settings-modal .settings-tabs button[aria-pressed="true"] { background: #ededf0; color: #151519; }
+.prisma-settings-modal .settings-scroll {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 20px 24px 28px;
+}
+.prisma-settings-modal .settings-section[hidden] { display: none; }
+.prisma-settings-modal .settings-section > h3 { margin: 0 0 11px; }
+.prisma-settings-modal :is(.prisma-appearance,.prisma-sound-setting) { background: #1a1a1e; border-color: #ffffff15; margin-top: 8px; }
+.prisma-settings-modal .prisma-settings-links { margin-bottom: 23px; }
+.prisma-settings-modal .settings-summary { gap: 8px; }
+.prisma-settings-modal .settings-summary > div { padding: 13px; border-radius: 11px; }
+.prisma-settings-modal .settings-summary svg { color: #babac6; width: 17px; height: 17px; }
+.prisma-settings-modal .prisma-track-settings fieldset {
+  min-width: 0;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+  padding: 15px;
+  border-color: #ffffff22;
+  border-radius: 12px;
+}
+.prisma-settings-modal .track-setting-field > span { font-size: 13px; color: #bdbdc6; }
+.settings-sources-header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.settings-sources-header h3 { margin: 0; }
+.prisma-settings-modal .settings-filter {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding-inline: 9px;
+  border: 1px solid #ffffff22; border-radius: 9px; color: #aaaab2;
+}
+.prisma-settings-modal .settings-filter input { min-width: 0; border: 0; background: transparent; }
+.prisma-settings-modal .provider-list > div {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 10px 14px;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid #ffffff13;
+}
+.prisma-settings-modal .provider-list strong { display: block; overflow-wrap: anywhere; }
+.prisma-settings-modal .provider-list small { display: block; color: #aaaab5; font-size: 12px; line-height: 1.4; }
+.prisma-settings-modal .provider-list .connector-note { margin-top: 4px; }
+.connector-state { color: #b6b6bf; }
+.connector-state[data-enabled="true"] { color: #afe0c4; }
+.settings-source-actions { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 5px; }
+.settings-source-priority { display:inline-flex; align-items:center; gap:6px; color:#b9b9c2; font-size:12px; margin-inline-end:6px; }
+.prisma-settings-modal .settings-source-priority select {
+  min-height:34px; width:auto; padding:4px 6px; border:1px solid #ffffff25; border-radius:8px;
+  background:#1d1d22; color:#f4f4f6; color-scheme:dark; font:inherit;
+}
+.prisma-settings-modal .settings-source-priority select:focus-visible { outline:2px solid #ededfa; outline-offset:2px; }
+.prisma-settings-modal .settings-source-actions :is(button,a) {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 34px;
+  padding: 5px 8px; border: 1px solid #ffffff1c; border-radius: 8px; background: #ffffff08;
+  color: #eee; font-size: 12px; text-decoration: none;
+}
+.prisma-settings-modal .settings-source-actions :is(button,a):hover { border-color: #ffffff4d; background: #ffffff16; }
+.settings-add-source { border: 1px solid #ffffff1c; border-radius: 11px; margin-top: 12px; }
+.settings-add-source summary { cursor: pointer; padding: 12px 14px; font-weight: 630; }
+.settings-add-source > :not(summary) { margin-inline: 14px; }
+.cinema-player .player-menu .subtitle-catalog-list .native-track { white-space: normal; }
+.cinema-player .player-menu .native-track > span { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.cinema-player .player-menu .track-menu-links { margin-top: 10px; padding-top: 8px; }
+.cinema-player .player-menu .player-menu-heading h3 { font-weight: 700; }
+.cinema-player .player-menu .track-menu-list button { scroll-margin: 5px; }
+.cinema-player .player-menu .native-track[aria-pressed="true"] { box-shadow: 0 2px 9px #0004; }
+
+@media (max-width: 560px) {
+  .prisma-settings-modal > header { padding-inline: 15px; }
+  .prisma-settings-modal .settings-tabs { margin-inline: 15px; }
+  .prisma-settings-modal .settings-scroll { padding-inline: 15px; }
+  .prisma-settings-modal .provider-list > div { grid-template-columns: 1fr; }
+  .settings-source-actions { justify-content: start; }
+}
+@media (max-width: 355px) {
+  .prisma-settings-modal .prisma-track-settings fieldset { grid-template-columns: 1fr; }
+  .cinema-player .player-menu .episode-picker .episode-picker-season { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prisma-settings-modal .settings-section:not([hidden]) { animation: settings-section-in 185ms cubic-bezier(.2,.75,.25,1) both; }
+  .prisma-settings-modal :is(.settings-tabs button,.settings-source-actions button) {
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  .prisma-select[data-variant="season"] .prisma-select-options { transition-duration: 145ms, 180ms, 0s; }
+  .prisma-select[data-variant="season"] .prisma-select-options [role="option"] { transition: color 130ms ease, background-color 130ms ease; }
+}
+@keyframes settings-section-in { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
+

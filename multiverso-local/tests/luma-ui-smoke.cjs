@@ -1,0 +1,170 @@
+const http=require('node:http');
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const os=require("node:os"),path=require("node:path");
+const {spawn}=require("node:child_process"),{once}=require("node:events"),{createServer}=require("node:net");
+const {DatabaseSync}=require("node:sqlite");
+const {setTimeout:wait}=require("node:timers/promises");
+
+async function port(){
+ const server=createServer().listen(0,"127.0.0.1");
+ await once(server,"listening");
+ const value=server.address().port;
+ await new Promise(resolve=>server.close(resolve));
+ return value;
+}
+async function eventually(fn){
+ const until=performance.now()+12000;
+ while(performance.now()<until){
+  try{const result=await fn();if(result)return result;}catch{}
+  await wait(70);
+ }
+ throw Error("No apareció el estado esperado");
+}
+async function socialFixture(origin){
+ const own={id:"default",name:"Perfil de prueba",loginName:"perfil-prueba",color:"#607de5",cloud:true,locked:true};
+ const friend={id:"friend",name:"Amiga de prueba",color:"#39766b",cloud:true,locked:true};
+ const media={id:874,type:"tv",title:"Serie de prueba",overview:"Sinopsis",year:2024,rating:7,genres:[]};
+ const ownRoom={host:own.id,hostName:own.name,media,playKey:"tv:874:1:2",paused:true};
+ const invitation={...ownRoom,host:friend.id,hostName:friend.name,accepted:false};
+ let parties=[ownRoom,invitation];
+ const proxy=http.createServer(async (request,response)=>{
+   const url=new URL(request.url,origin);
+   try{
+     let body;
+     if(url.pathname==="/api/state"){
+       const state=await (await fetch(url)).json();
+       body={...state,profiles:[own,friend],familyLinked:true};
+     }else if(url.pathname==="/api/family"){
+       const chunks=[];
+       for await(const chunk of request)chunks.push(chunk);
+       const {action}=JSON.parse(Buffer.concat(chunks));
+       if(action==="party-accept")parties=parties.map(room=>room.host===friend.id?{...room,accepted:true}:room);
+       if(action==="party-end")parties=parties.filter(room=>room.host!==own.id);
+       if(action==="party-leave")parties=parties.filter(room=>room.host!==friend.id);
+       body=action==="share"?{code:"invitacion-local-de-prueba"}:{connected:true,configured:true,profiles:[own,friend],parties};
+     }
+     if(body){
+       response.setHeader("Content-Type","application/json");
+       response.end(JSON.stringify(body));return;
+     }
+     const upstream=http.request(url,{method:request.method,headers:{...request.headers,host:url.host}},up=>{
+       response.writeHead(up.statusCode,up.headers);up.pipe(response);
+     });
+     upstream.on("error",()=>response.destroy());
+     request.pipe(upstream);
+   }catch{response.writeHead(500).end();}
+ }).listen(0,"127.0.0.1");
+ await once(proxy,"listening");
+ return proxy;
+}
+
+async function verifySocial(evaluate,cdp){
+ const click=async text=>evaluate(`(()=>{const button=[...document.querySelectorAll("dialog[open] button")].find(item=>item.textContent.trim()===${JSON.stringify(text)});if(!button||button.disabled)return false;button.click();return true;})()`);
+ const visible=(selector,text)=>evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`);
+ await eventually(()=>evaluate(`(()=>{const entry=document.querySelector('button[aria-label="Ver juntos"]');if(!entry)return false;entry.click();return true;})()`));
+ await eventually(()=>visible(".party-card","Episodio 2"));
+ const checkPalette=async selectors=>{
+   const result=await evaluate(`(()=>{
+     const colors=/rgba?\\(\\s*(\\d+),\\s*(\\d+),\\s*(\\d+)/g;
+     return ${JSON.stringify(selectors)}.flatMap(selector=>{
+       const node=document.querySelector(selector);
+       if(!node)return [selector+" missing"];
+       const style=getComputedStyle(node);
+       const painted=[style.backgroundColor,style.backgroundImage,style.color,style.outlineColor,style.borderColor,style.boxShadow];
+       return painted.flatMap(value=>Array.from(value.matchAll(colors),hit=>hit[1]===hit[2]&&hit[2]===hit[3]?[]:[selector+" "+value]).flat());
+     });
+   })()`);
+   assert.deepEqual(result,[]);
+ };
+ await checkPalette([".social-modal",".social-modal > header button",".party-panel",".party-overview",".party-pill",".party-card",".party-person button"]);
+ await eventually(()=>click("Invitar"));
+ await eventually(()=>visible(".party-person button","Enviada"));
+ await eventually(()=>click("Aceptar invitación"));
+ await eventually(()=>visible(".party-panel","Sala aceptada"));
+ await eventually(()=>click("Cerrar sala"));
+ await eventually(()=>visible(".family-confirm","todo el grupo"));
+ await eventually(()=>click("Cancelar"));
+ assert.equal(await visible(".party-card","Tu sala"),true);
+ await eventually(()=>click("Cerrar sala"));
+ await eventually(()=>click("Cerrar sala"));
+ await eventually(()=>visible(".family-feedback","Sala cerrada."));
+ await eventually(()=>click("Salir de la sala"));
+ await eventually(()=>visible(".party-empty","Aún no hay salas"));
+ await checkPalette([".party-empty",".party-empty > svg",".party-empty .family-primary"]);
+ await eventually(()=>click("Mi grupo"));
+ await eventually(()=>visible(".family-roster","Amiga de prueba"));
+ await evaluate("document.querySelector('.social-modal > header button').focus()");
+ await checkPalette([".social-modal > header button",".family-welcome",".family-connection i",".family-roster",".family-actions .family-primary"]);
+ assert.equal(await evaluate("getComputedStyle(document.querySelector('.party-person .profile-avatar')).filter"),"grayscale(1)");
+ await eventually(()=>click("Compartir invitación"));
+ assert.equal(await eventually(()=>evaluate("document.querySelector('.family-share input')?.value")),"invitacion-local-de-prueba");
+ await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+ assert.equal(await eventually(()=>evaluate("getComputedStyle(document.querySelector('.family-share')).animationName")),"none");
+ await cdp("Emulation.setDeviceMetricsOverride",{width:420,height:700,deviceScaleFactor:1,mobile:false});
+ await eventually(()=>evaluate(`(()=>{const d=document.querySelector('dialog[open]');return d.clientWidth<420&&d.scrollWidth<=d.clientWidth+1;})()`));
+ console.log("Grupo y Ver juntos validados con perfiles y salas de prueba.");
+}
+
+async function main(){
+ const root=path.resolve(process.argv[2]), browser=process.argv[3], expected=process.argv[4]||"luma.";
+ const social=process.argv.includes("--social");
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),"luma-ui-fixture-"));
+ const p=await port(), debug=await port(), origin="http://127.0.0.1:"+p;
+ const database=new DatabaseSync(path.join(folder,"multiverso.sqlite"));
+ database.exec("CREATE TABLE documents(namespace TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(namespace,id))");
+ const add=(ns,id,data)=>database.prepare("INSERT INTO documents VALUES(?,?,?,?)").run(ns,id,JSON.stringify(data),Date.now());
+ add("profiles","default",{id:"default",name:"Perfil de prueba",loginName:"perfil-prueba",color:"#607de5"});
+ const media = {id:874,type:"tv",title:"Serie de prueba",overview:"Sinopsis de prueba",year:2024,rating:7,genres:[]};
+ add("progress:default","tv:874:1:2",{key:"tv:874:1:2",season:1,episode:2,seconds:90,duration:1800,media,updatedAt:new Date().toISOString()});
+ database.close();
+ const web=path.join(root,"web");
+ const app=spawn(path.join(root,"runtime","node.exe"),[path.join(web,"server.js")],{
+  cwd:web,windowsHide:true,stdio:"ignore",env:{...process.env,PORT:String(p),HOSTNAME:"127.0.0.1",MULTIVERSO_DATA_DIR:folder,NEXT_TELEMETRY_DISABLED:"1"}});
+ const appDone=once(app,"close");
+ let edge,edgeDone,socket,proxy;
+ try{
+  await eventually(async()=> (await fetch(origin+"/api/status",{signal:AbortSignal.timeout(500)})).ok);
+  if(social)proxy=await socialFixture(origin);
+  const address=proxy?"http://127.0.0.1:"+proxy.address().port:origin;
+  edge=spawn(browser,["--headless=new","--disable-background-networking","--disable-extensions","--no-first-run","--window-size=1440,900",
+   "--remote-debugging-port="+debug,"--user-data-dir="+path.join(folder,"edge"),address],{windowsHide:true,stdio:"ignore"});
+  edgeDone=once(edge,"close");
+  const target=await eventually(async()=> (await (await fetch("http://127.0.0.1:"+debug+"/json/list",{signal:AbortSignal.timeout(500)})).json()).find(tab=>tab.type==="page"&&tab.url.startsWith(address)));
+  socket=new WebSocket(target.webSocketDebuggerUrl);
+  await once(socket,"open");
+  let serial=0;
+  const requests=new Map();
+  socket.addEventListener("message", event=>{
+   const packet=JSON.parse(event.data), callback=requests.get(packet.id);
+   if(callback){requests.delete(packet.id);callback(packet);}
+  });
+  const cdp=(method,params)=>new Promise((resolve,reject)=>{
+   const id=++serial;
+   const timer=setTimeout(()=>{requests.delete(id);reject(Error(method+" did not complete"));},3000);
+   requests.set(id,packet=>{clearTimeout(timer);if(packet.error)reject(Error(packet.error.message));else resolve(packet.result);});
+   socket.send(JSON.stringify({id,method,params}));
+  });
+  const evaluate=async expression=>(await cdp("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true})).result.value;
+  await eventually(()=>evaluate(`document.querySelector('.profile-enter[aria-label="Perfil de prueba"]')?.getBoundingClientRect().width>0`));
+  await evaluate(`document.querySelector('.profile-enter').click()`);
+  await eventually(()=>evaluate(`document.querySelector('.prisma-brand span')?.textContent===${JSON.stringify(expected)}`));
+  if(social){await verifySocial(evaluate,cdp);return;}
+  const point=await eventually(()=>evaluate(`(()=>{const card=document.querySelector('.home-continue .continue-card');if(!card)return;card.scrollIntoView({block:"center"});const rect=card.getBoundingClientRect();return {x:rect.left+20,y:rect.top+30};})()`));
+  await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});
+  await eventually(()=>evaluate(`getComputedStyle(document.querySelector('.continue-actions')).visibility==='visible'`));
+  const result=await evaluate(`(async()=>{const intervals=[];let last;for(let i=0;i<24;i++)await new Promise(done=>requestAnimationFrame(time=>{if(last)intervals.push(time-last);last=time;done();}));const y=selector=>document.querySelector(selector).getBoundingClientRect();return {caption:y('.continue-caption small').bottom,actions:y('.continue-actions').top,intervals};})()`);
+  assert.ok(result.caption<=result.actions,"episode text intersects actions");
+  console.log(JSON.stringify({brand:expected,captionGap:Math.round(result.actions-result.caption),frameIntervals:result.intervals}));
+ }finally{
+  socket?.close();
+  if(proxy){proxy.closeAllConnections();proxy.close();}
+  if(edge&&edge.exitCode===null)edge.kill();
+  if(app.exitCode===null)app.kill();
+  await Promise.allSettled([appDone,edgeDone]);
+  await fs.rm(folder,{recursive:true,force:true,maxRetries:5,retryDelay:150});
+ }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
+
+

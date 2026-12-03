@@ -1,0 +1,341 @@
+package local.multiverso.luma.android;
+
+import android.content.Context;
+import okhttp3.HttpUrl;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+final class MobileProviders {
+    private static final String LIBRARY_ID="85987d65-2323-4289-9410-e6ee84dcac18";
+    private static final Set<String> OLD_LIBRARY_IDS=Set.of("943f5671-9627-433f-87db-1f11b8bb4207","943f5671-9627-433f-87db-1f11b8bb4208");
+    private final Services app;
+    private final JSONArray presets;
+    private final JSONObject mediaLibrary;
+    private final ExecutorService providers = Executors.newFixedThreadPool(8);
+
+    MobileProviders(Context context, Services app) throws Exception {
+        this.app = app;
+        try (var asset = context.getAssets().open("provider-presets.json")) {
+            var bytes=new java.io.ByteArrayOutputStream();
+            byte[] block=new byte[4096];
+            for(int count;(count=asset.read(block))!=-1;)bytes.write(block,0,count);
+            presets=new JSONArray(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
+        }
+        try(var asset=context.getAssets().open("media-library.json");
+            var bytes=new java.io.ByteArrayOutputStream()){
+            byte[] block=new byte[4096];
+            for(int count;(count=asset.read(block))!=-1;)bytes.write(block,0,count);
+            mediaLibrary=new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8)).getJSONObject("titles");
+        }
+    }
+
+    JSONArray list() throws Exception {
+        LinkedHashMap<String, JSONObject> rows = new LinkedHashMap<>();
+        for (int i=0;i<presets.length();i++) {
+            JSONObject preset = presets.getJSONObject(i);
+            rows.put(preset.getString("id"),preset);
+        }
+        JSONArray saved = app.store.list("providers");
+        for (int i=0;i<saved.length();i++) {
+            JSONObject record = saved.getJSONObject(i);
+            String id = record.getString("id");
+            if(OLD_LIBRARY_IDS.contains(id))continue;
+            if(LIBRARY_ID.equals(id)){
+                JSONObject library=new JSONObject(rows.get(id).toString());
+                library.put("enabled",record.optBoolean("enabled",true)).put("priority",record.optInt("priority",5));
+                rows.put(id,library);
+                continue;
+            }
+            String encrypted = app.vault.get("provider:"+id);
+            if (!encrypted.isBlank()) record.put("url",encrypted);
+            else if (rows.containsKey(id)) record.put("url",rows.get(id).optString("url"));
+            rows.put(id,record);
+        }
+        for (int i=0;i<Sources.SLOTS;i++) {
+            String address = app.vault.get(Sources.addressKey(i));
+            if (address.isBlank() || rows.values().stream().anyMatch(row->address.equals(row.optString("url")))) continue;
+            String id = "legacy-"+i;
+            if (app.store.get("provider-removed",id)==null) {
+                String priority = app.vault.get(Sources.priorityKey(i));
+                rows.put(id,new JSONObject().put("id",id).put("name","Complemento guardado "+(i+1))
+                    .put("kind","stremio").put("enabled",true).put("priority",priority.matches("[0-9]")?Integer.parseInt(priority):6)
+                    .put("url",address));
+            }
+        }
+        return new JSONArray(rows.values());
+    }
+
+    JSONObject find(String id) throws Exception {
+        JSONArray all=list();
+        for(int i=0;i<all.length();i++) if(id.equals(all.getJSONObject(i).optString("id"))) return all.getJSONObject(i);
+        throw new IllegalArgumentException("Fuente no disponible.");
+    }
+
+    synchronized void change(String action, JSONObject body) throws Exception {
+        String id = body.getString("id");
+        if (!id.matches("[a-zA-Z0-9_-]{1,100}")) throw new IllegalArgumentException("Identificador de fuente inválido.");
+        if (action.equals("delete")) {
+            if (find(id).optBoolean("builtin")) {
+                change("provider-toggle",new JSONObject().put("id",id).put("enabled",false));
+                return;
+            }
+            app.store.put("providers",id,null);
+            app.vault.put("provider:"+id,"");
+            if (id.startsWith("legacy-")) app.store.put("provider-removed",id,new JSONObject());
+            return;
+        }
+        JSONObject record = action.equals("provider") ? new JSONObject(body.toString()) : new JSONObject(find(id).toString());
+        if (action.equals("provider-toggle")) {
+            boolean enabled = body.getBoolean("enabled");
+            if (enabled && record.optString("url").isBlank() && !LIBRARY_ID.equals(id)) throw new IllegalArgumentException("Configura primero el enlace del complemento.");
+            record.put("enabled",enabled);
+        } else if (action.equals("provider-priority")) {
+            int priority = body.getInt("priority");
+            if(priority<0||priority>10) throw new IllegalArgumentException("La prioridad debe estar entre 0 y 10.");
+            record.put("priority",priority);
+        } else {
+            String url = body.getString("url").trim().replaceFirst("^stremio://","https://");
+            if ("stremio".equals(record.optString("kind"))) {
+                HttpUrl manifest = Net.https(url);
+                if (!manifest.encodedPath().endsWith("/manifest.json")) throw new IllegalArgumentException("Usa la dirección manifest.json del complemento.");
+                if (new JSONObject(app.net.get(url,5500)).optString("id").isBlank()) throw new IllegalArgumentException("El manifiesto no es válido.");
+            } else Net.https(url);
+            record.put("url",url).put("enabled",true);
+        }
+        app.vault.put("provider:"+id,record.optString("url"));
+        record.remove("url");
+        app.store.put("providers",id,record);
+    }
+
+    JSONObject addon(JSONObject body) throws Exception {
+        JSONObject provider = find(body.getString("provider"));
+        if (!provider.optBoolean("enabled") || !"stremio".equals(provider.optString("kind"))) throw new IllegalArgumentException("Complemento pausado.");
+        String resource = body.getString("resource");
+        HttpUrl manifest = Net.https(provider.getString("url"));
+        if (resource.equals("manifest")) return new JSONObject(app.net.get(manifest.toString(),5200));
+        if(!Set.of("catalog","meta","stream","subtitles").contains(resource)) throw new IllegalArgumentException("Recurso inválido.");
+        JSONObject response = request(manifest,resource,body.getString("type"),body.getString("id"),body.optJSONObject("extra"));
+        if(!resource.equals("stream"))return response;
+        JSONArray streams=response.optJSONArray("streams");
+        boolean external=false;
+        if(streams!=null&&cineHack(provider)){
+            JSONArray flags=cineHackFlags(streams);
+            for(int i=0;i<flags.length();i++)external|=flags.optBoolean(i);
+        }
+        return new JSONObject().put("sources",normalize(provider,streams)).put("externalOnly",external);
+    }
+
+    JSONArray resolve(JSONObject body) throws Exception {
+        String key = body.optString("key"), imdb = body.optString("imdb");
+        int season = body.optInt("season",-1), episode = body.optInt("episode",-1);
+        boolean series = "tv".equals(body.optString("type"));
+        String lookup = series?imdb+":"+season+":"+episode:imdb;
+        String preferredLanguage = body.optString("preferredLanguage");
+        var tasks = new ArrayList<Callable<JSONArray>>();
+        JSONArray list=list();
+        JSONArray found = new JSONArray();
+        var ordered = new ArrayList<JSONObject>(list.length());
+        for (int i=0;i<list.length();i++) ordered.add(list.getJSONObject(i));
+        ordered.sort(Comparator.comparingInt((JSONObject provider)->provider.optInt("priority")).reversed());
+        for (JSONObject provider : ordered) {
+            String address=provider.optString("url");
+            if (!provider.optBoolean("enabled")) continue;
+            if (LIBRARY_ID.equals(provider.optString("id"))) {
+                JSONArray editions=mediaLibrary.optJSONArray(key);
+                for(int i=0;editions!=null&&i<editions.length();i++){
+                    var entry=editions.getJSONObject(i);
+                    String url=entry.getString("url");
+                    String path=Net.https(url).encodedPath().toLowerCase(Locale.ROOT);
+                    found.put(new JSONObject(entry.toString()).put("provider",provider.getString("name"))
+                        .put("providerId",entry.getString("origin")).put("priority",provider.optInt("priority"))
+                        .put("kind",path.endsWith(".m3u8")?"hls":path.endsWith(".mpd")?"dash":"http"));
+                }
+                continue;
+            }
+            if (address.isBlank()) continue;
+            String kind=provider.optString("kind");
+            if ("stremio".equals(kind) && imdb.matches("tt[0-9]{7,10}") && (!series || season>=0&&episode>0)) {
+                tasks.add(()->normalize(provider,request(Net.https(address),"stream",series?"series":"movie",lookup,null).optJSONArray("streams")));
+            } else if ("catalog-http".equals(kind) && !key.isBlank() && (!series || season>=0&&episode>0)) {
+                tasks.add(()->resolveCatalog(provider,body));
+            } else if (key.equals(provider.optString("mediaKey")) && !Catalog.artwork(address).isBlank()) {
+                JSONObject source=new JSONObject().put("id",provider.getString("id")).put("name",provider.getString("name"))
+                    .put("provider",provider.getString("name")).put("providerId",provider.getString("id"))
+                    .put("priority",provider.optInt("priority")).put("kind","http").put("url",address).put("subtitles",provider.optJSONArray("subtitles"));
+                for (int presetIndex=0;presetIndex<presets.length();presetIndex++) {
+                    JSONObject preset=presets.getJSONObject(presetIndex);
+                    if (!preset.optString("id").equals(source.optString("id")) || !preset.optString("url").equals(address)
+                        || !preset.optString("mediaKey").equals(key)) continue;
+                    JSONObject metadata=preset.optJSONObject("directMedia");
+                    if (metadata!=null) {
+                        source.put("quality",metadata.optInt("quality"))
+                            .put("sizeBytes",metadata.optLong("sizeBytes")).put("languages",metadata.optJSONArray("languages"));
+                        if (!metadata.optString("userAgent").isBlank())
+                            source.put("requestHeaders",new JSONObject().put("User-Agent",metadata.getString("userAgent")));
+                    }
+                    break;
+                }
+                found.put(source);
+            }
+        }
+        if (!tasks.isEmpty()) {
+            var complete=new ExecutorCompletionService<JSONArray>(providers);
+            var pending=new ArrayList<Future<JSONArray>>();
+            for(var task:tasks)pending.add(complete.submit(task));
+            long deadline=android.os.SystemClock.elapsedRealtime()+5500;
+            Set<String> playableOrigins=new HashSet<>();
+            Set<String> preferredOrigins=new HashSet<>();
+            for(int i=0;i<found.length();i++)playableOrigins.add(found.getJSONObject(i).optString("providerId"));
+            try{
+                for(int checked=0;checked<tasks.size();checked++){
+                    long remaining=deadline-android.os.SystemClock.elapsedRealtime();
+                    if(remaining<=0)break;
+                    Future<JSONArray> job=complete.poll(remaining,TimeUnit.MILLISECONDS);
+                    if(job==null)break;
+                    try {
+                        JSONArray candidates=job.get();
+                        for(int i=0;i<candidates.length();i++){
+                            JSONObject source=candidates.getJSONObject(i);
+                            found.put(source);
+                            if(!"torrent".equals(source.optString("kind"))&&source.optInt("quality",0)>=720){
+                                playableOrigins.add(source.optString("providerId"));
+                                if(hasPreferredAudio(source, preferredLanguage)) preferredOrigins.add(source.optString("providerId"));
+                            }
+                        }
+                        if(preferredOrigins.size()>=2)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+600);
+                        else if(playableOrigins.size()>=3)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+1000);
+                    }catch(ExecutionException|CancellationException ignored){}
+                }
+            }finally{
+                for(var job:pending)if(!job.isDone())job.cancel(true);
+            }
+        }
+        for(int i=0;i<found.length();i++)PlaybackHealth.read(app.store,found.getJSONObject(i));
+        JSONArray ranked=found.length()==0?found:new JSONArray(app.core().call("rank",found,body.optString("type"),
+            body.optInt("maxQuality",1080),body.optString("preferredLanguage"),season,episode));
+        JSONArray labels=ranked.length()==0?new JSONArray():new JSONArray(app.core().call("source-labels",ranked));
+        JSONArray unique=new JSONArray();
+        Set<String> identities=new HashSet<>();
+        for(int i=0;i<ranked.length();i++){
+            JSONObject candidate=ranked.getJSONObject(i);
+            candidate.put("presentation",labels.optJSONObject(i));
+            String keyForSource=candidate.has("infoHash")?candidate.optString("infoHash")+":"+candidate.optInt("fileIdx",-1):candidate.optString("url");
+            if(identities.add(keyForSource))unique.put(candidate);
+        }
+        return unique;
+    }
+
+    private JSONArray resolveCatalog(JSONObject provider, JSONObject query) throws Exception {
+        var url=catalogRequest(Net.https(provider.getString("url")),query);
+        JSONObject result=new JSONObject(app.net.get(url.toString(),4800));
+        return normalize(provider,catalogStreams(query.getString("key"),result));
+    }
+
+    static HttpUrl catalogRequest(HttpUrl base, JSONObject query) {
+        var url=base.newBuilder();
+        for (String field : List.of("key","imdb","title","year","season","episode","absolute")) {
+            String value=query.optString(field,"");
+            if (!value.isBlank()) url.setQueryParameter(field,value);
+        }
+        var aliases=new LinkedHashSet<String>();
+        JSONArray titles=query.optJSONArray("alternateTitles");
+        for (int i=0;titles!=null&&i<Math.min(titles.length(),8);i++) {
+            String title=titles.optString(i);
+            if (!title.isBlank()&&!title.equals(query.optString("title"))&&aliases.add(title))
+                url.addQueryParameter("alias",title);
+        }
+        return url.build();
+    }
+
+    static JSONArray catalogStreams(String key, JSONObject result) {
+        if (!key.equals(result.optString("key")))
+            throw new IllegalArgumentException("El catálogo devolvió otro título o episodio.");
+        return result.optJSONArray("streams");
+    }
+
+    private static boolean hasPreferredAudio(JSONObject source, String preferredLanguage) {
+        if (preferredLanguage.isBlank() || "und".equals(preferredLanguage)) return false;
+        JSONArray languages = source.optJSONArray("languages");
+        if (languages == null) return false;
+        for (int i = 0; i < languages.length(); i++) {
+            if (preferredLanguage.equalsIgnoreCase(languages.optString(i))) return true;
+        }
+        return false;
+    }
+
+    private JSONObject request(HttpUrl manifest,String resource,String type,String key,JSONObject extras) throws Exception {
+        if(type.length()>50||key.length()>300||key.isBlank())throw new IllegalArgumentException("Recurso inválido.");
+        var uri=manifest.newBuilder().removePathSegment(manifest.pathSize()-1)
+            .addPathSegment(resource).addPathSegment(type);
+        var encoded=new StringJoiner("&");
+        if(extras!=null)for(var it=extras.keys();it.hasNext();) {
+            String name=it.next();encoded.add(Catalog.encode(name)+"="+Catalog.encode(extras.getString(name)));
+        }
+        if(encoded.length()==0) uri.addPathSegment(key+".json");
+        else uri.addPathSegment(key).addEncodedPathSegment(encoded+".json");
+        return new JSONObject(app.net.get(uri.build().toString(),4800));
+    }
+
+    private JSONArray normalize(JSONObject provider, JSONArray streams) throws Exception {
+        JSONArray result = new JSONArray();
+        if(streams==null)return result;
+        JSONArray batch=new JSONArray();
+        for(int i=0;i<Math.min(streams.length(),32);i++)batch.put(streams.opt(i));
+        JSONArray metadata=new JSONArray(app.core().call("stream-metadata",batch));
+        boolean cineHack=cineHack(provider);
+        JSONArray external=cineHack?cineHackFlags(batch):new JSONArray();
+        for (int i=0;i<batch.length();i++) {
+            JSONObject stream=batch.optJSONObject(i);
+            if(stream==null||external.optBoolean(i))continue;
+            String url=Catalog.artwork(stream.optString("url"));
+            String hash=stream.optString("infoHash");
+            if(url.isBlank()&&!hash.matches("(?i)[0-9a-f]{40}"))continue;
+            String title=stream.optString("title",stream.optString("description",stream.optString("name","Fuente")));
+            String providerName=provider.getString("name");
+            String host=Net.https(provider.getString("url")).host();
+            if(host.equals("torrentio.strem.fun"))providerName="Torrentio";
+            JSONObject row=metadata.getJSONObject(i).put("id",provider.getString("id")+":"+i).put("name",title)
+                .put("provider",providerName).put("providerId",provider.getString("id")).put("priority",provider.optInt("priority"));
+            int declared=stream.optInt("quality",0);
+            if(declared>=144&&declared<=4320)row.put("quality",declared);
+            if(!url.isBlank()) {
+                String path=Net.https(url).encodedPath().toLowerCase(Locale.ROOT);
+                String format=stream.optString("format");
+                row.put("kind",path.endsWith(".m3u8")||"hls".equals(format)?"hls":path.endsWith(".mpd")||"dash".equals(format)?"dash":"http")
+                    .put("url",url).put("subtitles",stream.optJSONArray("subtitles"));
+                JSONObject hints=stream.optJSONObject("behaviorHints");
+                JSONObject proxy=hints==null?null:hints.optJSONObject("proxyHeaders");
+                if(proxy!=null)row.put("requestHeaders",proxy.optJSONObject("request"));
+            }
+            else {
+                String normalized=hash.toLowerCase(Locale.ROOT);
+                row.put("kind","torrent").put("infoHash",normalized).put("fileIdx",stream.optInt("fileIdx",-1))
+                    .put("url","magnet:?xt=urn:btih:"+normalized).put("subtitles",stream.optJSONArray("subtitles"));
+                row.put("trackers",stream.optJSONArray("sources"));
+                int seeders=stream.optInt("seeders",-1);
+                var advertised=java.util.regex.Pattern.compile("(?i)(?:👤|👥|seeders?[: ]+)\\s*(\\d{1,6})").matcher(title);
+                if(seeders<0&&advertised.find())seeders=Integer.parseInt(advertised.group(1));
+                if(seeders>=0)row.put("seeders",seeders);
+            }
+            result.put(row);
+        }
+        return result;
+    }
+
+    private static boolean cineHack(JSONObject provider){
+        HttpUrl address=HttpUrl.parse(provider.optString("url"));
+        return address!=null&&address.isHttps()&&address.port()==443&&address.host().equals("addontb.cinehack.net");
+    }
+
+    private JSONArray cineHackFlags(JSONArray streams) throws Exception {
+        JSONArray batch=new JSONArray();
+        for(int i=0;i<Math.min(streams.length(),32);i++)batch.put(streams.opt(i));
+        return new JSONArray(app.core().call("cinehack-external",batch));
+    }
+}
+
+
+

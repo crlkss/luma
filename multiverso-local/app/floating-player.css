@@ -1,0 +1,206 @@
+/* Reference: poly-30/netflix-clone. The picture fills the dialog, with chrome over it. */
+.cinema-player.floating-player {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+}
+.floating-player .native-content,
+.floating-player .native-video-area {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.floating-player .native-header,
+.floating-player .native-controls {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  left: 0;
+  right: 0;
+  background: #09090e;
+  color: white;
+}
+.floating-player .native-header {
+  top: 0;
+  padding: 7px clamp(16px,3vw,36px);
+  height: 62px;
+}
+.floating-player .native-header>div {
+  flex: 1;
+  min-width: 0;
+}
+.floating-player .native-header h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.floating-player .native-controls {
+  bottom: 0;
+  padding: 8px clamp(16px,3vw,36px) 12px;
+}
+.floating-player.hide-controls .native-header,
+.floating-player.hide-controls .native-controls {
+  visibility: hidden;
+  pointer-events: none;
+}
+.floating-player .native-header button,
+.floating-player .native-control-row button {
+  position: relative;
+  background: transparent;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+}
+.floating-player .native-control-row button:hover,
+.floating-player .native-header button:hover { background: #ffffff1b; }
+.floating-player .native-control-row button small {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 800;
+  pointer-events: none;
+}
+.floating-player .native-control-row button[aria-label="Velocidad"] { gap: 6px; width: auto; }
+.floating-player .floating-time {
+  margin-inline: 9px;
+  font-size: 13px;
+  color: #e4e4eb;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.floating-player .native-timeline input[type="range"] {
+  appearance: none;
+  display: block;
+  width: 100% !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  border: 0;
+}
+.floating-player .native-timeline input::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 4px;
+  background: linear-gradient(90deg,var(--cinema-accent) 0 var(--played),#85858d var(--played) var(--buffered),#ffffff40 var(--buffered) 100%);
+}
+.floating-player .native-timeline input::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--cinema-accent);
+}
+.floating-player .native-timeline input:hover::-webkit-slider-runnable-track { height: 7px; }
+.floating-player .native-timeline input:hover::-webkit-slider-thumb { margin-top: -3px; }
+.floating-player .native-content .native-side {
+  z-index: 6;
+  bottom: 105px;
+  max-height: min(420px,calc(100% - 175px));
+  background: #141418;
+}
+.floating-player .native-loading-card {
+  max-height: calc(100% - 172px);
+  overflow-y: auto;
+}
+
+/* Compact, always-on-top app window used by the native mpv picture-in-picture mode. */
+.native-cinema[data-pip="true"] .native-controls {
+  padding: 0 8px 6px;
+  background: linear-gradient(transparent,#050507e8);
+}
+.native-cinema[data-pip="true"] .native-timeline { gap: 6px; }
+.native-cinema[data-pip="true"] .native-timeline input[type="range"] { height: 12px !important; min-height: 12px !important; }
+.native-cinema[data-pip="true"] .native-timeline input::-webkit-slider-runnable-track { height: 2px; }
+.native-cinema[data-pip="true"] .native-timeline input::-webkit-slider-thumb {
+  width: 7px;
+  height: 7px;
+  margin-top: -2.5px;
+}
+.native-cinema[data-pip="true"] .native-timeline input:hover::-webkit-slider-runnable-track { height: 3px; }
+.native-cinema[data-pip="true"] .native-timeline input:hover::-webkit-slider-thumb { margin-top: -2px; }
+.native-cinema[data-pip="true"] .native-control-row {
+  gap: 5px;
+  margin-top: 0;
+  justify-content: flex-start;
+}
+.native-cinema[data-pip="true"] .native-control-row button {
+  min-width: 26px;
+  min-height: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 50%;
+  background: #ffffff12;
+  transition: background .16s ease, transform .16s ease;
+}
+.native-cinema[data-pip="true"] .native-control-row button:hover { background: #ffffff28; transform: scale(1.06); }
+.native-cinema[data-pip="true"] .native-control-row button svg { width: 15px; height: 15px; }
+.native-cinema[data-pip="true"] .native-control-row button[aria-label="Retroceder 10 segundos"],
+.native-cinema[data-pip="true"] .native-control-row button[aria-label="Avanzar 10 segundos"],
+.native-cinema[data-pip="true"] .native-control-row button[aria-label="Opciones de reproducción"],
+.native-cinema[data-pip="true"] .native-control-row button[aria-label="Pantalla completa"],
+.native-cinema[data-pip="true"] .native-control-row button[aria-label="Salir de pantalla completa"],
+.native-cinema[data-pip="true"] .native-control-row button[aria-label="Restaurar ventana"] { display: none; }
+.native-cinema[data-pip="true"] .native-control-row .native-volume,
+.native-cinema[data-pip="true"] .native-control-row .native-buffer-label { display: none; }
+.native-cinema[data-pip="true"] .native-control-row .floating-time {
+  margin-inline: 3px auto;
+  font-size: 10px;
+  color: #f0f0f3;
+  font-variant-numeric: tabular-nums;
+}
+.native-cinema[data-pip="true"] .native-content .native-side {
+  inset: auto 8px 44px auto;
+  width: min(320px,calc(100% - 16px));
+  max-height: calc(100% - 52px);
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px #000a;
+}
+.native-cinema[data-pip="true"] .native-content .native-side > header { margin-bottom: 8px; padding-bottom: 8px; }
+.native-cinema[data-pip="true"] .native-content .native-side > header h3 { font-size: 15px; }
+.native-cinema[data-pip="true"] .native-content .native-side .native-track { min-height: 34px; padding: 6px 8px; font-size: 12px; }
+.native-cinema[data-pip="true"] .native-content .native-side button { min-height: 32px; font-size: 12px; }
+.native-cinema[data-pip="true"] .skip-intro-button,
+.native-cinema[data-pip="true"] .next-episode-button {
+  right: 8px;
+  bottom: 44px;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  box-shadow: 0 3px 12px #0008;
+}
+.native-cinema[data-pip="true"] .next-episode-button > span { min-height: 30px; padding: 5px 10px; gap: 6px; }
+.native-cinema[data-pip="true"].hide-controls .pip-restore {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px) scale(.97);
+}
+.native-cinema[data-pip="true"] :is(.skip-intro-button,.next-episode-button,.pip-restore) {
+  transition: opacity 150ms ease,transform 180ms cubic-bezier(.2,.75,.24,1),background-color 150ms ease;
+  will-change: opacity,transform;
+}
+
+.cinema-player:fullscreen .videojs-host video.vjs-tech { object-fit: cover !important; }
+@media(max-width:800px) {
+  .floating-player .native-control-row .native-volume { display: none; }
+  .floating-player .floating-time { margin-inline: 3px; font-size: 11px; }
+}
+
+.web-pause-card {
+  position: absolute; inset: 0; pointer-events: none;
+  display: flex; align-items: center; padding: 10% 12%; background: #000a;
+  color: #fff; animation: player-pause-fade .36s ease-out both;
+}
+.web-pause-card > div { max-width: min(620px,75vw); }
+.web-pause-card h2 { font-size: clamp(28px,4.5vw,62px); line-height: 1.05; margin: 8px 0 20px; }
+.web-pause-card p { color: #e1e1e1; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.web-pause-card > span { position: absolute; bottom: 6%; right: 5%; color: #ddd; }
+@keyframes player-pause-fade { from {opacity: 0;} to {opacity: 1;} }
+@media(prefers-reduced-motion:reduce){ .web-pause-card { animation: none; } }

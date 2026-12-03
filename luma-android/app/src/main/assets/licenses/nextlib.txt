@@ -1,0 +1,12 @@
+NextLib Media3 Extensions 1.7.1-0.9.0
+Anil Kumar Beesetti and contributors. GNU GPL version 3.0.
+
+Source and build instructions for the bundled release:
+https://github.com/anilbeesetti/nextlib/tree/1.7.1-0.9.0
+https://github.com/anilbeesetti/nextlib/archive/refs/tags/1.7.1-0.9.0.tar.gz
+
+License text:
+https://github.com/anilbeesetti/nextlib/blob/1.7.1-0.9.0/LICENSE
+
+FFmpeg build configuration and dependencies:
+https://github.com/anilbeesetti/nextlib/tree/1.7.1-0.9.0/ffmpeg

@@ -1,0 +1,35 @@
+{
+  "name": "multiverso-local",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "next build --webpack",
+    "start": "next start --hostname 127.0.0.1 --port 3001",
+    "desktop:package": "npm run build && node desktop/prepare.cjs && electron-builder --config desktop/electron-builder.cjs --win nsis --x64",
+    "desktop:dev": "electron desktop/app"
+  },
+  "dependencies": {
+    "@emoji-mart/data": "1.2.1",
+    "emoji-mart": "5.6.0",
+    "lucide-react": "^0.468.0",
+    "next": "16.4.6",
+    "pg": "8.23.1",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "shaka-player": "5.2.13",
+    "video.js": "^8.24.2",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "7zip-bin": "^5.2.0",
+    "electron": "^44.9.0",
+    "electron-builder": "^26.15.3",
+    "prettier": "^3.9.10",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,116 @@
+.luma-android body { margin: 0; min-height: 100dvh; overscroll-behavior: none; }
+.luma-android .prisma-app {
+  --prisma-nav-height: 56px;
+  --android-dock-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: calc(72px + var(--android-dock-bottom));
+}
+.luma-android .prisma-app .prisma-nav {
+  -webkit-app-region: no-drag;
+  display: flex;
+  justify-content: space-between;
+  padding: 4px max(14px,env(safe-area-inset-right)) 4px max(14px,env(safe-area-inset-left));
+  backdrop-filter: none;
+}
+.luma-android .prisma-nav::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: auto 0 0;
+  height: calc(114px + var(--android-dock-bottom));
+  background: linear-gradient(to bottom,transparent,#030304a3 60%,#030304);
+  pointer-events: none;
+}
+.luma-android .prisma-nav .prisma-nav-links {
+  position: fixed;
+  inset: auto auto var(--android-dock-bottom) 50%;
+  translate: -50% 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 3px;
+  width: min(100% - 32px, 306px);
+  padding: 4px;
+  border: 1px solid #ffffff29;
+  border-radius: 22px;
+  background: #111113ed;
+  box-shadow: 0 8px 26px #0009;
+}
+.luma-android .prisma-nav .prisma-nav-links > button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 17px;
+}
+.luma-android .prisma-nav .prisma-nav-links > button svg { display: block; width: 20px; height: 20px; }
+.luma-android .prisma-nav-links .prisma-nav-label { display: none; }
+.luma-android .prisma-nav-links .prisma-nav-liquid i { border-radius: 17px; }
+.luma-android .prisma-nav-links .prisma-nav-liquid { filter: none !important; }
+.luma-android .prisma-nav-links .prisma-nav-liquid i:last-child { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .luma-android .prisma-nav .prisma-nav-links { animation: android-dock-in 340ms cubic-bezier(.2,.78,.24,1) both; }
+  .luma-android .prisma-nav-links > button svg { transition: scale 180ms ease; }
+  .luma-android .prisma-nav-links > button[aria-current="page"] svg { scale: 1.08; }
+  .luma-android .prisma-nav-links > button:active svg { scale: .9; }
+}
+@keyframes android-dock-in {
+  from { opacity: 0; transform: translateY(12px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+.luma-android .prisma-nav button { -webkit-tap-highlight-color: transparent; }
+.luma-android { -webkit-tap-highlight-color: transparent; }
+.luma-android :where(button, a, [role="button"], [role="tab"], label:has(input[type="file"])) {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.luma-android :where(button, a, [role="button"], [role="tab"]):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.luma-android :where(button, a, [role="button"], [role="tab"]):active:not(:disabled) {
+  filter: brightness(.82);
+}
+.luma-android [data-touch-pressed] { filter: brightness(.72); }
+@media (prefers-reduced-motion: no-preference) {
+  .luma-android :where(button, a, [role="button"], [role="tab"]) {
+    transition: scale 150ms cubic-bezier(.2,.75,.22,1), filter 135ms ease;
+  }
+  .luma-android :where(button, a, [role="button"], [role="tab"]):active:not(:disabled) {
+    scale: .975;
+  }
+  .luma-android [data-touch-pressed] { scale: .94; transition-duration: 65ms; }
+  .luma-android .profile-enter:active .profile-avatar {
+    scale: .95;
+  }
+  .luma-android .profile-enter .profile-avatar {
+    transition: scale 140ms cubic-bezier(.2,.7,.2,1), filter 140ms ease;
+  }
+}
+.luma-android .profile-picker-initial { min-height: 100dvh; }
+@media (max-width: 680px) {
+  .luma-android .prisma-spotlight { min-height: clamp(410px, 62svh, 600px); }
+  .luma-android .prisma-spotlight-copy.is-outgoing { visibility:hidden; }
+  .luma-android .prisma-spotlight-copy.is-transitioning { animation:luma-hero-copy 240ms ease-out both; mix-blend-mode:normal; }
+  .luma-android .prisma-spotlight-actions { gap:6px; }
+  .luma-android .prisma-providers { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
+  .luma-android .prisma-providers button { min-width:0; width:100%; min-height:62px; padding:2px; font-size:10px; }
+  .luma-android .prisma-provider-logo { width:min(100%,54px); height:auto; aspect-ratio:1; }
+  .luma-android .prisma-spotlight-actions button { font-size:12px; padding-inline:10px; }
+  .luma-android dialog.modal { max-width:calc(100vw - 16px); max-height:calc(100dvh - 22px); }
+  .luma-android .profile-tools { flex-wrap:wrap; }
+}
+
+.android-player-opening { position:fixed; inset:0; display:grid; place-items:center; z-index:300; padding:24px; text-align:center; color:white; background:#080808; }
+.android-player-back { position:absolute; inset:12px auto auto 12px; min-height:44px; padding:0 12px; border-radius:22px; background:#262626; color:white; }
+.android-loading-dots { display:flex; gap:7px; }
+.android-loading-dots i { width:6px; height:6px; border-radius:50%; background:#eee; animation:luma-dot .8s ease-in-out infinite alternate; }
+.android-loading-dots i:nth-child(2) { animation-delay:.12s; }
+.android-loading-dots i:nth-child(3) { animation-delay:.24s; }
+@keyframes luma-dot { from { opacity:.32; transform:translateY(2px); } to { opacity:1; transform:translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .android-loading-dots i { animation:none; } }
+
+
+
+@keyframes luma-hero-copy { from { opacity:.45; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }

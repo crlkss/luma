@@ -1,0 +1,453 @@
+"use client";
+
+import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {ArrowUpRight, Check, ChevronLeft, ChevronRight, Info, Play, Plus} from "lucide-react";
+import {homeDiscoveryCategories,seasonalCollection,type HomeDiscoveryCategory} from "@/lib/home-discovery";
+import {type Media, type Platform, mediaKey, platforms} from "@/lib/types";
+import {Artwork} from "./Primitives";
+import CoverTitle,{logoFor} from "./experiences/CoverTitle";
+
+export const catalogTypeLabels = {movie: "Películas", tv: "Series"} as const;
+
+export function ProviderLogo({provider}: {provider: Platform}) {
+  return <span className="prisma-provider-logo" data-provider={provider} aria-hidden="true">
+    <img src={`/home-logos/${provider}.svg`} alt="" width={76} height={34}/>
+  </span>;
+}
+
+export function ProvidersRow({onOpen}: {onOpen: (provider: Platform) => void}) {
+  return <section className="prisma-shelf" aria-labelledby="prisma-providers-title">
+    <h2 id="prisma-providers-title">Explorar por plataforma</h2>
+    <ul className="prisma-providers">
+      {platforms.map(platform=><li key={platform.id}>
+        <button onClick={()=>onOpen(platform.id)}>
+          <ProviderLogo provider={platform.id}/><span>{platform.name}</span>
+        </button>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+type SpotlightProps = {
+  media: Media;
+  meta?: string;
+  overview?: string;
+  label: string;
+  onPlay: () => void;
+  onOpen: () => void;
+  onSave: () => void;
+  saved: boolean;
+  autoRotate?: boolean;
+  suspended?: boolean;
+  position?: {index: number; total: number; nextMedia?:Media; select: (index:number) => void; next: () => void};
+};
+
+function spotlightScene(props: SpotlightProps) {
+  const {media}=props;
+  return {key:mediaKey(media),src:media.backdrop||media.poster,poster:!media.backdrop,props,logo:undefined as string|null|undefined};
+}
+
+function decodeArtwork(src: string) {
+  const image=new Image();
+  image.src=src;
+  return image.decode().then(()=>src,()=>null);
+}
+
+function prepareLogo(media:Media){
+  if(!Number.isSafeInteger(media.id)||media.id<1||media.id>2147483647)return Promise.resolve(null);
+  return logoFor(media.type,media.id).then(url=>url?decodeArtwork(url):null);
+}
+
+export function PrismaSpotlight(props: SpotlightProps) {
+  const {position,autoRotate=false,suspended=false}=props;
+  const requestedKey=mediaKey(props.media);
+  const requestedSrc=props.media.backdrop||props.media.poster;
+  const requested=useRef(props);
+  const parallaxFrame=useRef<number|undefined>(undefined);
+  useEffect(()=>()=>cancelAnimationFrame(parallaxFrame.current??0),[]);
+  requested.current=props;
+  const [scene,setScene]=useState(()=>spotlightScene(props));
+  const [outgoing,setOutgoing]=useState<ReturnType<typeof spotlightScene>|null>(null);
+  const [focusInside,setFocusInside]=useState(false);
+  const [pageVisible,setPageVisible]=useState(true);
+  const [reducedMotion,setReducedMotion]=useState(false);
+  const waiting=requestedKey!==scene.key;
+  const paused=suspended||focusInside||waiting;
+  const shown=waiting?scene.props:props;
+  const {media}=shown;
+  const displayedIndex=shown.position?.index??position?.index;
+
+  useEffect(()=>{
+    if(!waiting||suspended||outgoing)return;
+    const pending=spotlightScene(requested.current);
+    let active=true;
+    let logo:string|null=null;
+    const logoReady=prepareLogo(pending.props.media).then(url=>{logo=url;});
+    const commit=(src:string|null)=>{
+      if(!active||mediaKey(requested.current.media)!==pending.key)return;
+      active=false;
+      const animate=!!src&&!!scene.src&&src!==scene.src&&!reducedMotion;
+      setOutgoing(animate?scene:null);
+      setScene({...pending,src:src||"",poster:src===pending.props.media.poster,logo,props:requested.current});
+    };
+    let logoTimer:number|undefined;
+    const deadline=window.setTimeout(()=>commit(null),3200);
+    const fallback=pending.props.media.poster;
+    void (pending.src?decodeArtwork(pending.src):Promise.resolve(null)).then(src=>
+      src||!fallback||fallback===pending.src?src:decodeArtwork(fallback)
+    ).then(src=>{
+      if(!active)return;
+      window.clearTimeout(deadline);
+      if(!src){commit(null);return;}
+      logoTimer=window.setTimeout(()=>commit(src),650);
+      void logoReady.then(()=>{window.clearTimeout(logoTimer);commit(src);});
+    });
+    return()=>{active=false;window.clearTimeout(deadline);window.clearTimeout(logoTimer);};
+  },[waiting,suspended,requestedKey,requestedSrc,scene,outgoing,reducedMotion]);
+
+  useEffect(()=>{
+    if(!outgoing)return;
+    const timer=window.setTimeout(()=>setOutgoing(null),550);
+    return()=>window.clearTimeout(timer);
+  },[outgoing]);
+
+  useEffect(()=>{
+    const media=position?.nextMedia;
+    if(!media||!autoRotate||!pageVisible||suspended)return;
+    const src=media.backdrop||media.poster;
+    if(src)void decodeArtwork(src);
+    void prepareLogo(media);
+  },[autoRotate,pageVisible,position?.nextMedia,suspended]);
+
+  useEffect(()=>{
+    const visibility=()=>setPageVisible(document.visibilityState==="visible");
+    const motion=window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced=()=>setReducedMotion(motion.matches);
+    visibility();reduced();
+    document.addEventListener("visibilitychange",visibility);
+    motion.addEventListener("change",reduced);
+    return()=>{document.removeEventListener("visibilitychange",visibility);motion.removeEventListener("change",reduced);};
+  },[]);
+
+  return <section className={`prisma-spotlight${pageVisible?"":" is-page-hidden"}`} aria-label={media.title}
+    onPointerMove={event=>{
+      if(reducedMotion||suspended||event.pointerType==="touch"||parallaxFrame.current!==undefined)return;
+      const target=event.currentTarget;
+      const {clientX,clientY}=event;
+      parallaxFrame.current=requestAnimationFrame(()=>{
+        parallaxFrame.current=undefined;
+        const bounds=target.getBoundingClientRect();
+        if(!bounds.width||!bounds.height)return;
+        const x=(clientX-bounds.left)/bounds.width-.5;
+        const y=(clientY-bounds.top)/bounds.height-.5;
+        const visual=target.querySelector<HTMLElement>(".prisma-spotlight-visual");
+        visual?.style.setProperty("--prisma-hero-parallax-x",`${(-x*10).toFixed(2)}px`);
+        visual?.style.setProperty("--prisma-hero-parallax-y",`${(-y*6).toFixed(2)}px`);
+      });
+    }}
+    onPointerDownCapture={()=>setFocusInside(false)}
+    onKeyDownCapture={event=>{if(event.target instanceof HTMLElement && event.target.matches(":focus-visible"))setFocusInside(true);}}
+    onPointerLeave={event=>{
+      cancelAnimationFrame(parallaxFrame.current??0);
+      parallaxFrame.current=undefined;
+      const visual=event.currentTarget.querySelector<HTMLElement>(".prisma-spotlight-visual");
+      visual?.style.removeProperty("--prisma-hero-parallax-x");
+      visual?.style.removeProperty("--prisma-hero-parallax-y");
+    }}
+    onFocusCapture={event=>setFocusInside(event.target.matches(":focus-visible"))}
+      onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFocusInside(false);}}>
+    <div className="prisma-spotlight-visual" aria-hidden="true">
+      {[outgoing,scene].map((item,index)=>item?.src&&<div key={item.key}
+        className={"prisma-spotlight-scene"+(outgoing?(index===0?" is-outgoing":" is-transitioning"):"")}
+        style={autoRotate?{"--prisma-hero-image":"url("+JSON.stringify(item.src)+")"} as CSSProperties:undefined}>
+        <Artwork src={item.src} className={item.poster?"prisma-hero-art uses-poster":"prisma-hero-art"} eager/>
+      </div>)}
+    </div>
+    <div className="prisma-spotlight-content">
+      {[outgoing,scene].map((item,index)=>{
+        if(!item)return null;
+        const old=index===0;
+        const {media,meta,overview,label,onPlay,onOpen,onSave,saved}=old?item.props:shown;
+        return <div key={item.key} inert={old} aria-hidden={old||undefined}
+          className={"prisma-spotlight-copy"+(outgoing?(old?" is-outgoing":" is-transitioning"):"")}>
+          <h1 className="prisma-spotlight-title" aria-label={media.title}>
+            <CoverTitle media={media} enabled resolvedLogo={item.logo}/>
+          </h1>
+          <p className="prisma-spotlight-meta">{[media.type==="tv"?"Serie":"Película",media.year,meta].filter(Boolean).join(" · ")}</p>
+          {(overview||media.overview)&&<p className="prisma-spotlight-overview">{overview||media.overview}</p>}
+          <div className="prisma-spotlight-actions">
+            <button className="prisma-play" onClick={onPlay}><Play size={17} fill="currentColor"/>{label}</button>
+            <button className="prisma-info" onClick={onOpen}><Info size={18}/> <span>Más información</span></button>
+            <button className="prisma-save" title={saved?"Quitar de Mi lista":"Guardar en Mi lista"}
+              aria-label={saved?"Quitar de Mi lista":"Guardar en Mi lista"} aria-pressed={saved} onClick={onSave}>
+              {saved?<Check size={19}/>:<Plus size={19}/>}
+            </button>
+          </div>
+        </div>;
+      })}
+    </div>
+    {position&&position.total>1&&<div className="prisma-spotlight-progress" role="group" aria-label="Portadas destacadas">
+      {Array.from({length:position.total},(_,index)=><button key={index} type="button"
+        aria-label={`Ver portada ${index+1} de ${position.total}`} aria-current={index===displayedIndex?"true":undefined}
+        className={index===displayedIndex?"is-current":index<(displayedIndex??0)?"is-past":""}
+        onClick={()=>position.select(index)}>
+        <span className="prisma-spotlight-marker">
+          {index===displayedIndex&&autoRotate&&!reducedMotion&&<i className={paused||!pageVisible?"is-paused":""}
+            onAnimationEnd={()=>{if(!waiting)position.next();}}/>}
+        </span>
+      </button>)}
+    </div>}
+  </section>;
+}
+
+export function PosterSkeleton({rail=false}:{rail?:boolean}) {
+  return <div className={rail?"prisma-skeleton prisma-skeleton-rail":"prisma-skeleton"} role="status" aria-label="Cargando títulos">
+    {Array.from({length:rail?8:12},(_,i)=><span key={i} aria-hidden="true"/>)}
+  </div>;
+}
+
+export function Poster({media, onOpen}: {media: Media; onOpen: (media: Media) => void}) {
+  return <button className="prisma-poster" onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}`}>
+    <Artwork src={media.poster||media.backdrop}/>
+    <span className="prisma-poster-title">{media.title}</span>
+    <span className="prisma-poster-overlay" aria-hidden="true">
+      <span className="prisma-poster-open"><Info size={23}/></span>
+      <strong>{media.title}</strong>
+      <small>{[media.year,media.rating>0?`★ ${media.rating.toFixed(1)}`:null].filter(Boolean).join(" · ")}</small>
+    </span>
+  </button>;
+}
+
+type Pagination = {more: boolean; loading: boolean; error?: string; load: () => void};
+
+export function CatalogContinuation({more,loading,error,load,unit="títulos",page}:Pagination&{unit?:string;page?:number}){
+  const sentinel=useRef<HTMLDivElement>(null);
+  const [manual,setManual]=useState(false);
+  const next=useRef(load);
+  next.current=load;
+  useEffect(()=>{
+    if(typeof IntersectionObserver==="undefined"){
+      setManual(true);
+      return;
+    }
+    if(!more||loading||error||!sentinel.current)return;
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){
+        observer.disconnect();
+        next.current();
+      }
+    },{rootMargin:"0px 0px 420px"});
+    observer.observe(sentinel.current);
+    return()=>observer.disconnect();
+  },[more,loading,error,page]);
+  if(!more)return null;
+  return <div className="prisma-more" ref={sentinel} aria-live="polite">
+    {loading?`Cargando más ${unit}…`:error?<><span>{error}</span><button className="secondary" onClick={load}>Reintentar</button></>:
+      manual?<button className="secondary" onClick={load}>Cargar más {unit}</button>:null}
+  </div>;
+}
+
+const noPagination:Pagination={more:false,loading:false,load:()=>{}};
+
+export function PosterShelf({title, items, onOpen, onMore, pagination=noPagination,ranked=false}: {
+  title: string; items: Media[]; onOpen: (media: Media) => void; onMore?: () => void; pagination?: Pagination; ranked?:boolean;
+}) {
+  const rail=useRef<HTMLUListElement>(null);
+  const advanceAfterPage=useRef(false);
+  const [edges,setEdges]=useState({left:false,right:false});
+  const [hovered,setHovered]=useState<"left"|"right"|null>(null);
+  const scrollFrame=useRef(0);
+  useEffect(()=>()=>cancelAnimationFrame(scrollFrame.current),[]);
+  const paged=useRef(pagination);
+  paged.current=pagination;
+
+  function measure(){
+    const node=rail.current;
+    if(!node)return;
+    const remaining=node.scrollWidth-node.clientWidth-node.scrollLeft;
+    const left=node.scrollLeft>2,right=remaining>2;
+    setEdges(previous=>previous.left===left&&previous.right===right?previous:{left,right});
+    return remaining;
+  }
+  useEffect(()=>{
+    if(!rail.current)return;
+    measure();
+    if(advanceAfterPage.current){
+      advanceAfterPage.current=false;
+      moveRail(1);
+    }
+    const observer=new ResizeObserver(measure);
+    observer.observe(rail.current);
+    return()=>observer.disconnect();
+  },[items.length]);
+
+  useEffect(()=>{
+    if(pagination.error||!pagination.more)advanceAfterPage.current=false;
+  },[pagination.error,pagination.more]);
+
+  function moveRail(direction: number){
+    const node=rail.current;
+    if(!node)return;
+    node.scrollBy({left:direction*node.clientWidth*.8,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+  }
+  function scroll(direction: number){
+    if(direction>0&&pagination.more&&(measure()??0)<100){
+      advanceAfterPage.current=true;
+      if(!pagination.loading)pagination.load();
+    }else if(direction>0&&pagination.error){
+      pagination.load();
+    }
+    moveRail(direction);
+  }
+  if(!items.length)return null;
+  return <section className="prisma-shelf" aria-label={title}>
+    <header>
+      <h2>{onMore?<button onClick={onMore}>{title} <ChevronRight size={17}/></button>:title}</h2>
+    </header>
+    <div className="prisma-shelf-window" data-edge={hovered||undefined} onPointerMove={event=>{
+      const box=event.currentTarget.getBoundingClientRect();
+      const zone=Math.min(100,box.width/4);
+      setHovered(event.clientX-box.left<=zone?"left":box.right-event.clientX<=zone?"right":null);
+    }} onPointerLeave={()=>setHovered(null)}>
+    <ul ref={rail} className="prisma-poster-rail" onScroll={()=>{
+      if(scrollFrame.current)return;
+      scrollFrame.current=requestAnimationFrame(()=>{
+        scrollFrame.current=0;
+        const remaining=measure();
+        const page=paged.current;
+        if(remaining!==undefined&&remaining<240&&page.more&&!page.loading&&!page.error)page.load();
+      });
+    }} onKeyDown={event=>{
+      if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
+      event.preventDefault();
+      scroll(event.key==="ArrowLeft"?-1:1);
+    }}>
+      {items.map((media,index)=><li key={mediaKey(media)} className={ranked?"ranked-poster":undefined}>
+        {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}<Poster media={media} onOpen={onOpen}/></li>)}
+    </ul>
+    {edges.left&&<button className="prisma-shelf-edge left" onClick={()=>scroll(-1)}
+      aria-label={`Desplazar ${title} a la izquierda`}><ChevronLeft size={22}/></button>}
+    {(edges.right||pagination.more)&&<button className="prisma-shelf-edge right" onClick={()=>scroll(1)}
+      aria-label={pagination.error?"Reintentar carga":`Desplazar ${title} a la derecha`}><ChevronRight size={22}/></button>}
+    </div>
+    {pagination.error&&<p className="prisma-catalog-status" role="status">{pagination.error} <button onClick={pagination.load}>Reintentar</button></p>}
+  </section>;
+}
+
+export type DiscoveryShelf = {items:Media[];page:number;totalPages:number;loading?:boolean;error?:string};
+
+async function readDiscovery(category:HomeDiscoveryCategory,page:number,signal:AbortSignal,provider?:Platform){
+  const query=new URLSearchParams({type:category.type,facet:category.facet,page:String(page)});
+  if(provider)query.set("platform",provider);
+  const response=await fetch((provider?"/api/catalog?":"/api/discovery?")+query,{signal});
+  if(!response.ok)throw new Error("No se pudo cargar el catálogo.");
+  const data=await response.json();
+  return {items:data.items as Media[],page,totalPages:data.totalPages as number};
+}
+
+export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inicio",provider}:{
+  category:HomeDiscoveryCategory;initial:DiscoveryShelf;onOpen:(media:Media)=>void;onBack:()=>void;backLabel?:string;provider?:Platform;
+}){
+  const [shelf,setShelf]=useState(initial);
+  const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  async function load(){
+    if(pending.current||shelf.page>=shelf.totalPages||shelf.items.length>=(category.limit??Infinity))return;
+    const run=new AbortController();
+    pending.current=run;
+    setShelf({...shelf,loading:true,error:undefined});
+    try{
+      const next=await readDiscovery(category,shelf.page+1,run.signal,provider);
+      if(run.signal.aborted)return;
+      const items=[...new Map([...shelf.items,...next.items].map(media=>[mediaKey(media),media])).values()];
+      setShelf({...next,items});
+    }catch{
+      if(!run.signal.aborted)setShelf({...shelf,loading:false,error:"No se pudieron cargar más títulos."});
+    }finally{if(pending.current===run)pending.current=null;}
+  }
+  return <main className="prisma-grid-page">
+    <button type="button" className="prisma-category-back" onClick={onBack}><ChevronLeft size={16}/> {backLabel}</button>
+    <header className="prisma-grid-heading"><h1>{category.title}</h1></header>
+    <PosterGrid items={shelf.items.slice(0,category.limit)} onOpen={onOpen} ranked={!!category.limit}/>
+    {shelf.page>0&&!shelf.items.length&&<p className="prisma-catalog-status">No hay títulos en esta categoría.</p>}
+    <CatalogContinuation more={shelf.page<shelf.totalPages&&shelf.items.length<(category.limit??Infinity)} loading={!!shelf.loading} error={shelf.error}
+      load={()=>void load()} page={shelf.page}/>
+  </main>;
+}
+
+export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscoveryCategories}:{
+  onOpen:(media:Media)=>void;onBrowse:(category:HomeDiscoveryCategory,shelf:DiscoveryShelf)=>void;
+  provider?:Platform;categories?:readonly HomeDiscoveryCategory[];
+}){
+  const [shelves,setShelves]=useState<Record<string,DiscoveryShelf>>({});
+  const [offset,setOffset]=useState(0);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const sequence=useRef<AbortController|null>(null);
+  const requests=useRef(new Map<string,AbortController>());
+  const more=offset<categories.length;
+  useEffect(()=>()=>{sequence.current?.abort();requests.current.forEach(run=>run.abort());},[]);
+  async function loadCategories(){
+    if(!more||sequence.current)return;
+    const run=new AbortController();
+    sequence.current=run;
+    setLoading(true);setError("");
+    const batch=categories.slice(offset,offset+2);
+    try{
+      // Commit in order so partially returned categories never rearrange rows.
+      const results=await Promise.all(batch.map(async category=>shelves[category.id]?
+        shelves[category.id]:readDiscovery(category,1,run.signal,provider).catch(()=>({items:[],page:0,totalPages:1,error:"No se pudo cargar esta colección."} as DiscoveryShelf))));
+      if(run.signal.aborted)return;
+      setShelves(previous=>({...previous,...Object.fromEntries(batch.map(({id},index)=>[id,results[index]]))}));
+      setOffset(offset+batch.length);
+    }catch{if(!run.signal.aborted)setError("No se pudieron cargar más categorías.");}
+    finally{
+      if(sequence.current===run)sequence.current=null;
+      if(!run.signal.aborted)setLoading(false);
+    }
+  }
+  async function loadTitles(category:HomeDiscoveryCategory){
+    const {id}=category, shelf=shelves[id];
+    if(!shelf||shelf.page>=shelf.totalPages||requests.current.has(id))return;
+    const run=new AbortController();
+    requests.current.set(id,run);
+    setShelves(previous=>({...previous,[id]:{...shelf,loading:true,error:undefined}}));
+    try{
+      const result=await readDiscovery(category,shelf.page+1,run.signal,provider);
+      if(run.signal.aborted)return;
+      const items=[...new Map([...shelf.items,...result.items].map(media=>[mediaKey(media),media])).values()];
+      setShelves(previous=>({...previous,[id]:{...result,items}}));
+    }catch{
+      if(!run.signal.aborted)setShelves(previous=>({...previous,[id]:{...shelf,error:"No se pudieron cargar más títulos."}}));
+    }finally{if(requests.current.get(id)===run)requests.current.delete(id);}
+  }
+  return <>
+    {categories.slice(0,offset).map(category=>{
+      const shelf=shelves[category.id];
+      if(!shelf.items.length&&(shelf.error||shelf.loading))return <section className="prisma-shelf" key={category.id}><h2>{category.title}</h2>{shelf.loading?<PosterSkeleton rail/>:<button className="secondary" onClick={()=>void loadTitles(category)}>Reintentar</button>}</section>;
+      return <PosterShelf key={category.id} title={category.id==="seasonal"?seasonalCollection().title:category.title} items={shelf.items.slice(0,category.limit?10:undefined)} ranked={!!category.limit} onOpen={onOpen} onMore={()=>onBrowse(category.id==="seasonal"?{...category,title:seasonalCollection().title}:category,shelf)}
+        pagination={{more:!category.limit&&shelf.page<shelf.totalPages,loading:!!shelf.loading,error:shelf.error,load:()=>void loadTitles(category)}}/>;
+    })}
+    <CatalogContinuation more={more} loading={loading} error={error} load={()=>void loadCategories()} page={offset} unit="categorías"/>
+  </>;
+}
+
+export function PosterGrid({items,onOpen,availability,ranked=false}: {
+  items: Media[];
+  onOpen:(media: Media)=>void;
+  availability?: Map<string,string>;ranked?:boolean;
+}) {
+  return <ul className="prisma-poster-grid">
+    {items.map((media,index)=>{
+      const key=mediaKey(media);
+      const link=availability?.get(key);
+      return <li key={key} className={ranked?"ranked-poster":undefined}>
+        {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}
+        <Poster media={media} onOpen={onOpen}/>
+        {link&&<a className="prisma-poster-availability" href={link} target="_blank" rel="noreferrer"
+          aria-label={`Dónde ver ${media.title}`}>Dónde ver <ArrowUpRight size={13}/></a>}
+      </li>;
+    })}
+  </ul>;
+}
+
