@@ -33,12 +33,14 @@ async function main() {
         ], { windowsHide:true, timeout:20000 });
         const match = (stdout+stderr).match(/LUMA_FRAME\s+(\d+)x(\d+)\s+([^\r\n]+)/);
         assert.ok(match, "El reproductor no confirmó un fotograma.");
-        assert.ok(Number(match[1]) >= 1280 && Number(match[2]) >= 690,
+        // Scope is commonly encoded without its letterbox, e.g. 1280×534.
+        const minimumWidth = edition.quality >= 2160 ? 3840 : edition.quality >= 1080 ? 1920 : 1280;
+        assert.ok(Number(match[1]) >= minimumWidth || Number(match[2]) >= edition.quality,
           "La edición no alcanza la clase HD anunciada.");
         assert.doesNotMatch(match[3], /unavailable/i, "El reproductor no detectó audio.");
         console.log(edition.id, match[0], Math.round(performance.now()-started)+" ms");
       } catch (error) {
-        console.error(edition.id, error.code ?? error.message);
+        console.error(edition.id, error.code === "ERR_ASSERTION" ? error.message : error.code ?? error.message);
         process.exitCode = 1;
       }
     }
