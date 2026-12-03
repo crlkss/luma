@@ -14,7 +14,33 @@ final class MobileProviders {
     private final Services app;
     private final JSONArray presets;
     private final JSONObject mediaLibrary;
+    private final JSONObject episodeAliases;
     private final ExecutorService providers = Executors.newFixedThreadPool(8);
+    private final Map<String, RecentLookup> recentLookups = new LinkedHashMap<>();
+
+    private record RecentLookup(String results, long until) {}
+
+    private JSONArray recentLookup(JSONObject provider, JSONObject body, Callable<JSONArray> load) throws Exception {
+        String key = provider.toString()+"\n"+body.toString();
+        synchronized(recentLookups) {
+            var entry=recentLookups.get(key);
+            if(entry!=null && entry.until()>android.os.SystemClock.elapsedRealtime())return new JSONArray(entry.results());
+            recentLookups.remove(key);
+        }
+        JSONArray results=load.call();
+        if(Thread.currentThread().isInterrupted()||results.length()==0)return results;
+        for(int i=0;i<results.length();i++) {
+            JSONObject source=results.getJSONObject(i);
+            if("torrent".equals(source.optString("kind"))) continue;
+            if(source.has("expiresAt")||source.has("requestHeaders")||Net.https(source.getString("url")).query()!=null)return results;
+        }
+        String serialized=results.toString();
+        if(serialized.length()<=32_000) synchronized(recentLookups) {
+            if(recentLookups.size()>=48)recentLookups.remove(recentLookups.keySet().iterator().next());
+            recentLookups.put(key,new RecentLookup(serialized,android.os.SystemClock.elapsedRealtime()+12_000));
+        }
+        return results;
+    }
 
     MobileProviders(Context context, Services app) throws Exception {
         this.app = app;
@@ -28,7 +54,9 @@ final class MobileProviders {
             var bytes=new java.io.ByteArrayOutputStream()){
             byte[] block=new byte[4096];
             for(int count;(count=asset.read(block))!=-1;)bytes.write(block,0,count);
-            mediaLibrary=new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8)).getJSONObject("titles");
+            var index=new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
+            mediaLibrary=index.getJSONObject("titles");
+            episodeAliases=index.getJSONObject("episodeAliases");
         }
     }
 
@@ -145,6 +173,10 @@ final class MobileProviders {
             if (!provider.optBoolean("enabled")) continue;
             if (LIBRARY_ID.equals(provider.optString("id"))) {
                 JSONArray editions=mediaLibrary.optJSONArray(key);
+                if(editions==null) {
+                    String alternate=libraryEpisodeKey(key,episodeAliases);
+                    if(alternate!=null)editions=mediaLibrary.optJSONArray(alternate);
+                }
                 for(int i=0;editions!=null&&i<editions.length();i++){
                     var entry=editions.getJSONObject(i);
                     String url=entry.getString("url");
@@ -158,9 +190,10 @@ final class MobileProviders {
             if (address.isBlank()) continue;
             String kind=provider.optString("kind");
             if ("stremio".equals(kind) && imdb.matches("tt[0-9]{7,10}") && (!series || season>=0&&episode>0)) {
-                tasks.add(()->normalize(provider,request(Net.https(address),"stream",series?"series":"movie",lookup,null).optJSONArray("streams")));
+                tasks.add(()->recentLookup(provider,body,()->normalize(provider,
+                    request(Net.https(address),"stream",series?"series":"movie",lookup,null).optJSONArray("streams"))));
             } else if ("catalog-http".equals(kind) && !key.isBlank() && (!series || season>=0&&episode>0)) {
-                tasks.add(()->resolveCatalog(provider,body));
+                tasks.add(()->recentLookup(provider,body,()->resolveCatalog(provider,body)));
             } else if (key.equals(provider.optString("mediaKey")) && !Catalog.artwork(address).isBlank()) {
                 JSONObject source=new JSONObject().put("id",provider.getString("id")).put("name",provider.getString("name"))
                     .put("provider",provider.getString("name")).put("providerId",provider.getString("id"))
@@ -226,6 +259,13 @@ final class MobileProviders {
             if(identities.add(keyForSource))unique.put(candidate);
         }
         return unique;
+    }
+
+    static String libraryEpisodeKey(String key,JSONObject aliases) {
+        if(!key.matches("tv:[1-9][0-9]*:[1-9][0-9]*:[1-9][0-9]*"))return null;
+        String alternate=aliases.optString(key);
+        String series=key.split(":")[1];
+        return alternate.matches("tv:"+series+":absolute:[1-9][0-9]*")?alternate:null;
     }
 
     private JSONArray resolveCatalog(JSONObject provider, JSONObject query) throws Exception {
@@ -307,6 +347,7 @@ final class MobileProviders {
                 row.put("kind",path.endsWith(".m3u8")||"hls".equals(format)?"hls":path.endsWith(".mpd")||"dash".equals(format)?"dash":"http")
                     .put("url",url).put("subtitles",stream.optJSONArray("subtitles"));
                 JSONObject hints=stream.optJSONObject("behaviorHints");
+                row.put("expiresAt",stream.opt("expiresAt")!=null?stream.opt("expiresAt"):hints==null?null:hints.opt("expiresAt"));
                 JSONObject proxy=hints==null?null:hints.optJSONObject("proxyHeaders");
                 if(proxy!=null)row.put("requestHeaders",proxy.optJSONObject("request"));
             }

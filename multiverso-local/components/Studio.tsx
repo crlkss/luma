@@ -10,6 +10,7 @@ import {chatSound} from "@/lib/luma/chat";
 import type {SharedEpisode} from "@/lib/luma/social-client";
 import SetupGuide from "./SetupGuide";
 import LumaReleaseSetting from "./LumaReleaseSetting";
+import LumaLibrarySetting from "./LumaLibrarySetting";
 import RecommendationShelves from "./RecommendationShelves";
 import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,revealDetail} from "./CatalogMotion";
@@ -118,6 +119,10 @@ async function resolveFast(body:unknown,onSources:(sources:Source[])=>void,signa
  while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value,{stream:!done});const lines=buffer.split("\n");buffer=lines.pop()||"";for(const line of lines){if(!line.trim())continue;const update=JSON.parse(line);if(update.error)throw new Error(update.error);if(update.sources)update.sources=update.sources.map((source:Source)=>({...source,operationId}));result=update;if(update.sources?.length)onSources(update.sources);}if(done)break;}
  return result;
 }
+function currentSources(sources:Source[]){
+ const minimum=Date.now()+5000;
+ return sources.filter(source=>!source.http?.expiresAt||source.http.expiresAt>minimum);
+}
 function Modal({
   title,
   close,
@@ -205,7 +210,7 @@ function WindowControls({standalone=false}:{standalone?:boolean}) {
 }
 
 export default function Studio() {
-  const [settingsTab,setSettingsTab]=useState<"general"|"languages"|"sources">("general");
+  const [settingsTab,setSettingsTab]=useState<"general"|"languages"|"sources"|"library">("general");
   const [sourceFilter,setSourceFilter]=useState("");
   const [prioritySaving,setPrioritySaving]=useState<Set<string>>(()=>new Set());
   const pendingPriorities=useRef(new Set<string>());
@@ -676,7 +681,7 @@ export default function Studio() {
     if(detailSources.current?.key===searchKey&&detailSources.current.expires>Date.now())return;
     detailSources.current?.abort.abort();
     const abort=new AbortController();
-    const entry:{key:string;expires:number;available:Source[];abort:AbortController;promise:ReturnType<typeof resolveFast>;notify?:(sources:Source[])=>void}={key:searchKey,abort,expires:Date.now()+75_000,available:[] as Source[],promise:resolveFast({key,type:item.type,imdb:item.imdb,title:item.title,year:Number(item.year)||undefined,alternateTitles:item.originalTitle?[item.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage},sources=>{
+    const entry:{key:string;expires:number;available:Source[];abort:AbortController;promise:ReturnType<typeof resolveFast>;notify?:(sources:Source[])=>void}={key:searchKey,abort,expires:Date.now()+45_000,available:[] as Source[],promise:resolveFast({key,type:item.type,imdb:item.imdb,title:item.title,year:Number(item.year)||undefined,alternateTitles:item.originalTitle?[item.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage},sources=>{
       entry.available=sources;
       entry.notify?.(sources);
     },abort.signal)};
@@ -815,10 +820,11 @@ export default function Studio() {
       const playbackMedia={...m,imdb:full.imdb,originalLanguage:full.originalLanguage??m.originalLanguage,originalTitle:full.originalTitle??m.originalTitle,seasons:full.seasons??m.seasons,platform:playbackPlatform,playbackEpisode:episode};
       const prepared=preparedEpisode.current;
       if(prepared&&prepared.key!==key){prepared.abort.abort();preparedEpisode.current=null;}
-      if(prepared?.key===key&&prepared.sources?.length){
+      const preparedSources=prepared?.key===key&&prepared.sources ? currentSources(prepared.sources) : [];
+      if(preparedSources.length){
         setPlayKey(key);
-        setSourceList(prepared.sources);
-        setPlaying({media:playbackMedia,sources:prepared.sources,key,preferredSourceId:prepared.preferredSourceId,restart});
+        setSourceList(preparedSources);
+        setPlaying({media:playbackMedia,sources:preparedSources,key,preferredSourceId:prepared?.preferredSourceId,restart});
         preparedEpisode.current=null;
         return;
       }
@@ -845,7 +851,7 @@ export default function Studio() {
       if(reuse&&warmed){
         warmed.notify=onSources;
         search.signal.addEventListener('abort',()=>warmed.abort.abort(),{once:true});
-        onSources(warmed.available);
+        onSources(currentSources(warmed.available));
       }
       let result;
       try{
@@ -855,7 +861,10 @@ export default function Studio() {
             else signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
           })]).catch(error=>{if(signal.aborted)throw signal.reason;return resolveFast(request,onSources,signal);}):
           await resolveFast(request,onSources,signal);
-        if(reuse&&!result.sources.length&&!signal.aborted)result=await resolveFast(request,onSources,signal);
+        if(reuse){
+          result={...result,sources:currentSources(result.sources)};
+          if(!result.sources.length&&!signal.aborted)result=await resolveFast(request,onSources,signal);
+        }
       }catch(error){
         if(search.signal.aborted) throw signal.reason;
         if(!earlyStarted)throw error;
@@ -1502,7 +1511,7 @@ export default function Studio() {
       {panel === "settings" && (
         <Modal title="Ajustes" className="prisma-settings-modal" close={() => setPanel(null)} wide>
           <nav className="settings-tabs" aria-label="Secciones de ajustes">
-            {([["general","General"],["languages","Idiomas"],["sources","Fuentes"]] as const).map(([id,label])=><button key={id} type="button"
+            {([["general","General"],["languages","Idiomas"],["sources","Fuentes"],["library","La biblioteca"]] as const).map(([id,label])=><button key={id} type="button"
               aria-pressed={settingsTab===id} aria-controls={"settings-"+id} onClick={()=>{
                 setSettingsTab(id);if(settingsBody.current)settingsBody.current.scrollTop=0;
               }}>{label}</button>)}
@@ -1577,6 +1586,9 @@ export default function Studio() {
           </section>
           <section className="settings-section" id="settings-languages" hidden={settingsTab!=="languages"}>
             <TrackSettingsForm key={profile} profile={profile}/>
+          </section>
+          <section className="settings-section" id="settings-library" hidden={settingsTab!=="library"}>
+            <LumaLibrarySetting/>
           </section>
           <section className="settings-section" id="settings-sources" hidden={settingsTab!=="sources"}>
           <div className="settings-sources-header"><h3>Conectores</h3>

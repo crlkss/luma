@@ -47,7 +47,7 @@ dialog.modal.prisma-settings-modal[open] { display: grid; }
 .prisma-settings-modal > header h2 { margin: 0; font-size: 22px; letter-spacing: -.025em; }
 .prisma-settings-modal .settings-tabs {
   display: grid;
-  grid-template-columns: repeat(3,minmax(0,1fr));
+  grid-template-columns: repeat(4,minmax(0,1fr));
   gap: 4px;
   margin: 0 24px 2px;
   padding: 4px;
@@ -141,6 +141,9 @@ dialog.modal.prisma-settings-modal[open] { display: grid; }
   .settings-source-actions { justify-content: start; }
 }
 @media (max-width: 355px) {
+  .prisma-settings-modal .settings-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .prisma-settings-modal .library-summary { grid-template-columns: minmax(0,1fr); }
+  .prisma-settings-modal .library-summary > div { flex-direction: row; align-items: baseline; }
   .prisma-settings-modal .prisma-track-settings fieldset { grid-template-columns: 1fr; }
   .cinema-player .player-menu .episode-picker .episode-picker-season { grid-template-columns: minmax(0,1fr); }
 }

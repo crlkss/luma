@@ -1,10 +1,9 @@
-# Luma 1.0.0-rc.74.12
+# Luma 1.0.0-rc.74.13
 
-- Biblioteca HTTPS agrupa cinco enlaces de vídeo en tres títulos de cine abierto.
-- El índice usa el identificador de película o la clave exacta de temporada y episodio.
-- El instalador de Windows muestra un aviso cuando hay otra versión disponible en GitHub.
-- Ajustes muestra la versión instalada y la fecha de la última actualización detectada.
+- Ajustes → La biblioteca muestra el recuento de 1.519.721 títulos de TMDB y cuántos tienen vídeo verificado en Biblioteca HTTPS.
+- Biblioteca HTTPS incluye 13 películas y los seis episodios de Pioneer One en 720p. El índice admite correspondencias para proveedores con numeración acumulada.
+- Windows muestra las fuentes conforme llegan y aprovecha búsquedas recientes en memoria. Las mediciones locales ayudan a probar primero las ediciones que ya arrancaron rápido.
 
 El instalador de Windows x64 es una versión de prueba sin firma digital. Las actualizaciones de esta edición se instalan manualmente desde GitHub.
 
-El índice incluye atribución y licencia para cada edición. Los vídeos se sirven directamente desde Blender Studio y Wikimedia Commons.
+El índice incluye atribución y licencia para cada edición. Los vídeos se sirven directamente desde Blender Studio, Wikimedia Commons e Internet Archive.

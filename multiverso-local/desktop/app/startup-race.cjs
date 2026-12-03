@@ -166,7 +166,9 @@ exports.start=function start({position,signal,cache,health=()=>({}),resolvePeer,
          Number(right.observed.buffer==="stable")-Number(left.observed.buffer==="stable")||
          marginScore(right.observed.margin)-marginScore(left.observed.margin)||
          Number(!!right.observed.known)-Number(!!left.observed.known)||
-         (Number(b.priority)||0)-(Number(a.priority)||0)||(right.observed.rate??.5)-(left.observed.rate??.5);
+         (Number(b.priority)||0)-(Number(a.priority)||0)||
+         Math.min(4500,left.observed.frameMs??2500)-Math.min(4500,right.observed.frameMs??2500)||
+         (right.observed.rate??.5)-(left.observed.rate??.5);
      });
      if(hedge&&!hedge.metadata&&additions.some(source=>transport(source)!==transport(hedge.source)))
        hedge.abort.abort(new DOMException('Another transport is ready to verify','AbortError'));

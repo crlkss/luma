@@ -18,9 +18,17 @@ type Edition = Pick<Source,"id"|"name"|"url"|"quality"|"sizeBytes"|"languages"|"
   requestHeaders?:Record<string,string>;
 };
 const editions = new Map<string,Edition[]>(Object.entries(index.titles));
+const episodeAliases = new Map<string,string>(Object.entries(index.episodeAliases));
+
+export function libraryEpisodeKey(key:string, aliases:ReadonlyMap<string,string>):string|undefined {
+  const canonical = /^tv:([1-9]\d*):[1-9]\d*:[1-9]\d*$/.exec(key);
+  const alternate = /^tv:([1-9]\d*):absolute:[1-9]\d*$/.exec(aliases.get(key)||"");
+  if(canonical && alternate?.[1]===canonical[1])return alternate[0];
+}
 
 export function librarySources(key:string, priority:number): Source[] {
-  return (editions.get(key)||[]).map(entry=>{
+  const alternate=libraryEpisodeKey(key,episodeAliases);
+  return (editions.get(key)||(alternate&&editions.get(alternate))||[]).map(entry=>{
     const http=contract(entry.url,entry.origin,{resourceId:entry.id,requestHeaders:entry.requestHeaders});
     return {
       id:entry.id, name:entry.name, provider:libraryProvider.name, providerId:entry.origin, priority, url:entry.url, http,

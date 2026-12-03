@@ -614,7 +614,7 @@ function startSourceRace(payload,signal,generation){
      const observed=verificationStore(generation)?.get(qualityKey(source,payload));
      const playback=store?.playbackProfile(source.http?.providerId);
      const reliable=playback&&playback.samples>=3;
-     return {known:known?.state==="available",buffer:observed?.grade,
+     return {known:known?.state==="available",frameMs:known?.state==="available"?store?.firstFrame(mediaCatalogKey(payload),source):undefined,buffer:observed?.grade,
        margin:observed?.margin??(reliable?playback.margin:undefined),
        rate:reliable?(playback.success*playback.samples+2)/(playback.samples+4):
          state&&((state.successes+2)/(state.successes+state.failures+4))};
@@ -1101,6 +1101,7 @@ async function play(payload){
  }
  if(e.event==='playback-restart'&&!firstDecodeReported){
    firstDecodeReported=true;
+   if(httpPlayback)healthStore()?.recordFrame(mediaCatalogKey(payload),source,performance.now()-mediaOpenedAt);
    logStreamSync('mpv-open-to-frame',{generation,ms:Math.round(performance.now()-mediaOpenedAt)});
    logStreamSync('play-to-first-frame',{generation,ms:Math.round(performance.now()-playbackStarted),transport:source.kind});
  }

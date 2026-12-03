@@ -33,7 +33,10 @@ exports.open=function open(file,{now=Date.now}={}){
    PRIMARY KEY(provider,stage));
  CREATE TABLE IF NOT EXISTS http_playback_sample (
    provider TEXT, session TEXT, at INTEGER, stable INTEGER, margin REAL, PRIMARY KEY(provider,session));
- CREATE INDEX IF NOT EXISTS http_playback_recent ON http_playback_sample(provider,at DESC);`);
+ CREATE INDEX IF NOT EXISTS http_playback_recent ON http_playback_sample(provider,at DESC);
+ CREATE TABLE IF NOT EXISTS http_first_frame (
+   media TEXT,provider TEXT,resource TEXT,at INTEGER,ms INTEGER,PRIMARY KEY(media,provider,resource));
+ CREATE INDEX IF NOT EXISTS http_first_frame_recent ON http_first_frame(at DESC);`);
  function metric(provider,event,{format="",count=1,ms=0}={}){
    if(!validId(provider)||!codes.has(event)||!Number.isSafeInteger(count)||count<1||count>500)return;
    try{
@@ -85,6 +88,27 @@ exports.open=function open(file,{now=Date.now}={}){
    try{return db.prepare("SELECT verified_at,expires_at,format,capability,state FROM http_resources WHERE media=? AND provider=? AND resource=? AND expires_at>?")
      .get(media,source.http.providerId,resource,now());}catch{}
  }
+ function recordFrame(media,source,ms){
+   const provider=source?.http?.providerId,resource=exports.resource(source);
+   if(!validKey(media)||!resource||!Number.isFinite(ms))return;
+   try{
+     db.prepare(`INSERT INTO http_first_frame VALUES(?,?,?,?,?) ON CONFLICT(media,provider,resource)
+       DO UPDATE SET at=excluded.at,ms=ROUND((ms+excluded.ms)*.5)`).run(media,provider,resource,now(),safeMs(ms));
+     db.prepare(`DELETE FROM http_first_frame WHERE at<=? OR rowid IN
+       (SELECT rowid FROM http_first_frame ORDER BY at DESC LIMIT -1 OFFSET 4096)`).run(now()-7*day);
+   }catch{}
+ }
+ function firstFrame(media,source){
+   const resource=exports.resource(source);
+   if(!resource||!validKey(media))return;
+   try{return db.prepare(`SELECT ms FROM http_first_frame WHERE media=? AND provider=? AND resource=? AND at>?`)
+     .get(media,source.http.providerId,resource,now()-7*day)?.ms;}catch{}
+ }
+ function searchTimes(){
+   try{return new Map(db.prepare(`SELECT provider,ROUND(SUM(total_ms)*1.0/SUM(count)) AS ms
+     FROM http_metrics WHERE event='search' GROUP BY provider HAVING SUM(count)>=3`).all().map(row=>[row.provider,row.ms]));}
+   catch{return new Map();}
+ }
  function snapshot(){
    try{
      return {
@@ -116,5 +140,5 @@ exports.open=function open(file,{now=Date.now}={}){
        margin:margins.length>=2?margins[Math.floor((margins.length-1)*.25)]:undefined};
    }catch{}
  }
- return {metric,observe,state,record,known,snapshot,samplePlayback,playbackProfile,close:()=>db.close()};
+ return {metric,observe,state,record,known,recordFrame,firstFrame,searchTimes,snapshot,samplePlayback,playbackProfile,close:()=>db.close()};
 };

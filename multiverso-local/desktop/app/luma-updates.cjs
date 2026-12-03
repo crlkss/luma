@@ -6,6 +6,7 @@ const {gt, valid} = require('semver');
 const releaseNotes = {
   '1.0.0-rc.74.11': 'Las fuentes directas se consultan antes, el reproductor puede reutilizar las listas HLS de inicio y Sintel tiene una fuente adicional con subtítulos en español latinoamericano.',
   '1.0.0-rc.74.12': 'Biblioteca HTTPS agrupa las copias verificadas en una sola fuente. Luma también puede avisarte cuando hay un instalador nuevo en GitHub.',
+  '1.0.0-rc.74.13': 'La biblioteca muestra en Ajustes cuántos títulos de TMDB tienen vídeo verificado y cuántos faltan. Biblioteca HTTPS incorpora películas y sus primeros episodios.',
 };
 
 function installedRelease(dataDir, existingInstallation) {

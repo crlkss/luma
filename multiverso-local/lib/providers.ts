@@ -23,6 +23,7 @@ import type {ResolveRequest} from "./luma/connect";
 import {jellyfinSources} from "./jellyfin-playback";
 import {cineHackExternal,isCineHackManifest} from "./cinehack";
 import {libraryId,librarySources} from "./open-media";
+import {createSourceLookupCache} from "./source-lookup-cache";
 export type {ResolveRequest} from "./luma/connect";
 export type Provider=HttpAdapter<ResolveRequest>;
 export class DirectProvider implements Provider {
@@ -105,15 +106,7 @@ function temporaryProviderFailure(error:unknown){
  return (error instanceof ProviderHttpError&&error.status>=500)||
    (error instanceof Error&&(error.name==="TimeoutError"||error instanceof TypeError&&error.message==="fetch failed"));
 }
-const streamsCache=new Map<string,{until:number;value:unknown}>();
-async function cachedStreams<T>(key:string,load:()=>Promise<T>):Promise<T>{
- const existing=streamsCache.get(key);
- if(existing&&existing.until>Date.now())return existing.value as T;
- const value=await load();
- if(streamsCache.size>=100)streamsCache.delete(streamsCache.keys().next().value!);
- streamsCache.set(key,{until:Date.now()+90_000,value});
- return value;
-}
+const lookupCache = createSourceLookupCache();
 const unavailableManifests=new Map<string,{until:number;status:number}>();
 export class StremioProvider implements Provider {
   unavailable=false;
@@ -212,8 +205,7 @@ export class StremioProvider implements Provider {
     for(const id of ids){
       signal?.throwIfAborted();
       try{
-        const data = await cachedStreams(`streams:${manifestUrl}:${type}:${id}`,
-          () => fetchJson(resourceUrl(manifestUrl, "stream", type, id)));
+        const data = await fetchJson(resourceUrl(manifestUrl, "stream", type, id));
         const rows = (data.streams || []).slice(0,100);
         const signInRequired = (stream:any) =>
           manifest.id==="com.penguplay" && /^you must sign in[.!]?$/i.test(String(stream?.title||"").trim());
@@ -617,7 +609,23 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
     return {sources,errors:[...errors]};
   };
   const enabled=(await getProviders()).filter(c=>c.enabled&&(c.id===libraryId||
-    c.url&&(c.kind!=="direct"||c.mediaKey===q.key))).sort((a,b)=>b.priority-a.priority);
+    c.url&&(c.kind!=="direct"||c.mediaKey===q.key)));
+  const searchTimes = health?.searchTimes();
+  enabled.sort((a,b)=>b.priority-a.priority || (searchTimes?.get(a.id)??1500)-(searchTimes?.get(b.id)??1500));
+  const warm = new Set<string>();
+  for (const provider of enabled) {
+    if (provider.kind!=="stremio" && provider.kind!=="catalog-http") continue;
+    const cached = lookupCache.read(provider, q);
+    if (!cached) continue;
+    const sources = cached.sources.filter(source => {
+      if (!source.http) return true;
+      const state = health?.known(q.key, source)?.state;
+      return state!=="gone" && state!=="restricted" && state!=="incompatible";
+    });
+    if (sources.length) lists.set(provider.id, sources);
+    if (cached.fresh && sources.length===cached.sources.length) warm.add(provider.id);
+  }
+  if (lists.size) onPartial?.(result());
   const lane=(c:ProviderConfig)=>c.kind==="direct"?"local":
     c.kind==="catalog-http"||/· HTTP/.test(c.name)?"http":
     c.kind==="stremio"?"addon":"other";
@@ -640,6 +648,8 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
       const sources=await providerDiagnostics.run({operationId:q.operationId,origin:c.id},
         ()=>adapter.resolve(q, update,task));
       const unavailable=adapter instanceof StremioProvider&&adapter.unavailable;
+      task.throwIfAborted();
+      if(!unavailable && (c.kind==="stremio" || c.kind==="catalog-http"))lookupCache.write(c,q,sources);
       count=sources.length;
       if(isHttp){
         health?.observe(c.id,"search",unavailable?"temporary":"ok");
@@ -666,14 +676,14 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
       webDiagnostic("provider-search",{operationId:q.operationId,origin:c.id,count,outcome,ms:Math.round(performance.now()-start)});
     }
   };
-  const pool=createPool(5,name=>name==="local"?1:2);
+  const pool=createPool(6,name=>name==="local"?1:3);
   const origin=q.localOrigin;
   const personal=origin?jellyfinSources(q,origin,signal).then(sources=>{
     if(!signal?.aborted&&sources.length){lists.set("jellyfin-library",sources);onPartial?.(result());}
   }).catch(()=>{
     if(!signal?.aborted)errors.push({provider:"Jellyfin",message:"La biblioteca no respondió a tiempo o su configuración es inválida."});
   }):undefined;
-  await Promise.all([personal,collectBounded(enabled,resolve,{signal,pool,lane})]);
+  await Promise.all([personal,collectBounded(enabled.filter(provider=>!warm.has(provider.id)),resolve,{signal,pool,lane})]);
   const final=result();
   webDiagnostic("sources-resolved",{operationId:q.operationId,count:final.sources.length,ms:Math.round(performance.now()-started),rssMiB:Math.round(process.memoryUsage.rss()/1048576)});
   return final;

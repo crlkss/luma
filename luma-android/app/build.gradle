@@ -107,7 +107,7 @@ def capacitorAssets = layout.buildDirectory.dir('generated/capacitorAssets')
 android.sourceSets.main.assets.srcDir capacitorAssets
 tasks.register('bundleCapacitorWeb', Exec) {
     inputs.files(fileTree(rootProject.file('web')), rootProject.file('vite.config.mjs'), rootProject.file('package-lock.json'))
-    for (def folder : ['app','components','lib','public']) {
+    for (def folder : ['app','components','lib','public','media-library']) {
         inputs.files(fileTree(rootProject.file(sharedRoot.get() + '/' + folder)))
     }
     outputs.dir(capacitorAssets)

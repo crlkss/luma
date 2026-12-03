@@ -6,6 +6,7 @@ versiones de prueba para Windows.
 
 - [Versiones de Windows](https://github.com/crlkss/luma/releases)
 - [Biblioteca HTTPS](multiverso-local/media-library/index.json)
+- [Cobertura del catálogo](multiverso-local/media-library/coverage.json)
 - [Publicación de actualizaciones](multiverso-local/desktop/ACTUALIZACIONES.md)
 - [Compilar Android](luma-android/README.md)
 
@@ -16,12 +17,26 @@ de película tiene el formato `movie:<id TMDB>`. Las series y el anime
 episódico usan `tv:<id TMDB>:<temporada>:<episodio>`. Cada clave puede tener
 varias ediciones y más de un origen. Luma carga el índice incluido en la
 instalación. Se distribuye una copia pública para revisar sus entradas.
+Si una edición enumera episodios de forma acumulada, `episodeAliases` cruza
+explícitamente su número absoluto con la temporada y el episodio de TMDB.
 
 Cada entrada contiene URL HTTPS, origen, calidad y datos de atribución.
 Cuando se conocen, también incluye tamaño, pistas de audio y subtítulos.
 Aporta enlaces del editor o de un espejo autorizado y documenta la licencia
-del medio. El índice inicial cubre tres títulos con cinco enlaces de vídeo.
-Los vídeos se sirven desde sus respectivos orígenes.
+del medio. Los vídeos se sirven desde sus respectivos orígenes. Ajustes →
+La biblioteca muestra el inventario de TMDB y la cobertura de esta fuente.
+
+`node media-library/refresh-coverage.cjs AAAA-MM-DD` vuelve a generar las
+cifras con las dos exportaciones diarias de [TMDB](https://developer.themoviedb.org/docs/daily-id-exports).
+El script escribe los inventarios locales de identificadores debajo de
+`data/tmdb-inventory`. Windows y Android reciben únicamente el resumen y las
+ediciones de vídeo verificadas.
+
+Al buscar entre los conectores configurados, Windows reutiliza respuestas
+recientes en memoria y registra el tiempo de arranque de la edición que sí
+reprodujo. Las URL de las cuentas permanecen fuera del índice público. La
+prioridad, el idioma, la calidad y la estabilidad siguen interviniendo en
+la elección de fuente.
 
 Desde `multiverso-local`, ejecuta `node media-library/verify.cjs` para
 reprobar las fuentes con mpv. Puedes pasar claves concretas o indicar otro

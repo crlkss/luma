@@ -12,8 +12,17 @@ async function main() {
   const entries = Object.entries(index.titles).filter(([key]) => !keys.length || keys.includes(key));
   assert.ok(entries.length, "No hay títulos con esa clave.");
   const ids = new Set();
+  const targets = new Set();
+  for (const [canonical, alternate] of Object.entries(index.episodeAliases || {})) {
+    const match = /^tv:([1-9]\d*):[1-9]\d*:[1-9]\d*$/.exec(canonical);
+    const order = /^tv:([1-9]\d*):absolute:[1-9]\d*$/.exec(alternate);
+    assert.ok(match && order && match[1] === order[1] && index.titles[alternate]?.length);
+    assert.ok(!index.titles[canonical] && !targets.has(alternate), "Correspondencia de episodio ambigua.");
+    targets.add(alternate);
+  }
   for (const [key, editions] of entries) {
-    assert.match(key, /^(movie:\d+|tv:\d+:\d+:\d+)$/);
+    assert.match(key, /^(movie:\d+|tv:\d+:(?:\d+|absolute):\d+)$/);
+    if (key.includes(":absolute:")) assert.ok(targets.has(key), "Falta la correspondencia con un episodio TMDB.");
     for (const edition of editions) {
       assert.ok(!ids.has(edition.id), `Identificador repetido ${edition.id}`);
       ids.add(edition.id);
@@ -37,7 +46,7 @@ async function main() {
         const minimumWidth = edition.quality >= 2160 ? 3840 : edition.quality >= 1080 ? 1920 : 1280;
         assert.ok(Number(match[1]) >= minimumWidth || Number(match[2]) >= edition.quality,
           "La edición no alcanza la clase HD anunciada.");
-        assert.doesNotMatch(match[3], /unavailable/i, "El reproductor no detectó audio.");
+        if (!edition.silent) assert.doesNotMatch(match[3], /unavailable/i, "El reproductor no detectó audio.");
         console.log(edition.id, match[0], Math.round(performance.now()-started)+" ms");
       } catch (error) {
         console.error(edition.id, error.code === "ERR_ASSERTION" ? error.message : error.code ?? error.message);
