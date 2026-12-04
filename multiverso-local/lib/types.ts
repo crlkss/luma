@@ -81,6 +81,7 @@ export type ProviderConfig = {
   id: string;
   name: string;
   kind: "stremio" | "direct" | "prowlarr" | "catalog-http" | "realdebrid" | "alldebrid";
+  addonPlatform?: "stremio" | "nuvio";
   enabled: boolean;
   url: string;
   priority: number;

@@ -11,6 +11,7 @@ import type {SharedEpisode} from "@/lib/luma/social-client";
 import SetupGuide from "./SetupGuide";
 import LumaReleaseSetting, {LumaReleaseNotice, LumaUpdatePrompt, useLumaUpdate, useReleaseNotice} from "./LumaReleaseSetting";
 import NuvioRepositories from "./NuvioRepositories";
+import AddonInstall from "./AddonInstall";
 import LumaLibrarySetting from "./LumaLibrarySetting";
 import RecommendationShelves from "./RecommendationShelves";
 import GlobalSearch from "./GlobalSearch";
@@ -1074,6 +1075,80 @@ export default function Studio() {
       `Quedan ${Math.ceil((leadProgress.duration-leadProgress.seconds)/60)} min`:null,
   ].filter(Boolean).join(" · "):undefined;
   const visibleProviders=providers.filter(p=>p.name.toLocaleLowerCase("es").includes(sourceFilter.trim().toLocaleLowerCase("es")));
+  const addonGroups=(["stremio","nuvio"] as const).map(platform=>{
+    const includes=(p:ProviderConfig)=>p.kind==="stremio"&&(p.addonPlatform??"stremio")===platform;
+    return {platform, rows:visibleProviders.filter(includes),
+      active:providers.filter(p=>includes(p)&&p.enabled&&p.url).length};
+  });
+  async function installAddon(url:string, platform:"stremio"|"nuvio"){
+    await api("provider",{id:crypto.randomUUID(),name:"",kind:"stremio",addonPlatform:platform,url,priority:5,enabled:true});
+    await loadState();
+    notify("Complemento activo. Luma lo consultará al buscar fuentes.");
+  }
+  function renderProviderList(rows:ProviderConfig[]){
+    return <div className="provider-list">
+      {rows.map(p=><div key={p.id}>
+        <div>
+          <strong>{p.name}</strong>
+          <small><span className="connector-state" data-enabled={p.enabled}>
+            {p.kind==="stremio"&&!p.url?"Por configurar":p.enabled?"Activo":"Pausado"}
+          </span>{p.builtin&&" · Preinstalado"}</small>
+          {p.setupNote&&<small className="connector-note">{p.setupNote}</small>}
+        </div>
+        <div className="settings-source-actions">
+          <label className="settings-source-priority">
+            Prioridad
+            <select aria-label={`Prioridad de ${p.name}`} value={p.priority} disabled={prioritySaving.has(p.id)}
+              onChange={async event=>{
+                const priority=Number(event.currentTarget.value);
+                if(priority===p.priority||pendingPriorities.current.has(p.id))return;
+                pendingPriorities.current.add(p.id);
+                setPrioritySaving(new Set(pendingPriorities.current));
+                try {
+                  await api("provider-priority",{id:p.id,priority});
+                  await loadState();
+                } catch(error){notify((error as Error).message);}
+                finally {
+                  pendingPriorities.current.delete(p.id);
+                  setPrioritySaving(new Set(pendingPriorities.current));
+                }
+              }}>
+              {Array.from({length:11},(_,priority)=><option key={priority} value={priority}>{priority}</option>)}
+            </select>
+          </label>
+          {(p.kind!=="stremio"||p.url)&&<button type="button" onClick={async ()=>{
+            try {
+              await api("provider-toggle",{id:p.id,enabled:!p.enabled});
+              await loadState();
+            } catch(error){notify((error as Error).message);}
+          }}>{p.enabled?"Pausar":"Activar"}</button>}
+          {p.kind==="stremio"&&!p.url&&p.configureUrl&&
+            <a href={p.configureUrl} target="_blank" rel="noopener noreferrer">Abrir configuración</a>}
+          {p.kind==="stremio"&&<button type="button" onClick={()=>{
+            setConnectorError("");
+            setConnectorEditor(p);
+          }}>Configurar</button>}
+          <button type="button" aria-label={`Eliminar ${p.name}`} onClick={async ()=>{
+            try {
+              await api(`provider/${p.id}`,undefined,"DELETE");
+              await loadState();
+            } catch(error){notify((error as Error).message);}
+          }}><Trash2 size={18}/></button>
+        </div>
+      </div>)}
+      {!rows.length&&<p className="muted">{sourceFilter?"No hay conectores con ese nombre.":"Todavía no hay complementos añadidos."}</p>}
+    </div>;
+  }
+  function renderAddonCatalogs(rows:ProviderConfig[]){
+    const active = rows.filter(p=>p.enabled&&p.url);
+    return active.length>0&&<details className="settings-add-source"><summary>Explorar catálogos</summary>
+      {active.map(p=><AddonBrowser key={p.id} provider={p}
+        onPlay={(media,sources,key,preferredSourceId)=>{
+          setPanel(null);
+          setPlaying({media,sources,key,preferredSourceId});
+        }}/>)}
+    </details>;
+  }
   const detailTheme=theme==="prisma"?"prisma":selected?.platform||platform||theme;
   const historyItems=recentHistory.filter(record=>titleMatches(record.media)&&
     (!onlyInProgress||!isFinished(record,record.media.type)));
@@ -1611,79 +1686,20 @@ export default function Studio() {
             <LumaLibrarySetting progress={progress}/>
           </section>
           <section className="settings-section" id="settings-sources" hidden={settingsTab!=="sources"}>
-          <NuvioRepositories/>
           <div className="settings-sources-header"><h3>Conectores</h3>
             <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar conectores" placeholder="Filtrar conectores" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
           </div>
           <p className="muted">Ajusta la prioridad de cada fuente. Un número mayor favorece las fuentes comparables con buena respuesta.</p>
-          <div className="provider-list">
-            {visibleProviders.map((p) => (
-              <div key={p.id}>
-                <div>
-                  <strong>{p.name}</strong>
-                  <small><span className="connector-state" data-enabled={p.enabled}>{p.enabled?"Activo":"Pausado"}</span> · {p.builtin?"Preinstalado":p.kind}</small>
-                  {p.setupNote&&<small className="connector-note">{p.setupNote}</small>}
-                </div>
-                <div className="settings-source-actions">
-                <label className="settings-source-priority">
-                  Prioridad
-                  <select aria-label={`Prioridad de ${p.name}`} value={p.priority} disabled={prioritySaving.has(p.id)}
-                    onChange={async event=>{
-                      const priority=Number(event.currentTarget.value);
-                      if(priority===p.priority||pendingPriorities.current.has(p.id))return;
-                      pendingPriorities.current.add(p.id);
-                      setPrioritySaving(new Set(pendingPriorities.current));
-                      try{
-                        await api("provider-priority",{id:p.id,priority});
-                        await loadState();
-                      }catch(error){notify((error as Error).message);}
-                      finally{
-                        pendingPriorities.current.delete(p.id);
-                        setPrioritySaving(new Set(pendingPriorities.current));
-                      }
-                    }}>
-                    {Array.from({length:11},(_,priority)=><option key={priority} value={priority}>{priority}</option>)}
-                  </select>
-                </label>
-                <button
-                  onClick={async () => {
-                    try {
-                      await api("provider-toggle", {
-                        id: p.id,
-                        enabled: !p.enabled,
-                      });
-                      await loadState();
-                    } catch (e) {
-                      notify((e as Error).message);
-                    }
-                  }}
-                >
-                  {p.enabled ? "Pausar" : "Activar"}
-                </button>
-                {p.kind === "stremio" && !p.url && p.configureUrl &&
-                  <a href={p.configureUrl} target="_blank" rel="noopener noreferrer">Abrir configuración</a>}
-                {p.kind === "stremio" && <button onClick={()=>{
-                  setConnectorError("");
-                  setConnectorEditor(p);
-                }}>Configurar</button>}
-                <button
-                  aria-label={`Eliminar ${p.name}`}
-                  onClick={async () => {
-                    try {
-                      await api(`provider/${p.id}`, undefined, "DELETE");
-                      await loadState();
-                    } catch (e) {
-                      notify((e as Error).message);
-                    }
-                  }}
-                >
-                  <Trash2 size={18} />
-                </button>
-                </div>
-              </div>
-            ))}
-            {!visibleProviders.length&&<p role="status">{sourceFilter?"No hay conectores con ese nombre.":"Todavía no hay conectores."}</p>}
-          </div>
+          {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group">
+            <summary><span>Complementos {platform==="nuvio"?"Nuvio":"Stremio"}</span><small>{active} {active===1?"activo":"activos"}</small></summary>
+            <div className="settings-addon-body">
+              <AddonInstall platform={platform} install={installAddon}/>
+              {renderProviderList(rows)}
+              {renderAddonCatalogs(rows)}
+              {platform==="nuvio"&&<NuvioRepositories install={installAddon}/>}
+            </div>
+          </details>)}
+          {renderProviderList(visibleProviders.filter(p=>p.kind!=="stremio"))}
           <details className="settings-add-source">
           <summary>Añadir un conector</summary>
           <form
@@ -1710,7 +1726,6 @@ export default function Studio() {
               }
             }}
           >
-            <p className="muted">Torrentio y The Pirate Bay+ vienen preinstalados. Consulta simultánea, duplicados agrupados y selección automática: español, hasta 1080p y disponibilidad reportada. Los torrents se reproducen mediante el módulo local en este equipo.</p>
             <div className="form-row">
               <label>
                 Nombre
@@ -1725,7 +1740,6 @@ export default function Studio() {
                 Tipo
                 <select name="kind">
                   <option value="direct">HTTP / HTTPS directo</option>
-                  <option value="stremio">Complemento HTTP · Stremio o Nuvio</option>
                   <option value="prowlarr">Prowlarr · servidor propio</option>
                   <option value="catalog-http">Catálogo HTTP autorizado</option>
                   <option value="realdebrid">Real-Debrid · enlace</option>
@@ -1744,7 +1758,7 @@ export default function Studio() {
             </label>
             <div className="form-row">
               <label>
-                Clave del título (excepto Stremio)
+                Clave del título
                 <input
                   name="key"
                   defaultValue={playKey || (selected ? mediaKey(selected) : "")}
@@ -1761,30 +1775,13 @@ export default function Studio() {
               </label>
             </div>
             <p className="muted">
-              Stremio: autoriza el dominio del complemento en
-              PROVIDER_ALLOWED_HOSTS. Debrid: configura REAL_DEBRID_TOKEN o
-              ALLDEBRID_TOKEN. BitTorrent se ejecuta como módulo local
-              independiente.
+              Los conectores de Debrid usan la clave del servicio guardada en este equipo.
             </p>
             <button className="primary">
               <Plus size={18} /> Guardar conector
             </button>
           </form>
           </details>
-          {providers.some(p=>p.kind==="stremio"&&p.enabled)&&<details className="settings-add-source"><summary>Explorar complementos</summary>
-          {providers
-            .filter((p) => p.kind === "stremio" && p.enabled)
-            .map((p) => (
-              <AddonBrowser
-                key={p.id}
-                provider={p}
-                onPlay={(media, sources, key, preferredSourceId) => {
-                  setPanel(null);
-                  setPlaying({ media, sources, key, preferredSourceId });
-                }}
-              />
-            ))}
-          </details>}
           </section>
           </div>
         </Modal>

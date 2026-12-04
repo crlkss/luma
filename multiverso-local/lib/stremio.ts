@@ -14,8 +14,8 @@ export function parseManifestUrl(value: string) {
   }
   return url;
 }
-export function validateManifest(manifest: unknown) {
-  return requireHttpAddon(manifest);
+export function validateManifest(manifest: unknown, playbackOnly = false) {
+  return requireHttpAddon(manifest, playbackOnly);
 }
 export function supports(
   manifest: any,
@@ -29,7 +29,7 @@ export function supports(
     (manifest.resources || []).some((r: any) =>
       typeof r === "string"
         ? r === resource
-        : r.name === resource &&
+        : r?.name === resource &&
           (!r.types || r.types.includes(type)) &&
           (resource==="catalog"||!r.idPrefixes ||
             r.idPrefixes.some((prefix: string) => id.startsWith(prefix))),

@@ -24,8 +24,9 @@ const catalogId = z.coerce.number().int().positive().max(1_000_000_000_001);
 const imdbId = z.string().regex(/^tt\d{7,10}$/).optional();
 const provider = z.object({
   id: z.string().uuid(),
-  name: z.string().min(1).max(80),
+  name: z.string().trim().max(80),
   kind: z.enum(["stremio", "direct", "prowlarr", "catalog-http", "realdebrid", "alldebrid"]),
+  addonPlatform: z.enum(["nuvio","stremio"]).optional(),
   enabled: z.boolean(),
   url: z.string().max(3000),
   priority: z.number().int().min(0).max(10),
@@ -244,20 +245,29 @@ async function handle(req: NextRequest) {
         const url=parseManifestUrl(v.url);
         if(providers.some(item=>item.id!==c.id&&item.url===url.href))
           throw new Error("Ese conector ya está instalado.");
-        validateManifest(await providerJson(url.href,req.signal,url.origin));
-        await put("providers",c.id,{...c,url:url.href,enabled:true,setupNote:undefined});
+        const addonPlatform=/^nuvio:\/\//i.test(v.url.trim())?"nuvio":c.addonPlatform;
+        if(addonPlatform==="nuvio"&&url.protocol!=="https:")throw new Error("Usa un enlace HTTPS de Nuvio.");
+        validateManifest(await providerJson(url.href,req.signal,url.origin),addonPlatform==="nuvio");
+        await put("providers",c.id,{...c,addonPlatform,url:url.href,enabled:true,setupNote:undefined});
         return {ok:true};
       }
       if (action === "provider") {
         const c = provider.parse(body);
         const url = c.kind === "stremio" ? parseManifestUrl(c.url) : httpUrl(c.url);
-        if (c.kind === "stremio") c.url=url.href;
-        const existing = (await getProviders()).find(x=>x.url===c.url && x.id!==c.id);
+        const href=c.kind==="stremio"?url.href:c.url;
+        const existing = (await getProviders()).find(x=>x.url===href && x.id!==c.id);
         if(existing) throw new Error("Ese conector ya está instalado; puedes activarlo en la lista");
         if (c.kind === "stremio") {
-          validateManifest(await providerJson(c.url,req.signal,url.origin));
-        } else if (!["prowlarr","catalog-http"].includes(c.kind)&&!c.mediaKey)
-          throw new Error("Asocia la fuente a una clave de título");
+          if(/^nuvio:\/\//i.test(c.url.trim()))c.addonPlatform="nuvio";
+          if(c.addonPlatform==="nuvio"&&url.protocol!=="https:")throw new Error("Usa un enlace HTTPS de Nuvio.");
+          const addon=validateManifest(await providerJson(href,req.signal,url.origin),c.addonPlatform==="nuvio");
+          c.name ||= addon.name || (c.addonPlatform==="nuvio"?"Complemento Nuvio":"Complemento Stremio");
+          c.url=href;
+        } else {
+          if(!c.name)throw new Error("Escribe el nombre del conector.");
+          if(!["prowlarr","catalog-http"].includes(c.kind)&&!c.mediaKey)
+            throw new Error("Asocia la fuente a una clave de título");
+        }
         await put("providers", c.id, c);
         return { ok: true };
       }

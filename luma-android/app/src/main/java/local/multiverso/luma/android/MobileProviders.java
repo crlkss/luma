@@ -125,12 +125,27 @@ final class MobileProviders {
             if(priority<0||priority>10) throw new IllegalArgumentException("La prioridad debe estar entre 0 y 10.");
             record.put("priority",priority);
         } else {
-                String url = body.getString("url").trim().replaceFirst("(?i)^(stremio|nuvio)://","https://");
+            String raw = body.getString("url").trim();
+            String url = raw.replaceFirst("(?i)^(stremio|nuvio)://","https://");
             if ("stremio".equals(record.optString("kind"))) {
                 HttpUrl manifest = Net.https(url);
-                if (!manifest.encodedPath().endsWith("/manifest.json")) throw new IllegalArgumentException("Usa la dirección manifest.json del complemento.");
-                var check=new JSONObject(app.core().call("addon-manifest-check",new JSONObject(app.net.get(url,5500))));
+                if (!manifest.encodedPath().endsWith("/manifest.json") || manifest.fragment()!=null)
+                    throw new IllegalArgumentException("Usa la dirección manifest.json del complemento.");
+                url=manifest.toString();
+                JSONArray providers=list();
+                for (int i=0;i<providers.length();i++) {
+                    JSONObject other=providers.getJSONObject(i);
+                    if (!id.equals(other.optString("id")) && url.equals(other.optString("url")))
+                        throw new IllegalArgumentException("Ese conector ya está instalado. Puedes activarlo en la lista.");
+                }
+                boolean nuvio="nuvio".equals(record.optString("addonPlatform"))||raw.regionMatches(true,0,"nuvio://",0,8);
+                if(nuvio) record.put("addonPlatform","nuvio");
+                var check=new JSONObject(app.core().call("addon-manifest-check",new JSONObject(app.net.get(url,5500)),nuvio));
                 if(check.has("error"))throw new IllegalArgumentException(check.getString("error"));
+                if(record.optString("name").isBlank())record.put("name",
+                        check.optString("name",nuvio?"Complemento Nuvio":"Complemento Stremio"));
+                record.put("addonTmdbStreams",check.optBoolean("tmdbStreams"));
+                if(action.equals("provider-url"))record.remove("setupNote");
             } else Net.https(url);
             record.put("url",url).put("enabled",true);
         }
@@ -162,6 +177,8 @@ final class MobileProviders {
         int season = body.optInt("season",-1), episode = body.optInt("episode",-1);
         boolean series = "tv".equals(body.optString("type"));
         String lookup = series?imdb+":"+season+":"+episode:imdb;
+        String tmdbLookup = addonTmdbId(key);
+        boolean imdbAvailable = imdb.matches("tt[0-9]{7,10}");
         String preferredLanguage = body.optString("preferredLanguage");
         var tasks = new ArrayList<Callable<JSONArray>>();
         if(app.plex.connected())tasks.add(()->app.plex.resolve(body));
@@ -191,9 +208,10 @@ final class MobileProviders {
             }
             if (address.isBlank()) continue;
             String kind=provider.optString("kind");
-            if ("stremio".equals(kind) && imdb.matches("tt[0-9]{7,10}") && (!series || season>=0&&episode>0)) {
-                tasks.add(()->recentLookup(provider,body,()->normalize(provider,
-                    request(Net.https(address),"stream",series?"series":"movie",lookup,null).optJSONArray("streams"))));
+            boolean useTmdb=provider.optBoolean("addonTmdbStreams")&&!tmdbLookup.isEmpty();
+            if ("stremio".equals(kind) && (imdbAvailable||useTmdb) && (!series || season>=0&&episode>0)) {
+                tasks.add(()->recentLookup(provider,body,()->resolveAddonStreams(provider,
+                    series?"series":"movie",imdbAvailable?lookup:"",useTmdb?tmdbLookup:"")));
             } else if ("catalog-http".equals(kind) && !key.isBlank() && (!series || season>=0&&episode>0)) {
                 tasks.add(()->recentLookup(provider,body,()->resolveCatalog(provider,body)));
             } else if (key.equals(provider.optString("mediaKey")) && !Catalog.artwork(address).isBlank()) {
@@ -306,6 +324,24 @@ final class MobileProviders {
             if (preferredLanguage.equalsIgnoreCase(languages.optString(i))) return true;
         }
         return false;
+    }
+
+    static String addonTmdbId(String key) {
+        return key.matches("(?:movie:[0-9]+|tv:[0-9]+:[0-9]+:[0-9]+)")
+                ? "tmdb:" + key.substring(key.indexOf(':')+1) : "";
+    }
+
+    private JSONArray resolveAddonStreams(JSONObject provider,String type,String imdb,String tmdb) throws Exception {
+        HttpUrl manifest=Net.https(provider.getString("url"));
+        if (!imdb.isEmpty()) {
+            try {
+                JSONArray sources=normalize(provider,request(manifest,"stream",type,imdb,null).optJSONArray("streams"));
+                if (sources.length()>0||tmdb.isEmpty()) return sources;
+            } catch (java.io.IOException error) {
+                if (tmdb.isEmpty()) throw error;
+            }
+        }
+        return normalize(provider,request(manifest,"stream",type,tmdb,null).optJSONArray("streams"));
     }
 
     private JSONObject request(HttpUrl manifest,String resource,String type,String key,JSONObject extras) throws Exception {

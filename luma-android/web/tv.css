@@ -102,7 +102,6 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark { max-height: clamp(56
 .luma-tv .tv-system-status { display: flex; flex-wrap: wrap; gap: 9px 16px; color: #bfbfc4; padding: 10px 0; }
 .luma-tv .settings-source-actions { gap: 7px; }
 .luma-tv .settings-section .provider-list small.connector-note { max-width: 42ch; }
-.luma-tv .prisma-settings-modal .nuvio-repositories { margin: 0 0 17px; }
 .luma-tv .tv-choice-menu[open] { display: grid; gap: 10px; }
 .luma-tv .tv-choice-menu h2 { margin: 0 0 5px; }
 .luma-tv .tv-choice-menu button { text-align: left; justify-content: start; }

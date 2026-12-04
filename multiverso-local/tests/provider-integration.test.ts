@@ -6,6 +6,71 @@ import { ConfiguredProvider } from "../lib/providers";
 import type { ProviderConfig, Source } from "../lib/types";
 import {normalizeAddonStream} from "../lib/providers";
 import {resourceUrl,supports} from "../lib/stremio";
+import {NextRequest} from "next/server";
+import {POST} from "../app/api/[...path]/route";
+import {db,providerHealth,put} from "../lib/db";
+import {defaultProviders,getProviders} from "../lib/default-providers";
+import {resolveSources} from "../lib/providers";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {randomUUID} from "node:crypto";
+
+test("a configured Nuvio HTTPS addon contributes to ordinary playback",async()=>{
+  const directory=mkdtempSync(join(tmpdir(),"luma-nuvio-addon-test-"));
+  const previousDirectory=process.env.MULTIVERSO_DATA_DIR;
+  const previousFetch=globalThis.fetch;
+  const manifest={id:"luma.nuvio.fixture",name:"Vídeo abierto",types:["movie"],resources:[{name:"stream",idPrefixes:["tmdb:"]}]};
+  const calls:string[]=[];
+  const clip="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4";
+  process.env.MULTIVERSO_DATA_DIR=directory;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.pathname==="/dns-query")return Response.json({Answer:[{type:1,data:"1.1.1.1"}]});
+    assert.equal(url.hostname,"example.test");
+    if(url.pathname==="/plugins/manifest.json")return Response.json({name:"Plugins",scrapers:[{filename:"sample.js"}]});
+    assert.equal(url.search,"?config=locale%2Blatam");
+    calls.push(url.pathname);
+    if(url.pathname==="/fixture/manifest.json")return Response.json(manifest);
+    assert.equal(decodeURIComponent(url.pathname),"/fixture/stream/movie/tmdb:987654321.json");
+    return Response.json({streams:[{url:clip,title:"Vídeo abierto 720p"}]});
+  };
+  const id=randomUUID();
+  const base={id,kind:"stremio",addonPlatform:"nuvio",name:"",enabled:true,priority:6};
+  const install=(url:string)=>POST(new NextRequest("http://localhost/api/provider",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...base,url}),
+  }));
+  try {
+    for (const provider of defaultProviders)await put("providers",provider.id,{...provider,enabled:false});
+    const plugins=await install("https://example.test/plugins/manifest.json");
+    assert.equal(plugins.status,400);
+    assert.match((await plugins.json()).error,/repositorio de plugins/);
+    assert.ok(!(await getProviders()).some(p=>p.id===id));
+
+    const added=await install("nuvio://example.test/fixture/manifest.json?config=locale%2Blatam");
+    assert.equal(added.status,200,await added.text());
+    assert.equal((await getProviders()).find(p=>p.id===id)?.name,"Vídeo abierto");
+    const query={key:"movie:987654321",type:"movie" as const};
+    const result=await resolveSources(query);
+    assert.deepEqual(result.errors,[]);
+    assert.deepEqual(result.sources.map(source=>[source.url,source.http?.providerId]),[[clip,id]]);
+    assert.deepEqual(calls,["/fixture/manifest.json","/fixture/manifest.json","/fixture/stream/movie/tmdb%3A987654321.json"]);
+
+    const active=(await getProviders()).find(p=>p.id===id)!;
+    await put("providers",id,{...active,enabled:false});
+    assert.deepEqual((await resolveSources(query)).sources,[]);
+  } finally {
+    const state=globalThis as typeof globalThis&{multiversoLocalDb?:{close():void};httpHealth?:{close():void}};
+    providerHealth()?.close();
+    db().close();
+    delete state.httpHealth;
+    delete state.multiversoLocalDb;
+    globalThis.fetch=previousFetch;
+    if(previousDirectory===undefined)delete process.env.MULTIVERSO_DATA_DIR;
+    else process.env.MULTIVERSO_DATA_DIR=previousDirectory;
+    rmSync(directory,{recursive:true,force:true});
+  }
+});
 
 test("CineHack catalogs use catalog IDs and preserve exact episode IDs through the configured manifest",()=>{
   const manifest={resources:["catalog","meta","stream"],types:["movie","series","anime"],idPrefixes:["tt","ch:"]};
@@ -279,6 +344,6 @@ test("personal Stremio manifests preserve resource access and reject Nuvio scrip
     () => validateManifest({ ...manifest, behaviorHints: { configurationRequired: true } }),
     /enlace personal/,
   );
-  assert.throws(() => validateManifest({ name: "Nuvio", scrapers: { sample: "asset.js" } }), /Nuvio/);
+  assert.throws(() => validateManifest({ name: "Nuvio", scrapers: [{filename:"asset.js"}] }), /Nuvio/);
   assert.throws(() => parseManifestUrl("https://user:password@addon.example/manifest.json"), /credenciales/);
 });

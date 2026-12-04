@@ -1,3 +1,11 @@
+# Luma 1.0.4
+
+- En Ajustes → Fuentes, Stremio y Nuvio tienen secciones plegables con su recuento de complementos activos.
+- Puedes añadir y activar un complemento HTTPS de Nuvio con su enlace `manifest.json`. Los complementos activos participan en la búsqueda de fuentes desde el catálogo.
+- Luma muestra los cuatro repositorios de plugins por separado. Sus manifiestos enumeran scripts para Nuvio y no ofrecen una ruta HTTPS de reproducción para Luma.
+- Se conservan los parámetros de los enlaces configurados en Windows. Android y Android TV también pueden consultar identificadores de TMDB cuando el complemento los declara.
+
+
 # Luma 1.0.3
 
 - **Actualiza desde Luma en Windows.** El aviso usa el diseño de Luma y también aparece en Ajustes → General. «Actualizar ahora» descarga el instalador, verifica su integridad y reabre Luma cuando termina.

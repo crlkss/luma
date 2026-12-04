@@ -31,7 +31,7 @@ Object.assign(globalThis, {
             }
             case "addon-manifest-info": result=describeAddonManifest(args[0]);break;
             case "addon-manifest-check": {
-                try { result=requireHttpAddon(args[0]); }
+                try { result=requireHttpAddon(args[0],args[1] === true); }
                 catch(error){result={error:(error as Error).message};}
                 break;
             }

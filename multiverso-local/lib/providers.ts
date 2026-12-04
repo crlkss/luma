@@ -146,18 +146,18 @@ export class StremioProvider implements Provider {
   }
 
   private async resolveAt(manifestUrl:string,q:ResolveRequest,partial?: (sources: Source[]) => void,signal?:AbortSignal,failOver=false){
-    const base = manifestUrl.replace(/\/manifest\.json(?:\?.*)?$/, "");
-    const origin = new URL(base).origin;
+    const origin = new URL(manifestUrl).origin;
+    const manifestKey = createHash("sha256").update(manifestUrl).digest("hex");
     const browserHeaders=/· HTTP/.test(this.config.name);
     const fetchJson=(url:string)=>providerJson(url,signal,origin,browserHeaders);
-    const manifest = await cached(`manifest:${base}`,async()=>{
-      const recent=unavailableManifests.get(base);
+    const manifest = await cached(`manifest:${manifestKey}`,async()=>{
+      const recent=unavailableManifests.get(manifestKey);
       if(recent&&recent.until>Date.now())throw new ProviderHttpError(recent.status,"Manifiesto temporalmente fuera de servicio");
-      try{return await fetchJson(`${base}/manifest.json`);}
+      try{return await fetchJson(manifestUrl);}
       catch(error){
         if(error instanceof ProviderHttpError&&error.status>=500){
           if(unavailableManifests.size>=80)unavailableManifests.delete(unavailableManifests.keys().next().value!);
-          unavailableManifests.set(base,{until:Date.now()+30000,status:error.status});
+          unavailableManifests.set(manifestKey,{until:Date.now()+30000,status:error.status});
           if(error.status===502)console.warn(`[proveedores] ${new URL(origin).hostname}: HTTP 502 en manifiesto`);
         }
         throw error;

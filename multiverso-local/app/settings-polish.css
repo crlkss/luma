@@ -130,6 +130,37 @@ dialog.modal.prisma-settings-modal[open] { display: grid; }
 .settings-add-source { border: 1px solid #ffffff1c; border-radius: 11px; margin-top: 12px; }
 .settings-add-source summary { cursor: pointer; padding: 12px 14px; font-weight: 630; }
 .settings-add-source > :not(summary) { margin-inline: 14px; }
+.settings-addon-group { background: #161618; }
+.settings-addon-group > summary {
+  display: flex; gap: 10px; align-items: center; min-height: 48px; list-style: none; border-radius: inherit;
+}
+.settings-addon-group > summary::-webkit-details-marker { display: none; }
+.settings-addon-group > summary small { margin-inline-start: auto; color: #bfbfc5; font-weight: 500; white-space: nowrap; }
+.settings-addon-group > summary::after {
+  content: ""; width: 7px; height: 7px; margin: -4px 4px 0 4px; flex: none;
+  border: solid #bfbfc5; border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+}
+.settings-addon-group[open] > summary::after { rotate: 225deg; translate: 0 4px; }
+.settings-addon-group > summary:focus-visible { outline: 2px solid white; outline-offset: -4px; }
+.settings-addon-group > .settings-addon-body { margin: 0; padding: 12px 14px 14px; border-top: 1px solid #ffffff15; }
+.settings-addon-group .addon-install {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px 12px; align-items: end; margin-bottom: 8px;
+}
+.addon-install label { min-width: 0; }
+.addon-install input { width: 100%; }
+.addon-install .addon-install-error { grid-column: 1/-1; margin: 0 0 8px; color: #e9c3c4; }
+.settings-addon-group .nuvio-repositories { margin: 12px 0 0; }
+.settings-addon-group .nuvio-repositories li:last-child { border: 0; }
+.settings-addon-group .nuvio-repositories section:last-child { margin-bottom: 8px; }
+@media (max-width: 480px) {
+  .settings-addon-group .addon-install { grid-template-columns: minmax(0,1fr); }
+  .settings-addon-group .addon-install button { justify-self: start; }
+  .nuvio-repositories li { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-addon-group > summary::after { transition: rotate 160ms ease, translate 160ms ease; }
+  .settings-addon-group[open] > .settings-addon-body { animation: settings-section-in 170ms ease-out both; }
+}
 .cinema-player .player-menu .subtitle-catalog-list .native-track { white-space: normal; }
 .cinema-player .player-menu .native-track > span { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .cinema-player .player-menu .track-menu-links { margin-top: 10px; padding-top: 8px; }
