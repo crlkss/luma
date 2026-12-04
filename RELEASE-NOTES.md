@@ -1,3 +1,11 @@
+# Luma 1.0.3
+
+- **Actualiza desde Luma en Windows.** El aviso usa el diseño de Luma y también aparece en Ajustes → General. «Actualizar ahora» descarga el instalador, verifica su integridad y reabre Luma cuando termina.
+- Consulta el progreso en Ajustes y en la barra de tareas. Puedes seguir usando Luma durante la descarga.
+- Para pasar desde 1.0.0 o 1.0.2, ejecuta este instalador una vez. Las próximas versiones con el manifiesto firmado se instalan desde Luma.
+- Android y Android TV siguen en 1.0.2. Esta publicación mantiene su APK firmado y su canal de actualizaciones.
+
+
 # Luma 1.0.2
 
 - **SubSense** añade pistas externas al menú de subtítulos de Windows, Android y Android TV. En Windows también sirve como respaldo automático.

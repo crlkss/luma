@@ -10,7 +10,8 @@ const ROOT=app.isPackaged?process.resourcesPath:path.resolve(__dirname,'..');
 const DATA=path.join(app.getPath('appData'),'Multiverso');app.setPath('userData',DATA);fs.mkdirSync(DATA,{recursive:true});
 const updates=require('./luma-updates.cjs');
 let releaseInfo={version:app.getVersion(),updatedAt:null};
-let checkForUpdate=async()=>({status:'unavailable'});
+const unavailableUpdate=()=>({status:'unavailable'});
+let updater={status:unavailableUpdate,check:unavailableUpdate,install:unavailableUpdate};
 const discordPresence=require('./luma/discord.cjs').createDiscordPresence({dataDir:DATA});
 let discordMedia;
 
@@ -514,7 +515,9 @@ function waitFor(url,process,timeout=STARTUP_TIMEOUT,method='HEAD',headers,statu
 
 function trusted(event){if(event.sender!==win?.webContents||new URL(event.senderFrame.url).origin!==ORIGIN)throw new Error('Origen no permitido');}
 ipcMain.handle('luma:release-info',event=>{trusted(event);return releaseInfo;});
-ipcMain.handle('luma:check-for-update',event=>{trusted(event);return checkForUpdate(true);});
+ipcMain.handle('luma:update-status',event=>{trusted(event);return updater.status();});
+ipcMain.handle('luma:check-for-update',event=>{trusted(event);return updater.check();});
+ipcMain.handle('luma:install-update',event=>{trusted(event);return updater.install();});
 
 function http(value){const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw new Error('Enlace de vídeo no permitido');return u.href;}
 
@@ -2223,12 +2226,12 @@ win=new BrowserWindow({width:1440,height:920,minWidth:800,minHeight:600,fullscre
    try{releaseInfo=updates.installedRelease(DATA,existingInstallation);}
    catch(error){logStreamSync('installed-release-store-failed',{code:error.code});}
  }
- await win.loadURL(ORIGIN);
- logStreamSync('web-navigation-ready',{ms:Math.round(performance.now()-visualStarted)});
- checkForUpdate=updates.startUpdates(win,install=>{
+ updater=updates.startUpdates(win,install=>{
    installOnRestart=install;
    app.quit();
  },logStreamSync);
+ await win.loadURL(ORIGIN);
+ logStreamSync('web-navigation-ready',{ms:Math.round(performance.now()-visualStarted)});
  const maintenance=setTimeout(()=>{
    if(shutdown)return;
    void require('./normalized-audio.cjs').clean(path.join(DATA,'normalized-audio')).catch(()=>{});
@@ -2264,8 +2267,17 @@ app.on('before-quit',event=>{
    await Promise.race([syncLog.flush().catch(()=>{}),sleep(250)]);
    quitReady=true;
    if(installOnRestart){
-     installOnRestart();
-     setTimeout(()=>app.quit(),1000);
+     try {
+       await installOnRestart();
+     } catch {
+       await dialog.showMessageBox({
+         type:'warning', title:'Actualización de Luma',
+         message:'Windows no pudo abrir el instalador.',
+         detail:'Luma se volverá a abrir. Puedes reintentar la actualización en Ajustes.',
+       });
+       app.relaunch();
+     }
+     app.quit();
    }else app.quit();
  });
 });

@@ -3,7 +3,14 @@ let latestPlayerState={};
 ipcRenderer.on('player:state',(_,state)=>{if(state&&typeof state==='object')latestPlayerState=state;});
 contextBridge.exposeInMainWorld('multiversoDesktop',Object.freeze({
  releaseInfo:()=>ipcRenderer.invoke('luma:release-info'),
+ updateStatus:()=>ipcRenderer.invoke('luma:update-status'),
  checkForUpdate:()=>ipcRenderer.invoke('luma:check-for-update'),
+ installUpdate:()=>ipcRenderer.invoke('luma:install-update'),
+ onUpdateState:callback=>{
+  const listener=(_,state)=>callback(state);
+  ipcRenderer.on('luma:update-state',listener);
+  return()=>ipcRenderer.removeListener('luma:update-state',listener);
+ },
  ...(process.platform==='win32'?{discord:{
    status:()=>ipcRenderer.invoke('luma:discord:status'),
    setEnabled:enabled=>ipcRenderer.invoke('luma:discord:enabled',enabled),

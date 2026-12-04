@@ -1,29 +1,92 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const {app, dialog, shell} = require('electron');
+const {spawn} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const {once} = require('node:events');
+const {pipeline} = require('node:stream/promises');
 const {gt, valid} = require('semver');
-const repository = 'https://github.com/crlkss/luma';
+const {installerName, parseManifest} = require('./update-manifest.cjs');
 
-async function checkPublicRelease(currentVersion, request = fetch) {
-  const response = await request(repository + '/releases/latest', {
-    method: 'HEAD', redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(8000),
-  });
-  if (response.status !== 302 && response.status !== 303 && response.status !== 307) {
-    throw new Error('GitHub no devolvió la última versión publicada.');
+const releaseBase = 'https://github.com/crlkss/luma/releases';
+const manifestUrl = releaseBase + '/latest/download/luma-desktop.json';
+
+async function readPublicRelease(currentVersion, signal, request = fetch) {
+  const response = await request(manifestUrl, {cache:'no-store', signal});
+  if (!response.ok || !response.body) throw new Error('No se pudo consultar la versión publicada.');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > 8192) throw new Error('Manifiesto demasiado grande.');
+    chunks.push(chunk);
   }
-  const target = new URL(response.headers.get('location') || '/', repository);
-  const tag = /^\/crlkss\/luma\/releases\/tag\/([^/]+)$/.exec(target.pathname)?.[1];
-  const version = tag && valid(tag);
-  if (target.origin !== 'https://github.com' || !version) throw new Error('Versión publicada inválida.');
-  if (!gt(version, currentVersion)) return null;
-  const file = await request(repository + '/releases/download/' + tag + '/luma-' + version + '-Instalador.exe', {
-    method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(8000),
+  return parseManifest(Buffer.concat(chunks).toString('utf8'), currentVersion);
+}
+
+async function downloadInstaller(release, directory, onProgress, signal, request = fetch) {
+  const file = path.join(directory, installerName(release.version));
+  const pending = file + '.part';
+  const timeout = new AbortController();
+  const downloadSignal = AbortSignal.any([signal, timeout.signal]);
+  const expire = () => timeout.abort();
+  const timer = setTimeout(expire, 30000);
+  try {
+    const response = await request(`${releaseBase}/download/v${release.version}/${installerName(release.version)}`, {
+      headers:{'Accept-Encoding':'identity'}, signal:downloadSignal,
+    });
+    if (!response.ok || !response.body) throw new Error('No se pudo abrir la descarga.');
+    const expectedSize = response.headers.get('content-length');
+    if (expectedSize !== null && Number(expectedSize) !== release.size) {
+      throw new Error('El tamaño del instalador cambió.');
+    }
+    const hash = createHash('sha256');
+    let received = 0;
+    let shown = 0;
+    const output = fs.createWriteStream(pending, {flags:'wx'});
+    const closed = new Promise(resolve => output.once('close', resolve));
+    try {
+      await pipeline(response.body, async function* (chunks) {
+        for await (const chunk of chunks) {
+          timer.refresh();
+          received += chunk.byteLength;
+          if (received > release.size) throw new Error('El instalador es demasiado grande.');
+          hash.update(chunk);
+          const percent = Math.min(99, Math.floor(100 * received / release.size));
+          if (percent > shown) {
+            shown = percent;
+            onProgress(percent);
+          }
+          yield chunk;
+        }
+      }, output, {signal:downloadSignal});
+    } finally {
+      output.destroy();
+      await closed;
+    }
+    if (received !== release.size || hash.digest('hex') !== release.sha256) {
+      throw new Error('No se pudo verificar el instalador.');
+    }
+    await fs.promises.rename(pending, file);
+    return file;
+  } catch (error) {
+    timeout.abort();
+    await fs.promises.unlink(pending).catch(() => {});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function launchInstaller(file) {
+  const installer = spawn(file, ['--updated', '/S', '--force-run'], {
+    detached:true, stdio:'ignore', windowsHide:true,
   });
-  if (!file.ok && ![302,303,307].includes(file.status)) throw new Error('El instalador aún no está disponible.');
-  return {version, page: repository + '/releases/tag/' + tag};
+  await once(installer, 'spawn');
+  installer.unref();
 }
 
 function installedRelease(dataDir, existingInstallation) {
+  const {app} = require('electron');
   const version = app.getVersion();
   const file = path.join(dataDir, 'luma-installed-release.json');
   let previous;
@@ -40,110 +103,115 @@ function installedRelease(dataDir, existingInstallation) {
 }
 
 function startUpdates(window, restart, report) {
+  const {app} = require('electron');
   const config = path.join(process.resourcesPath, 'app-update.yml');
-  if (!app.isPackaged || process.platform !== 'win32') return async () => ({status:'unavailable'});
-  if (!fs.existsSync(config)) {
-    let lastOffered;
-    let checking = false;
-    const check = async (manual = false) => {
-      if (window.isDestroyed() || checking) return {status:'busy'};
-      checking = true;
-      try {
-        const release = await checkPublicRelease(app.getVersion());
-        if (!release) return {status:'current'};
-        const {version, page} = release;
-        if ((!manual && lastOffered === version) || window.isDestroyed()) return {status:'available',version};
-        lastOffered = version;
-        const {response: choice} = await dialog.showMessageBox(window, {
-          type: 'info', title: 'Actualización de Luma', message: `Luma ${version} está disponible`,
-          detail: 'Abre GitHub para descargar e instalar la nueva versión.',
-          buttons: ['Abrir GitHub', 'Más tarde'], defaultId: 0, cancelId: 1,
-        });
-        if (choice === 0) await shell.openExternal(page);
-        return {status:'available',version};
-      } catch {
-        report('update-failed', {stage: 'check'});
-        return {status:'error'};
-      } finally {
-        checking = false;
-      }
-    };
-    schedule(window, check);
-    return check;
+  const supported = app.isPackaged && process.platform === 'win32'
+    && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Luma.exe'));
+  let state = {status:supported ? 'idle' : 'unavailable'};
+  const lifetime = new AbortController();
+  const send = next => {
+    state = next;
+    if (!window.isDestroyed()) {
+      window.webContents.send('luma:update-state', state);
+      if (state.status === 'downloading') window.setProgressBar(state.percent / 100);
+      if (state.status === 'installing') window.setProgressBar(1);
+      if (state.status === 'error') window.setProgressBar(-1);
+    }
+    return state;
+  };
+
+  const autoUpdater = supported && fs.existsSync(config)
+    ? require('electron-updater').autoUpdater : null;
+  if (autoUpdater) {
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.disableWebInstaller = true;
+    autoUpdater.allowPrerelease = false;
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.logger = null;
+    autoUpdater.on('error', () => {});
   }
 
-  const {autoUpdater} = require('electron-updater');
-  autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.disableWebInstaller = true;
-  autoUpdater.allowPrerelease = true;
-  autoUpdater.allowDowngrade = false;
-  autoUpdater.logger = null;
-  autoUpdater.on('error', () => {});
+  const directory = path.join(app.getPath('userData'), 'installer-cache');
+  const cleanup = supported ? clearInstallerCache(directory) : Promise.resolve();
+  let release;
+  let checking;
+  const check = () => {
+    if (!supported || lifetime.signal.aborted || ['downloading','installing'].includes(state.status)) {
+      return Promise.resolve(state);
+    }
+    if (checking) return checking;
+    send({status:'checking'});
+    checking = (async () => {
+      try {
+        if (autoUpdater) {
+          const result = await autoUpdater.checkForUpdates();
+          release = result?.isUpdateAvailable ? result.updateInfo : null;
+        } else {
+          release = await readPublicRelease(app.getVersion(), AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]));
+        }
+        return send(release ? {status:'available', version:release.version, size:release.size} : {status:'current'});
+      } catch {
+        release = null;
+        if (!lifetime.signal.aborted) report('update-failed', {stage:'check'});
+        return send({status:'error', stage:'check'});
+      } finally {
+        checking = undefined;
+      }
+    })();
+    return checking;
+  };
 
-  let checking = false;
-  let downloaded = false;
-  let offeredVersion;
-  const check = async (manual = false) => {
-    if (checking || downloaded || window.isDestroyed()) return {status:'busy'};
-    checking = true;
-    let userAccepted = false;
+  const install = async () => {
+    if (!release || lifetime.signal.aborted
+        || (state.status !== 'available' && !(state.status === 'error' && state.stage === 'download'))) return state;
+    const {version, size} = release;
+    send({status:'downloading', version, size, percent:0});
+    const progress = percent => send({status:'downloading', version, size, percent});
     try {
-      const result = await autoUpdater.checkForUpdates();
-      const version = result?.updateInfo.version;
-      if (!result?.isUpdateAvailable || !version) return {status:'current'};
-      if ((!manual && offeredVersion === version) || window.isDestroyed()) return {status:'available',version};
-
-      offeredVersion = version;
-      const {response} = await dialog.showMessageBox(window, {
-        type: 'info', title: 'Actualización de Luma',
-        message: `Luma ${version} está disponible`,
-        detail: 'Puedes seguir usando Luma mientras se descarga.',
-        buttons: ['Descargar', 'Más tarde'], defaultId: 0, cancelId: 1,
-      });
-      if (response !== 0 || window.isDestroyed()) return {status:'available',version};
-      userAccepted = true;
-      await autoUpdater.downloadUpdate();
-      downloaded = true;
-      if (window.isDestroyed()) return;
-      const ready = await dialog.showMessageBox(window, {
-        type: 'info', title: 'Actualización lista',
-        message: 'Reinicia Luma para aplicar la actualización',
-        detail: 'También se instalará la próxima vez que cierres Luma.',
-        buttons: ['Reiniciar ahora', 'Más tarde'], defaultId: 0, cancelId: 1,
-      });
-      if (ready.response === 0 && !window.isDestroyed()) {
-        restart(() => autoUpdater.quitAndInstall(true, true));
+      let launch;
+      if (autoUpdater) {
+        const listener = event => progress(Math.min(99, Math.floor(event.percent)));
+        autoUpdater.on('download-progress', listener);
+        try { await autoUpdater.downloadUpdate(); }
+        finally {autoUpdater.removeListener('download-progress', listener);}
+        launch = () => autoUpdater.quitAndInstall(true, true);
+      } else {
+        await cleanup;
+        await fs.promises.mkdir(directory, {recursive:true});
+        const file = await downloadInstaller(release, directory, progress, lifetime.signal);
+        launch = () => launchInstaller(file);
       }
-      return {status:'available',version};
+      lifetime.signal.throwIfAborted();
+      send({status:'installing', version});
+      restart(launch);
+      return state;
     } catch {
-      report('update-failed', {stage: userAccepted ? 'download' : 'check'});
-      if (userAccepted && !window.isDestroyed()) {
-        offeredVersion = undefined;
-        void dialog.showMessageBox(window, {
-          type: 'warning', title: 'Actualización de Luma',
-          message: 'No se pudo descargar o verificar la actualización.',
-          detail: 'Luma volverá a comprobar si está disponible.',
-        }).catch(() => {});
-      }
-      return {status:'error'};
-    } finally {
-      checking = false;
+      if (!lifetime.signal.aborted) report('update-failed', {stage:'download'});
+      return send({status:'error', stage:'download', version, size});
     }
   };
-  schedule(window, check);
-  return check;
+
+  if (supported) {
+    const initial = setTimeout(check, 2500);
+    const interval = setInterval(() => {
+      if (['idle','current'].includes(state.status) || (state.status === 'error' && state.stage === 'check')) void check();
+    }, 6 * 60 * 60 * 1000);
+    initial.unref();
+    interval.unref();
+    window.once('closed', () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+      lifetime.abort();
+    });
+  }
+  return {check, install, status:() => state};
 }
 
-function schedule(window, check) {
-  const initial = setTimeout(check, 5000);
-  const interval = setInterval(check, 6 * 60 * 60 * 1000);
-  initial.unref();
-  interval.unref();
-  window.once('closed', () => {
-    clearTimeout(initial);
-    clearInterval(interval);
-  });
+async function clearInstallerCache(directory) {
+  const files = await fs.promises.readdir(directory).catch(() => []);
+  await Promise.all(files.filter(name => /^luma-\d+\.\d+\.\d+-Instalador\.exe(?:\.part)?$/.test(name))
+    .map(name => fs.promises.unlink(path.join(directory, name)).catch(() => {})));
 }
 
-module.exports = {checkPublicRelease, installedRelease, startUpdates};
+module.exports = {downloadInstaller, installedRelease, readPublicRelease, startUpdates};

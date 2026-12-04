@@ -3,24 +3,25 @@
 Las compilaciones públicas de Windows y Android deben compartir una dirección
 HTTPS de distribución mediante `LUMA_UPDATE_FEED_URL`. Por ejemplo, puede ser
 la carpeta de archivos de la última versión publicada de un repositorio de
-GitHub Releases. En Windows, la edición empaquetada sin esa variable consulta
-la publicación pública de Luma y abre la descarga en GitHub. Las sesiones de
-desarrollo locales permanecen fuera del actualizador.
+GitHub Releases. Las compilaciones locales sin esa variable funcionan sin
+buscar actualizaciones.
 
 ## Windows
 
 1. Aumenta la versión de `desktop/app` con `npm version` para actualizar también
    el archivo de dependencias.
-2. Configura `LUMA_UPDATE_FEED_URL`, `LUMA_UPDATE_PUBLISHER` con el nombre del
-   titular del certificado y la firma de electron-builder, por ejemplo
-   `CSC_LINK` y `CSC_KEY_PASSWORD`.
-3. Ejecuta `npm run desktop:package -- --publish never`. Sube el instalador
-   NSIS, el archivo `.blockmap` y el `latest.yml` de esa compilación.
+2. Ejecuta `npm run desktop:package -- --publish never`.
+3. Para el canal público de GitHub, proporciona la clave privada Ed25519
+   de Luma en `LUMA_UPDATE_SIGNING_KEY` (PKCS#8 DER en base64). Ejecuta
+   `node desktop/write-update-manifest.cjs <instalador> <luma-desktop.json>`.
+   Sube el instalador NSIS y ese manifiesto juntos. Custodia la clave privada
+   fuera del repositorio y de los instaladores. La aplicación ya lleva la clave
+   pública con la que valida el manifiesto y el hash de cada descarga.
 
-La instalación automática requiere firma. El actualizador verifica el
-instalador antes de ejecutarlo. Conserva la identidad del titular entre
-versiones. La edición con instalación manual utiliza el nombre
-`luma-<versión>-Instalador.exe` de GitHub Releases.
+Los equipos con Luma anterior a 1.0.3 instalan esta versión manualmente una vez.
+Para un canal privado con Authenticode, configura `LUMA_UPDATE_FEED_URL`,
+`LUMA_UPDATE_PUBLISHER` y la firma de electron-builder. Distribuye también
+`latest.yml` y el archivo `.blockmap` de esa compilación.
 
 ## Android
 

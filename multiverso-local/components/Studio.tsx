@@ -9,7 +9,7 @@ import LumaGroups,{groupUnread,Unread,useGroupInbox} from "./LumaGroups";
 import {chatSound} from "@/lib/luma/chat";
 import type {SharedEpisode} from "@/lib/luma/social-client";
 import SetupGuide from "./SetupGuide";
-import LumaReleaseSetting, {LumaReleaseNotice, useReleaseNotice} from "./LumaReleaseSetting";
+import LumaReleaseSetting, {LumaReleaseNotice, LumaUpdatePrompt, useLumaUpdate, useReleaseNotice} from "./LumaReleaseSetting";
 import NuvioRepositories from "./NuvioRepositories";
 import LumaLibrarySetting from "./LumaLibrarySetting";
 import RecommendationShelves from "./RecommendationShelves";
@@ -1098,6 +1098,7 @@ export default function Studio() {
     }catch(error){notify((error as Error).message);}
   }
   const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen, !setupGuide && !panel && !playing && !selected);
+  const lumaUpdate = useLumaUpdate();
   const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   async function renewMetadata(){
     try {
@@ -1113,6 +1114,7 @@ export default function Studio() {
       <div className="prisma-app" data-view={globalSearch?"search":platform?"platform":homeCategory?"category":homeTab}>
       <PrismaSounds/>
       {releaseNotice.open && releaseNotice.release && <LumaReleaseNotice release={releaseNotice.release} close={()=>releaseNotice.setOpen(false)}/>}
+      <LumaUpdatePrompt update={lumaUpdate} visible={!releaseNotice.open && !setupGuide && !panel && !playing && !openingPlayback && !selected}/>
 
       <header className="prisma-nav">
         <button className="prisma-brand" aria-label="Volver al inicio de Luma" onClick={()=>navigateHome("home")}>
@@ -1538,6 +1540,7 @@ export default function Studio() {
           </nav>
           <div className="settings-scroll" ref={settingsBody}>
           <section className="settings-section" id="settings-general" hidden={settingsTab!=="general"}>
+          {!television && <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)} update={lumaUpdate}/>}
           <h3>Experiencia</h3>
           <section className="prisma-appearance" aria-labelledby="prisma-appearance-heading">
             <div>
@@ -1563,7 +1566,7 @@ export default function Studio() {
           </div>
           {television?<details className="settings-add-source tv-settings-status">
             <summary>Estado de Luma y novedades</summary>
-            <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)}/>
+            <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)} update={lumaUpdate}/>
             <div className="tv-system-status">
               <span>{status?.tmdb?"TMDB conectado":"Cinemeta · Sin cuenta"}</span>
               <span>{providers.filter(p=>p.enabled).length} fuentes activas</span>
@@ -1571,7 +1574,6 @@ export default function Studio() {
             <button type="button" className="secondary" onClick={renewMetadata}><RefreshCw size={16}/> Renovar metadatos</button>
           </details>:<>
           <h3>Estado de Luma</h3>
-          <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)}/>
           <div className="settings-summary">
             <div>
               <Layers3 />
