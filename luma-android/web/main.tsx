@@ -6,14 +6,22 @@ import PrismaSounds from "@/components/PrismaSounds";
 import type {RoomChatRequest} from "@/lib/luma/chat";
 import "virtual:desktop-css";
 import "./android.css";
+import "./tv.css";
+import {setupTvNavigation} from "./tv-navigation";
 
 Object.assign(window,{lumaAndroidBack() {
-    const unlock=document.querySelector<HTMLButtonElement>(".profile-unlock-back");
-    if(unlock){unlock.click();return;}
     const dialog=[...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+    const television=document.documentElement.classList.contains("luma-tv");
+    const back=(dialog??document).querySelector<HTMLButtonElement>(television
+        ? ".profile-unlock-back, [data-tv-back]:not(:disabled)"
+        : ".profile-unlock-back");
+    if(back){back.click();return;}
     if(dialog){ dialog.dispatchEvent(new Event("cancel",{cancelable:true})); return; }
     const event=new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true});
-    if(window.dispatchEvent(event)) document.querySelector<HTMLButtonElement>(".prisma-nav-links button")?.click();
+    if(!window.dispatchEvent(event))return;
+    const home=document.querySelector<HTMLButtonElement>(".prisma-nav-links button");
+    if(television&&(!home||home.getAttribute("aria-current")==="page"))return "exit";
+    home?.click();
 }});
 document.documentElement.classList.add("luma-android");
 const pressedControls=new Map<number,HTMLElement>();
@@ -64,6 +72,7 @@ window.fetch = async (input,init) => {
 const root=createRoot(document.getElementById("root")!);
 const chat=(window as Window&{LumaRoom?:{postMessage(value:string):void;onmessage?:(event:MessageEvent)=>void}}).LumaRoom;
 if(location.hostname==="appassets.androidplatform.net"&&location.pathname==="/luma-room.html"&&chat){
+    if(new URLSearchParams(location.search).has("tv"))setupTvNavigation();
     const pending=new Map<number,{resolve:(data:any)=>void;reject:(error:Error)=>void}>();
     let sequence=0;
     const transport:RoomChatRequest=(action,values)=>new Promise((resolve,reject)=>{
@@ -85,5 +94,11 @@ if(location.hostname==="appassets.androidplatform.net"&&location.pathname==="/lu
         if(data.error)operation.reject(new Error(data.error));else operation.resolve(data.result);
     };
     chat.postMessage(JSON.stringify({action:"ready"}));
-}else root.render(<Studio/>);
+}else {
+    const mode=native.interfaceMode().catch(()=>({television:false}));
+    void mode.then(({television})=>{
+        if(television)setupTvNavigation();
+        root.render(<Studio/>);
+    });
+}
 

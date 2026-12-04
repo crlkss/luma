@@ -73,8 +73,17 @@ export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close
     node?.showModal();
     return () => {if (node?.open) node.close();};
   }, []);
+  const television = typeof document !== "undefined" && document.documentElement.classList.contains("luma-tv");
+  const subtitleRelease = /^1\.0\.2(?:-debug)?$/.test(release.version);
+  const revisedNotice = /^1\.0\.1(?:-debug)?$/.test(release.version);
   const current = /^(?:1\.0\.0(?:-debug)?|.*(?:\.74\.14|android\.18)(?:-debug)?)$/.test(release.version);
-  const changes = current ? notes : [
+  const changes = subtitleRelease ? [
+    {icon:AudioLines,title:"SubSense",details:"Hay más pistas externas en el menú de subtítulos."},
+    ...(television?[{icon:LibraryBig,title:"Portada más ligera",details:"El título destacado ocupa menos espacio en la pantalla de TV."}]:[]),
+  ] : revisedNotice ? [
+    {icon:LibraryBig,title:"Complementos Nuvio por HTTPS",details:"Puedes añadir complementos compatibles y consultar sus manifiestos desde Ajustes → Fuentes."},
+    ...(television?[{icon:AudioLines,title:"Menús de Luma en TV",details:"Inicio, perfiles y ajustes comparten el diseño de Android y están adaptados al mando."}]:[]),
+  ] : current ? notes : [
     {icon:LibraryBig, title:"Biblioteca HTTPS", details:"Consulta la cobertura del catálogo en Ajustes → La biblioteca."},
     {icon:AudioLines, title:"Fuentes más rápidas", details:"La búsqueda muestra opciones conforme responden tus conectores."},
   ];

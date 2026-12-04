@@ -11,6 +11,10 @@ import java.util.NoSuchElementException;
 
 @CapacitorPlugin(name="LumaAndroid")
 public final class LumaAndroidPlugin extends Plugin {
+    @PluginMethod public void interfaceMode(PluginCall call) {
+        call.resolve(new JSObject().put("television",CapacitorActivity.isTelevision(getContext())));
+    }
+
     @PluginMethod public void tapFeedback(PluginCall call) {
         getActivity().runOnUiThread(()->{
             getActivity().getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
@@ -92,6 +96,7 @@ public final class LumaAndroidPlugin extends Plugin {
                 String host=room==null?"":room.optString("host");
                 Intent intent=new Intent(getContext(),PlayerActivity.class).setData(Uri.parse(url))
                     .putExtra("media",media.toString()).putExtra("sources",ordered.toString()).putExtra("profile",profile)
+                    .putExtra("television",CapacitorActivity.isTelevision(getContext()))
                     .putExtra("host",host)
                     .putExtra("hostName",room==null?"":room.optString("hostName","Anfitrión"))
                     .putExtra("partyStartsPaused",room!=null&&!profile.equals(host)&&room.optBoolean("paused",true))

@@ -5,7 +5,8 @@ import {trackLabel,trackLanguage} from "@/lib/track-language.cjs";
 import {useTrackHighlight} from "./TrackList";
 
 type Track={id:number;lang?:string;title?:string;external?:boolean;selected?:boolean;forced?:boolean;"hearing-impaired"?:boolean};
-import {downloadSubtitle,listSonarrSubtitles,type RemoteSubtitle as Variant,type SonarrSubtitle} from "./automatic-subtitles";
+import {downloadSubtitle,listSonarrSubtitles,listSubSense,type RemoteSubtitle as Variant,type SonarrSubtitle} from "./automatic-subtitles";
+import type {SubSenseSubtitle} from "@/lib/luma/subsense";
 
 function languageName(code:string){
   if(code==="es-419")return "Español (América Latina)";
@@ -44,6 +45,7 @@ export default function SubtitlePicker({tracks,imdb,playKey,moviehash,preferred,
   const [query,setQuery]=useState("");
   const [remote,setRemote]=useState<Variant[]>([]);
   const [sonarr,setSonarr]=useState<SonarrSubtitle[]>([]);
+  const [subsense,setSubsense]=useState<SubSenseSubtitle[]>([]);
   const [loading,setLoading]=useState(false);
   const [adding,setAdding]=useState<Variant["id"]>();
   const [chosen,setChosen]=useState<Variant["id"]>();
@@ -84,8 +86,12 @@ export default function SubtitlePicker({tracks,imdb,playKey,moviehash,preferred,
   useEffect(()=>{
     const abort=new AbortController();
     setSonarr([]);
+    setSubsense([]);
     if(imdb)void listSonarrSubtitles(imdb,playKey,abort.signal).then(items=>{
       if(!abort.signal.aborted)setSonarr(items);
+    }).catch(()=>{});
+    if(imdb)void listSubSense(imdb,playKey,abort.signal).then(items=>{
+      if(!abort.signal.aborted)setSubsense(items.filter(item=>!item.forced));
     }).catch(()=>{});
     return()=>abort.abort();
   },[imdb,playKey]);
@@ -105,7 +111,7 @@ export default function SubtitlePicker({tracks,imdb,playKey,moviehash,preferred,
 
   const selected=tracks.find(track=>track.selected);
   const local=tracks.map(track=>({track,code:subtitleCode(track.lang,track.title)}));
-  const normalRemote=[...sonarr,...remote].map(variant=>({variant,code:subtitleCode(variant.language)}));
+  const normalRemote: {variant:Variant;code:string}[]=[...sonarr,...remote,...subsense].map(variant=>({variant,code:subtitleCode(variant.language)}));
   const selectedCode=selected?subtitleCode(selected.lang,selected.title):"";
   const codes=[...new Set([...local.map(item=>item.code),...normalRemote.map(item=>item.code)])]
     .sort((a,b)=>(inline?0:Number(b===selectedCode)-Number(a===selectedCode))||Number(b===preferred)-Number(a===preferred)||

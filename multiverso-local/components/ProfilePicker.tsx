@@ -142,10 +142,10 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
          if(account.edit)setEditing(account.profile!);else onSelect(account.profile!.id);
          setAccount(null);setPin("");setMessage("");
        }}>Ahora no</button>}
-       <button type="button" disabled={busy} onClick={()=>{setAccount(null);setPin("");setMessage("");}}>Volver</button>
+       <button type="button" data-tv-back disabled={busy} onClick={()=>{setAccount(null);setPin("");setMessage("");}}>Volver</button>
      </div>
    </form>:family?<div className="profile-family-view">
-     <button className="profile-tool profile-tool-back" type="button" onClick={()=>setFamily(false)}><ArrowLeft size={16}/> Perfiles</button>
+     <button className="profile-tool profile-tool-back" type="button" data-tv-back onClick={()=>setFamily(false)}><ArrowLeft size={16}/> Perfiles</button>
      <FamilyPanel active={initial?undefined:active} profiles={profiles} onChanged={onChanged} onSelect={onSelect}/>
    </div>:!editing?<div className="profile-stage" data-unlocking={!!unlock}>
    <div className="profile-selection" inert={!!unlock} aria-hidden={!!unlock||undefined}>
@@ -242,11 +242,11 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
      {confirm?<div className="profile-delete-confirm">
        <p>¿Eliminar a {editing.name} y su historial y lista?</p>
        <button type="button" disabled={busy} onClick={()=>void submit(()=>onRemove(editing.id))}>Eliminar perfil</button>
-       <button type="button" disabled={busy} onClick={()=>setConfirm(false)}>Cancelar</button>
+       <button type="button" data-tv-back disabled={busy} onClick={()=>setConfirm(false)}>Cancelar</button>
      </div>:<div className="profile-editor-actions">
        <button className="profile-save" disabled={busy||!editing.name.trim()}>Guardar</button>
        {isNew&&<button type="button" disabled={busy||!editing.name.trim()} onClick={()=>void submit(()=>onSave({...editing,name:editing.name.trim()}))}>Solo en este equipo</button>}
-       <button type="button" disabled={busy} onClick={()=>setEditing(null)}>Cancelar</button>
+       <button type="button" data-tv-back disabled={busy} onClick={()=>setEditing(null)}>Cancelar</button>
        {profiles.length>1&&profiles.some(item=>item.id===editing.id)&&<button type="button" disabled={busy} onClick={()=>setConfirm(true)}><Trash2 size={16}/> Eliminar</button>}
      </div>}
    </form>}

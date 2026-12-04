@@ -12,6 +12,7 @@ import {forgetPlex, plexConnection, savePlex} from "@/lib/plex";
 import {diagnosticOperation,webDiagnostic} from "@/lib/web-diagnostics";
 import { Platform, ProviderConfig } from "@/lib/types";
 import { addonResource, parseManifestUrl, validateManifest } from "@/lib/stremio";
+import {describeAddonManifest, nuvioManifestUrl, nuvioRepositories} from "@/lib/luma/addon-manifest";
 import {cineHackExternal,isCineHackManifest} from "@/lib/cinehack";
 import { randomUUID } from "node:crypto";
 import { ownsBackend } from "@/lib/luma/desktop-control";
@@ -65,6 +66,12 @@ async function handle(req: NextRequest) {
       return NextResponse.json(source,{headers:{"Cache-Control":"no-store"}});
     }
     if (req.method === "GET") {
+      if (action === "nuvio-manifest") {
+        const entry=nuvioRepositories.find(item=>item.id===parts[1]);
+        if(!entry)throw new Error("No encontramos ese repositorio.");
+        const address=nuvioManifestUrl(entry.repository);
+        return describeAddonManifest(await providerJson(address,req.signal,new URL(address).origin));
+      }
       if (action === "plex-library") return {connected:!!plexConnection()};
       if (action === "provider-health") return providerHealth()?.snapshot()??{health:[],metrics:[]};
       if (action === "title-logo") {

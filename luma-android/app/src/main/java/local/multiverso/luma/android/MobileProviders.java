@@ -125,11 +125,12 @@ final class MobileProviders {
             if(priority<0||priority>10) throw new IllegalArgumentException("La prioridad debe estar entre 0 y 10.");
             record.put("priority",priority);
         } else {
-            String url = body.getString("url").trim().replaceFirst("^stremio://","https://");
+                String url = body.getString("url").trim().replaceFirst("(?i)^(stremio|nuvio)://","https://");
             if ("stremio".equals(record.optString("kind"))) {
                 HttpUrl manifest = Net.https(url);
                 if (!manifest.encodedPath().endsWith("/manifest.json")) throw new IllegalArgumentException("Usa la dirección manifest.json del complemento.");
-                if (new JSONObject(app.net.get(url,5500)).optString("id").isBlank()) throw new IllegalArgumentException("El manifiesto no es válido.");
+                var check=new JSONObject(app.core().call("addon-manifest-check",new JSONObject(app.net.get(url,5500))));
+                if(check.has("error"))throw new IllegalArgumentException(check.getString("error"));
             } else Net.https(url);
             record.put("url",url).put("enabled",true);
         }

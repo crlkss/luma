@@ -1,5 +1,6 @@
 import {rankSubtitleCandidates,type SubtitleCandidate} from "@/lib/subtitles";
 import {matchesTrackLanguage,trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
+import type {SubSenseSubtitle} from "@/lib/luma/subsense";
 
 export function isSpanishSubtitle(language?:string,title?:string){
   return matchesTrackLanguage("es",trackLanguage(language,title));
@@ -16,7 +17,17 @@ export function spanishTrack<T extends AvailableTrack>(tracks:T[],preferred:stri
 }
 
 export type SonarrSubtitle = Omit<SubtitleCandidate,"id"> & {id:string;source:"sonarr";forced?:boolean};
-export type RemoteSubtitle = SubtitleCandidate | SonarrSubtitle;
+export type RemoteSubtitle = SubtitleCandidate | SonarrSubtitle | SubSenseSubtitle;
+
+export async function listSubSense(imdb:string,playKey:string,signal:AbortSignal):Promise<SubSenseSubtitle[]>{
+  const [type,,season,episode]=playKey.split(":");
+  if(type==="tv"&&(!season||!episode))return [];
+  const params=new URLSearchParams({imdb,...(type==="tv"?{season,episode}:{})});
+  const response=await fetch("/api/subsense?"+params,{signal});
+  if(!response.ok)return [];
+  const {items}=await response.json();
+  return Array.isArray(items)?items:[];
+}
 
 export async function listSonarrSubtitles(imdb:string,playKey:string,signal:AbortSignal):Promise<SonarrSubtitle[]>{
   const [type,,season,episode]=playKey.split(":");
@@ -29,6 +40,9 @@ export async function listSonarrSubtitles(imdb:string,playKey:string,signal:Abor
 }
 
 export function downloadSubtitle(candidate:RemoteSubtitle,signal:AbortSignal){
+  if("source" in candidate&&candidate.source==="subsense")
+    return fetch("/api/subtitles",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({url:candidate.url}),signal});
   return fetch(typeof candidate.id==="string"?"/api/sonarr-subtitles":"/api/opensubtitles",
     {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:candidate.id}),signal});
 }
@@ -65,8 +79,7 @@ export async function findSpanishSubtitle({imdb,playKey,moviehash,preferred,name
     if(text)return subtitlesForEdition(text,candidate,rankedLocal);
   }
   const response=await opensubtitles;
-  if(!response?.ok)return;
-  const {items}=await response.json() as {items:SubtitleCandidate[]};
+  const {items}=response?.ok ? await response.json() as {items:SubtitleCandidate[]} : {items:[]};
   const ranked=rankSubtitleCandidates((items||[]).filter(item=>isSpanishSubtitle(item.language)&&
     !/\b(forced|signs.only|partial|sample|forzado[s]?)\b/i.test(item.release||item.fileName||"")),undefined,{name});
   ranked.sort((a,b)=>Number(b.id===savedId)-Number(a.id===savedId)||Number(!!b.hashMatch)-Number(!!a.hashMatch)||
@@ -74,10 +87,19 @@ export async function findSpanishSubtitle({imdb,playKey,moviehash,preferred,name
   for(const candidate of ranked.slice(0,3)){
     const response=await downloadSubtitle(candidate,signal).catch(()=>null);
     signal.throwIfAborted();
-    if(response?.status===429)return;
+    if(response?.status===429)break;
     if(!response?.ok)continue;
     const text=await response.text().catch(()=>undefined);
     signal.throwIfAborted();
     if(text&&text.length<=3_000_000&&/^WEBVTT\b/.test(text)&&text.includes("-->"))return subtitlesForEdition(text,candidate,ranked);
+  }
+  const subsense=await listSubSense(imdb,playKey,signal).catch(()=>[]);
+  const available=subsense.filter(item=>!item.forced&&isSpanishSubtitle(item.language))
+    .sort((a,b)=>trackLanguagePriority(preferred,b.language)-trackLanguagePriority(preferred,a.language)||
+      Number(!!a.hearingImpaired)-Number(!!b.hearingImpaired));
+  for(const candidate of available.slice(0,3)){
+    const text=await readSubtitle(candidate,signal).catch(()=>undefined);
+    signal.throwIfAborted();
+    if(text)return subtitlesForEdition(text,candidate,available);
   }
 }

@@ -1,3 +1,11 @@
+# Luma 1.0.2
+
+- **SubSense** añade pistas externas al menú de subtítulos de Windows, Android y Android TV. En Windows también sirve como respaldo automático.
+- **Android TV** comparte los perfiles, el catálogo y los ajustes de Luma Android. El mando conserva el foco en los menús y el título destacado ocupa menos espacio.
+- **Complementos Nuvio** admite los compatibles con el protocolo HTTPS. Ajustes → Fuentes muestra los cuatro repositorios de plugins para consultar sus manifiestos.
+
+Esta publicación incluye los cambios de la compilación 1.0.1. El aviso de actualización dirige a la descarga y el sistema pide confirmar la instalación. Si tienes Luma 1.0.0 en TV, puedes abrir la interfaz compartida desde Ajustes o instalar este APK manualmente.
+
 # Luma 1.0.0
 
 - Primera versión estable de Luma Desktop.

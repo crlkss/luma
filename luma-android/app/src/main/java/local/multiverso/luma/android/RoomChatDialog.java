@@ -77,6 +77,11 @@ final class RoomChatDialog {
             }catch(Exception ignored){}
         });
         dialog.setContentView(web);
+        boolean television=activity.getIntent().getBooleanExtra("television",false);
+        if(television){
+            dialog.setOnKeyListener((window,code,event)->TvRemote.dispatch(web,event));
+            web.requestFocus();
+        }
         dialog.setOnDismissListener(ignored->{web.stopLoading();web.destroy();});
         dialog.show();
         Window window=dialog.getWindow();
@@ -89,7 +94,7 @@ final class RoomChatDialog {
                 Math.min(Math.round(height*.8f),PlayerControls.dp(activity,520)));
             window.setGravity(width>height?Gravity.RIGHT|Gravity.CENTER_VERTICAL:Gravity.CENTER);
         }
-        web.loadUrl(ORIGIN+"/luma-room.html");
+        web.loadUrl(ORIGIN+"/luma-room.html"+(television?"?tv=1":""));
         return dialog;
     }
 }

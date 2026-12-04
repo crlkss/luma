@@ -4,6 +4,9 @@ import {cineHackExternal} from "@desktop/cinehack";
 import { sourceMetadata } from "@desktop/source-metadata";
 import { trackLanguage } from "@desktop/track-language.cjs";
 import {plexChild, plexEditions, plexMatches} from "@desktop/luma/plex";
+import {describeAddonManifest, requireHttpAddon, nuvioManifestUrl, nuvioRepositories} from "@desktop/luma/addon-manifest";
+import {subsenseItems, subsenseRequest} from "@desktop/luma/subsense";
+import {subtitleVtt} from "@desktop/subtitles";
 import { playbackSourceLabel } from "@desktop/luma/playback-labels";
 import { latestByTitle, isFinished } from "@desktop/watch-progress";
 import { tasteSeeds, recommendationRows } from "@desktop/recommendations";
@@ -18,6 +21,20 @@ Object.assign(globalThis, {
         const args = JSON.parse(json);
         let result;
         switch (name) {
+            case "subsense-request": result=subsenseRequest(args[0],args[1]??undefined,args[2]??undefined)??null;break;
+            case "subsense-items": result=subsenseItems(args[0]).filter(item=>!item.forced);break;
+            case "subtitle-vtt": result=subtitleVtt(args[0]);break;
+            case "nuvio-repository": {
+                const entry=nuvioRepositories.find(item=>item.id===args[0]);
+                result=entry?nuvioManifestUrl(entry.repository):null;
+                break;
+            }
+            case "addon-manifest-info": result=describeAddonManifest(args[0]);break;
+            case "addon-manifest-check": {
+                try { result=requireHttpAddon(args[0]); }
+                catch(error){result={error:(error as Error).message};}
+                break;
+            }
             case "track-languages": result = args[0].map(({language,label})=>trackLanguage(language,label)); break;
             case "plex-matches": result=plexMatches(args[0],args[1]);break;
             case "plex-child": result=plexChild(args[0],args[1],args[2],args[3]??undefined)??null;break;

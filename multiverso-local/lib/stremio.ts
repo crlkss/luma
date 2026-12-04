@@ -1,30 +1,21 @@
 import { httpUrl, providerJson } from "./security";
 import { ProviderConfig } from "./types";
+import { requireHttpAddon } from "./luma/addon-manifest";
 export type Resource = "catalog" | "meta" | "stream" | "subtitles";
 export function parseManifestUrl(value: string) {
   let url: URL;
   try {
-    url = httpUrl(value.trim().replace(/^stremio:\/\//i, "https://"));
+    url = httpUrl(value.trim().replace(/^(?:stremio|nuvio):\/\//i, "https://"));
   } catch {
-    throw new Error("Introduce un enlace HTTP, HTTPS o Stremio válido, sin credenciales en el dominio.");
+    throw new Error("Introduce un enlace de complemento válido, sin credenciales en el dominio.");
   }
   if (!url.pathname.endsWith("/manifest.json") || url.hash) {
     throw new Error("Introduce el enlace del manifiesto del complemento (manifest.json).");
   }
   return url;
 }
-export function validateManifest(manifest: any) {
-  if (manifest?.scrapers && !manifest.resources) {
-    throw new Error("Este enlace es un complemento JavaScript de Nuvio. Prisma necesita un manifiesto de Stremio.");
-  }
-  if (typeof manifest?.id !== "string" || !manifest.id ||
-      !Array.isArray(manifest.types) || !manifest.types.length ||
-      !Array.isArray(manifest.resources) || !manifest.resources.length) {
-    throw new Error("El proveedor no devolvió un manifiesto Stremio válido.");
-  }
-  if (manifest.behaviorHints?.configurationRequired) {
-    throw new Error("Configura el complemento en su sitio y pega tu enlace personal.");
-  }
+export function validateManifest(manifest: unknown) {
+  return requireHttpAddon(manifest);
 }
 export function supports(
   manifest: any,

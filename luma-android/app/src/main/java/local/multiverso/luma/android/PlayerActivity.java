@@ -81,6 +81,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private Uri source,subtitle,subtitleOriginal,audio;
     private String externalSubtitleLanguage;
     private java.io.File adjustedSubtitle;
+    private java.io.File subsenseSubtitle;
+    private String subsenseSelection="";
+    private JSONArray subsenseTracks;
     private String activeProfile, key, host;
     private long firstFrameSince,lastSaved,roomAt,skipTarget;
     private InitialMediaTransfer initialTransfer;
@@ -270,7 +273,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }
         icon(secondaryControls,"tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
         icon(secondaryControls,"subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
-        if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+        if(!television&&getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             icon(secondaryControls,"pip","Ventana flotante",this::pip);
         icon(secondaryControls,"expand","Pantalla y calidad",this::displayOptions);
         toolbar.addView(primaryControls);
@@ -1064,6 +1067,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(player!=null){player.release();player=null;}
         if(torrent!=null){app.artwork.execute(torrent::close);torrent=null;}
         if(adjustedSubtitle!=null)adjustedSubtitle.delete();
+        if(subsenseSubtitle!=null)subsenseSubtitle.delete();
         super.onDestroy();
     }
 
@@ -1126,11 +1130,21 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void menu(String title,java.util.List<PlayerControls.Choice> choices){
         trackMenuRequest++;
         if(activeMenu!=null)activeMenu.dismiss();
+        View previousFocus=getCurrentFocus();
         boolean top=title.equals("Conexión y fuentes")||title.equals("Información de reproducción");
         Dialog dialog=PlayerControls.menu(this,title,choices,top?actions:transport,top);
         activeMenu=dialog;
         handler.removeCallbacks(hideControls);
-        dialog.setOnDismissListener(window->{if(activeMenu==dialog){activeMenu=null;scheduleHide();}});
+        dialog.setOnDismissListener(window->{
+            if(activeMenu==dialog){
+                activeMenu=null;
+                if(television){
+                    if(previousFocus!=null&&previousFocus.isShown())previousFocus.requestFocus();
+                    else playButton.requestFocus();
+                }
+                scheduleHide();
+            }
+        });
     }
 
     private void displayOptions(){
@@ -1138,14 +1152,14 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         var options=new java.util.ArrayList<PlayerControls.Choice>();
         options.add(new PlayerControls.Choice("Calidad de vídeo",false,()->tracks(C.TRACK_TYPE_VIDEO)));
         boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
-        options.add(new PlayerControls.Choice(landscape?"Girar a vertical":"Girar a horizontal",false,
+        if(!television)options.add(new PlayerControls.Choice(landscape?"Girar a vertical":"Girar a horizontal",false,
             ()->setRequestedOrientation(landscape?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT:
                 android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)));
         int fit=androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT;
         int fill=androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
         boolean zoom=surface.getResizeMode()==fill;
         options.add(new PlayerControls.Choice(zoom?"Ajustar imagen":"Llenar pantalla",false,()->surface.setResizeMode(zoom?fit:fill)));
-        options.add(new PlayerControls.Choice("Bloquear controles",false,this::toggleLock));
+        if(!television)options.add(new PlayerControls.Choice("Bloquear controles",false,this::toggleLock));
         menu("Pantalla y calidad",options);
     }
 
@@ -1281,6 +1295,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private void clearEditionTracks(){
         audio=null;subtitle=null;subtitleOriginal=null;
+        subsenseTracks=null;
+        subsenseSelection="";
+        if(subsenseSubtitle!=null){subsenseSubtitle.delete();subsenseSubtitle=null;}
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverrides().build());
     }
 
@@ -1381,6 +1398,18 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 choices.add(new PlayerControls.Choice(title,"Fuente externa",candidate.equals(subtitleOriginal)&&!disabled,
                     ()->selectSubtitle(candidate,code)));
             }
+            if(media.optString("imdb").matches("tt[0-9]{7,10}")&&(season>=0&&episode>=1||"movie".equals(media.optString("type")))){
+                if(subsenseTracks==null)choices.add(new PlayerControls.Choice("Buscar con SubSense",false,
+                    this::findSubSense));
+                else for(int i=0;i<subsenseTracks.length();i++){
+                    JSONObject entry=subsenseTracks.optJSONObject(i);
+                    if(entry==null||entry.optBoolean("forced"))continue;
+                    String language=entry.optString("language");
+                    choices.add(new PlayerControls.Choice(trackName(language),entry.optString("release","SubSense"),
+                        entry.optString("id").equals(subsenseSelection)&&subsenseSubtitle!=null&&
+                            Uri.fromFile(subsenseSubtitle).equals(subtitleOriginal)&&!disabled,()->loadSubSense(entry)));
+                }
+            }
         }
         if(!video)choices.add(new PlayerControls.Choice(text?"Cargar subtítulos desde enlace":"Cargar audio desde enlace",false,()->attachment(text)));
         if(text&&subtitleOriginal!=null){
@@ -1392,6 +1421,60 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(!video&&!text&&audio!=null)choices.add(new PlayerControls.Choice("Quitar audio externo",false,
             ()->{audio=null;load(player.getCurrentPosition(),player.getPlayWhenReady());}));
         menu(video?"Calidad de vídeo":text?"Subtítulos":"Audio",choices);
+    }
+
+    private void findSubSense(){
+        String imdb=media.optString("imdb"), currentKey=key;
+        int currentSeason=season,currentEpisode=episode, request=++trackMenuRequest;
+        Toast.makeText(this,"Consultando SubSense…",Toast.LENGTH_SHORT).show();
+        app.io.execute(()->{
+            JSONArray found=null;
+            try{
+                Object address=new JSONArray("["+app.core().call("subsense-request",imdb,
+                    currentSeason<0?null:Integer.toString(currentSeason),currentEpisode<0?null:Integer.toString(currentEpisode))+"]").get(0);
+                if(address instanceof String endpoint){
+                    JSONObject payload=new JSONObject(app.net.get(endpoint,4500));
+                    found=new JSONArray(app.core().call("subsense-items",payload));
+                }
+            }catch(Exception ignored){}
+            JSONArray results=found;
+            runOnUiThread(()->{
+                if(player==null||isFinishing()||!currentKey.equals(key)||request!=trackMenuRequest)return;
+                if(results==null||results.length()==0){
+                    Toast.makeText(this,"SubSense no devolvió subtítulos disponibles.",Toast.LENGTH_SHORT).show();
+                }else subsenseTracks=results;
+                tracks(C.TRACK_TYPE_TEXT);
+            });
+        });
+    }
+
+    private void loadSubSense(JSONObject entry){
+        int generation=sourceGeneration, request=++trackMenuRequest;
+        String address=entry.optString("url"), language=entry.optString("language"), id=entry.optString("id");
+        app.io.execute(()->{
+            java.io.File file=null;
+            try{
+                String raw=app.net.getSubtitle(address,6500);
+                String vtt=new JSONArray("["+app.core().call("subtitle-vtt",raw)+"]").getString(0);
+                if(!vtt.contains("-->"))throw new java.io.IOException("Subtítulo vacío");
+                file=java.io.File.createTempFile("luma-subsense-",".vtt",getCacheDir());
+                java.nio.file.Files.write(file.toPath(),vtt.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                java.io.File ready=file;
+                runOnUiThread(()->{
+                    if(player==null||isFinishing()||generation!=sourceGeneration||request!=trackMenuRequest){ready.delete();return;}
+                    if(subsenseSubtitle!=null)subsenseSubtitle.delete();
+                    subsenseSubtitle=ready;
+                    subsenseSelection=id;
+                    selectSubtitle(Uri.fromFile(ready),language);
+                });
+            }catch(Exception error){
+                if(file!=null)file.delete();
+                runOnUiThread(()->{
+                    if(!isFinishing()&&generation==sourceGeneration&&request==trackMenuRequest)
+                        Toast.makeText(this,"No se pudo cargar el subtítulo de SubSense.",Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
     }
 
     private void attachment(boolean text){
@@ -1427,7 +1510,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             app.io.execute(()->{
                 java.io.File adjusted=null;
                 try{
-                    String text=app.net.get(original.toString(),5000);
+                    String text=subsenseSubtitle!=null&&Uri.fromFile(subsenseSubtitle).equals(original)
+                        ?new String(java.nio.file.Files.readAllBytes(subsenseSubtitle.toPath()),java.nio.charset.StandardCharsets.UTF_8)
+                        :app.net.get(original.toString(),5000);
                     String extension=MimeTypes.TEXT_VTT.equals(subtitleMimeType(original))?".vtt":".srt";
                     adjusted=java.io.File.createTempFile("luma-subtitle-",extension,getCacheDir());
                     try(var output=new java.io.FileOutputStream(adjusted)){

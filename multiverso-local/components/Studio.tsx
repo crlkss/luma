@@ -10,6 +10,7 @@ import {chatSound} from "@/lib/luma/chat";
 import type {SharedEpisode} from "@/lib/luma/social-client";
 import SetupGuide from "./SetupGuide";
 import LumaReleaseSetting, {LumaReleaseNotice, useReleaseNotice} from "./LumaReleaseSetting";
+import NuvioRepositories from "./NuvioRepositories";
 import LumaLibrarySetting from "./LumaLibrarySetting";
 import RecommendationShelves from "./RecommendationShelves";
 import GlobalSearch from "./GlobalSearch";
@@ -1097,6 +1098,13 @@ export default function Studio() {
     }catch(error){notify((error as Error).message);}
   }
   const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen, !setupGuide && !panel && !playing && !selected);
+  const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
+  async function renewMetadata(){
+    try {
+      await api("refresh",{});
+      notify("Caché invalidada. Se actualizará al abrir una experiencia.");
+    } catch(e){notify((e as Error).message);}
+  }
   if(!profileChosen&&profilesLoaded)return <><WindowControls standalone/><ProfilePicker initial profiles={profiles} active={profile}
     onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/></>;
   if(!profilesLoaded&&!toast)return <main className="startup-loading"><WindowControls standalone/><span role="status" aria-label="Cargando"/></main>;
@@ -1553,6 +1561,15 @@ export default function Studio() {
             <button className="secondary" onClick={()=>setPanel("library")}><FolderOpen size={16}/> Mi biblioteca</button>
             <button className="secondary" onClick={()=>setPanel("references")}><ArrowUpRight size={16}/> Referencias</button>
           </div>
+          {television?<details className="settings-add-source tv-settings-status">
+            <summary>Estado de Luma y novedades</summary>
+            <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)}/>
+            <div className="tv-system-status">
+              <span>{status?.tmdb?"TMDB conectado":"Cinemeta · Sin cuenta"}</span>
+              <span>{providers.filter(p=>p.enabled).length} fuentes activas</span>
+            </div>
+            <button type="button" className="secondary" onClick={renewMetadata}><RefreshCw size={16}/> Renovar metadatos</button>
+          </details>:<>
           <h3>Estado de Luma</h3>
           <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)}/>
           <div className="settings-summary">
@@ -1580,21 +1597,10 @@ export default function Studio() {
             México. Los metadatos se renuevan al consultarlos tras 6 horas;
             puedes forzar su renovación.
           </p>
-          <button
-            className="secondary"
-            onClick={async () => {
-              try {
-                await api("refresh", {});
-                notify(
-                  "Caché invalidada. Se actualizará al abrir una experiencia.",
-                );
-              } catch (e) {
-                notify((e as Error).message);
-              }
-            }}
-          >
+          <button className="secondary" onClick={renewMetadata}>
             <RefreshCw size={16} /> Renovar metadatos
           </button>
+          </>}
           </section>
           <section className="settings-section" id="settings-languages" hidden={settingsTab!=="languages"}>
             <TrackSettingsForm key={profile} profile={profile}/>
@@ -1603,6 +1609,7 @@ export default function Studio() {
             <LumaLibrarySetting progress={progress}/>
           </section>
           <section className="settings-section" id="settings-sources" hidden={settingsTab!=="sources"}>
+          <NuvioRepositories/>
           <div className="settings-sources-header"><h3>Conectores</h3>
             <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar conectores" placeholder="Filtrar conectores" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
           </div>
@@ -1675,8 +1682,6 @@ export default function Studio() {
             ))}
             {!visibleProviders.length&&<p role="status">{sourceFilter?"No hay conectores con ese nombre.":"Todavía no hay conectores."}</p>}
           </div>
-          <p className="muted">Los complementos de Nuvio que usan scripts se instalan desde Nuvio.
-            Para usar una fuente en Luma, necesitas su enlace de Stremio.</p>
           <details className="settings-add-source">
           <summary>Añadir un conector</summary>
           <form
@@ -1718,7 +1723,7 @@ export default function Studio() {
                 Tipo
                 <select name="kind">
                   <option value="direct">HTTP / HTTPS directo</option>
-                  <option value="stremio">Complemento Stremio</option>
+                  <option value="stremio">Complemento HTTP · Stremio o Nuvio</option>
                   <option value="prowlarr">Prowlarr · servidor propio</option>
                   <option value="catalog-http">Catálogo HTTP autorizado</option>
                   <option value="realdebrid">Real-Debrid · enlace</option>

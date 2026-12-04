@@ -45,6 +45,12 @@ final class MobileApi {
 
     private Object get(String route,List<String> parts,Uri uri) throws Exception {
         return switch(route) {
+            case "nuvio-manifest" -> {
+                if(parts.size()!=3)throw new NoSuchElementException("No encontramos ese repositorio.");
+                String address=new JSONArray("["+app.core().call("nuvio-repository",parts.get(2))+"]").optString(0,"");
+                if(address.isBlank()||"null".equals(address))throw new NoSuchElementException("No encontramos ese repositorio.");
+                yield new JSONObject(app.core().call("addon-manifest-info",new JSONObject(app.net.get(address,5500))));
+            }
             case "installed-release" -> {
                 var info=context.getPackageManager().getPackageInfo(context.getPackageName(),0);
                 yield new JSONObject().put("version",info.versionName).put("updatedAt",

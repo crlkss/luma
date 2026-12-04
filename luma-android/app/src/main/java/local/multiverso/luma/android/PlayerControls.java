@@ -32,8 +32,9 @@ final class PlayerControls {
         Drawable background=shape(context,color,radius);
         if(context instanceof Activity activity&&activity.getIntent().getBooleanExtra("television",false)){
             view.setFocusable(true);
-            var focused=shape(context,0xd94c4c4c,radius);
-            focused.setStroke(dp(context,2),Color.WHITE);
+            boolean light=Color.alpha(color)>200&&Color.red(color)>210;
+            var focused=shape(context,light?color:0xd94c4c4c,radius);
+            focused.setStroke(dp(context,2),light?0xff404040:Color.WHITE);
             var states=new StateListDrawable();
             states.addState(new int[]{android.R.attr.state_focused},focused);
             states.addState(new int[0],background);
@@ -184,6 +185,7 @@ final class PlayerControls {
     }
 
     static Dialog menu(Activity activity, String title, List<Choice> options, View anchor, boolean top) {
+        boolean television=activity.getIntent().getBooleanExtra("television",false);
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = new LinearLayout(activity);
@@ -195,11 +197,12 @@ final class PlayerControls {
 
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading = label(activity, title, 16, true);
+        TextView heading = label(activity, title, television?18:16, true);
         heading.setAccessibilityHeading(true);
         heading.setPadding(dp(activity, 9), 0, 0, 0);
         header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(new Icon(activity, "close", "Cerrar", dialog::dismiss),
+        var close=new Icon(activity, "close", "Cerrar", dialog::dismiss);
+        header.addView(close,
             new LinearLayout.LayoutParams(dp(activity, 46), dp(activity, 46)));
         panel.addView(header, new LinearLayout.LayoutParams(-1, -2));
         View divider=new View(activity);
@@ -213,19 +216,20 @@ final class PlayerControls {
         LinearLayout rows = new LinearLayout(activity);
         rows.setOrientation(LinearLayout.VERTICAL);
         View selected = null;
+        View firstAction = null;
         for (Choice option : options) {
             LinearLayout row=new LinearLayout(activity);
             row.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8));
-            row.setMinimumHeight(dp(activity, 46));
+            row.setMinimumHeight(dp(activity, television?51:46));
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setSelected(option.selected());
             LinearLayout copy=new LinearLayout(activity);
             copy.setOrientation(LinearLayout.VERTICAL);
-            TextView titleView=label(activity,option.text(),14,option.selected()||!option.detail().isBlank());
+            TextView titleView=label(activity,option.text(),television?16:14,option.selected()||!option.detail().isBlank());
             titleView.setTextColor(option.selected()?0xff121212:0xffededee);
             copy.addView(titleView);
             if(!option.detail().isBlank()){
-                TextView detail=label(activity,option.detail(),12,false);
+                TextView detail=label(activity,option.detail(),television?13:12,false);
                 detail.setTextColor(option.selected()?0xff424247:0xffb4b4bb);
                 detail.setMaxLines(4);
                 detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -256,6 +260,7 @@ final class PlayerControls {
                 selected = row;
             }
             if(option.action()!=null){
+                if(firstAction==null)firstAction=row;
                 pressable(row, option.selected() ? 0xfff2f2f2 : Color.TRANSPARENT, 10);
                 row.setOnClickListener(view -> {
                     dialog.dismiss();
@@ -271,7 +276,7 @@ final class PlayerControls {
         int maxPanel = Math.min(Math.round(availableHeight * .72f), availableHeight - gap - dp(activity, 12));
         int scrollHeight = Math.max(dp(activity, 86), maxPanel - dp(activity, 68));
         scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
-        int width=Math.max(dp(activity,120),Math.min(dp(activity,410),content.getWidth()-dp(activity,28)));
+        int width=Math.max(dp(activity,120),Math.min(dp(activity,television?460:410),content.getWidth()-dp(activity,28)));
         rows.measure(View.MeasureSpec.makeMeasureSpec(width-dp(activity,14),View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(scrollHeight,rows.getMeasuredHeight())));
@@ -298,6 +303,10 @@ final class PlayerControls {
             scroll.post(() -> {
                 if (active.getBottom() > scroll.getHeight()) scroll.scrollTo(0, active.getTop() - scroll.getHeight() / 3);
             });
+        }
+        if(television){
+            View initial=selected!=null&&selected.isFocusable()?selected:firstAction!=null?firstAction:close;
+            scroll.post(initial::requestFocus);
         }
         if (ValueAnimator.areAnimatorsEnabled()) {
             panel.setAlpha(0);

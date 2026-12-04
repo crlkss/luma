@@ -8,15 +8,11 @@ La sincronización automática de subtítulos por voz, las miniaturas al mover l
 
 ## Android TV
 
-El mismo APK incluye la actividad de televisión y el acceso desde el lanzador
-de Android TV. Jetpack Compose para TV adapta el selector de perfiles, el
-catálogo, Continuar viendo, Mi lista, la búsqueda y las pantallas de episodios
-y fuentes al mando. Comparte el catálogo, Plex y el progreso del perfil con
-la app. Los controles de Media3 admiten los botones de reproducción del mando
-y conservan las pistas y los subtítulos del reproductor de Android.
-
-Los ajustes avanzados y las funciones sociales conservan la interfaz compartida
-de Android, accesible desde Ajustes en TV.
+El mismo APK abre la interfaz de Luma desde el lanzador de Android TV. Los
+perfiles, el catálogo, las fichas, los ajustes y los menús sociales usan los
+componentes de Android. En TV se adaptan la escala, los márgenes, el foco y la
+navegación con el mando. Media3 conserva los controles y subtítulos de Android,
+con foco visible en los menús y soporte para los botones multimedia del mando.
 
 ## Compilar
 

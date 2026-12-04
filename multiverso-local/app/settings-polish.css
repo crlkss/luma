@@ -92,6 +92,10 @@ dialog.modal.prisma-settings-modal[open] { display: grid; }
 .prisma-settings-modal .track-setting-field > span { font-size: 13px; color: #bdbdc6; }
 .settings-sources-header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .settings-sources-header h3 { margin: 0; }
+.nuvio-repositories h4 { margin: 16px 0 6px; }
+.nuvio-repositories ul { padding: 0; margin: 0; list-style: none; }
+.nuvio-repositories li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #ffffff16; }
+.nuvio-repositories li small { display: block; color: #c0c0c6; margin-top: 4px; }
 .prisma-settings-modal .settings-filter {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding-inline: 9px;
   border: 1px solid #ffffff22; border-radius: 9px; color: #aaaab2;

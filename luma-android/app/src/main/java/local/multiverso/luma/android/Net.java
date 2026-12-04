@@ -51,6 +51,10 @@ final class Net {
         return read(new Request.Builder().url(https(url)).build(),timeout);
     }
 
+    String getSubtitle(String url, int timeout) throws IOException {
+        return read(client,new Request.Builder().url(https(url)).build(),timeout,3_000_000L);
+    }
+
     JSONObject rpc(String endpoint, String publicKey, JSONObject payload) throws Exception {
         JSONObject wrapper = new JSONObject().put("request", payload);
         Request request = new Request.Builder().url(https(endpoint))
@@ -79,6 +83,10 @@ final class Net {
     }
 
     private String read(OkHttpClient transport, Request request, int timeout) throws IOException {
+        return read(transport,request,timeout,16L*1024*1024);
+    }
+
+    private String read(OkHttpClient transport, Request request, int timeout, long maximum) throws IOException {
         var call = transport.newCall(request);
         call.timeout().timeout(Math.max(500, timeout), TimeUnit.MILLISECONDS);
         try (var response = call.execute()) {
@@ -86,7 +94,6 @@ final class Net {
                 throw new IOException("El servicio respondió " + response.code());
             }
             var source = response.body().source();
-            long maximum = 16L * 1024 * 1024;
             if (response.body().contentLength() > maximum || source.request(maximum + 1)) {
                 throw new IOException("Respuesta demasiado grande");
             }
