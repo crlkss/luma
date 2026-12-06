@@ -142,8 +142,8 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
 .luma-tv dialog.tv-text-keyboard {
   width: min(430px, 76vw);
   max-height: 66dvh;
-  padding: clamp(13px, .9vw, 17px);
-  gap: 8px;
+  padding: clamp(22px, 1.25vw, 28px);
+  gap: 10px;
   border: 1px solid #ffffff1c;
   border-radius: 18px;
   background: linear-gradient(155deg, #202023 0%, #151517 68%, #111113 100%);
@@ -151,8 +151,8 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   box-shadow: 0 22px 70px #000a, inset 0 1px #ffffff0a;
 }
 .luma-tv dialog.tv-text-keyboard[data-keyboard-mode=numeric] { width: min(300px, 72vw); }
-.luma-tv dialog.tv-text-keyboard h2 { margin: 0 0 1px; font-size: clamp(18px, 1.35vw, 23px); }
-.luma-tv .tv-text-keyboard-label { margin: 0 0 -4px; color: #a8a8ad; font-size: 12px; }
+.luma-tv dialog.tv-text-keyboard h2 { margin: 0 0 4px; font-size: clamp(18px, 1.35vw, 23px); }
+.luma-tv .tv-text-keyboard-label { margin: 0 0 1px; color: #a8a8ad; font-size: 12px; }
 .luma-tv .tv-text-keyboard-preview {
   min-height: 44px;
   max-height: 64px;
@@ -236,11 +236,11 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   font-size: 17px;
 }
 @media (max-height: 720px) {
-  .luma-tv dialog.tv-text-keyboard { max-height: 76dvh; padding: 10px; gap: 6px; }
+  .luma-tv dialog.tv-text-keyboard { max-height: 78dvh; padding: 16px; gap: 7px; }
   .luma-tv .tv-text-keyboard-grid { gap: 3px; }
   .luma-tv .tv-text-keyboard-grid button,
-  .luma-tv .tv-text-keyboard-actions button { min-height: 34px; }
-  .luma-tv .tv-text-keyboard[data-keyboard-mode=numeric] .tv-text-keyboard-grid button { min-height: 40px; }
+  .luma-tv .tv-text-keyboard-actions button { min-height: 30px; }
+  .luma-tv .tv-text-keyboard[data-keyboard-mode=numeric] .tv-text-keyboard-grid button { min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .luma-tv .tv-text-keyboard-grid button,

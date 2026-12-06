@@ -1,3 +1,9 @@
+# Luma 1.0.11
+
+- Android y Android TV: el teclado muestra en vivo el texto que escribes y responde al OK del mando y a teclados físicos. El PIN de cuatro dígitos se ve mientras lo introduces; otras contraseñas siguen ocultas.
+- Teclado de TV más compacto, con espacio interno mejorado, copiar y pegar, y foco visible en cada tecla.
+- En Android TV, las filas grandes del catálogo se cargan a petición para evitar cierres al entrar al perfil.
+
 # Luma 1.0.10
 
 - Android y Android TV: se corrige la detección de mandos/teclados Leanback para mostrar el teclado al enfocar campos y al confirmar con OK.
