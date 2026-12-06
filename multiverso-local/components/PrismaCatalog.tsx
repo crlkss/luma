@@ -223,9 +223,17 @@ type Pagination = {more: boolean; loading: boolean; error?: string; load: () => 
 export function CatalogContinuation({more,loading,error,load,unit="títulos",page}:Pagination&{unit?:string;page?:number}){
   const sentinel=useRef<HTMLDivElement>(null);
   const [manual,setManual]=useState(false);
+  const [television,setTelevision]=useState(()=>typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv"));
   const next=useRef(load);
   next.current=load;
   useEffect(()=>{
+    const update=()=>setTelevision(document.documentElement.classList.contains("luma-tv"));
+    document.addEventListener("luma-tv-mode",update);
+    update();
+    return()=>document.removeEventListener("luma-tv-mode",update);
+  },[]);
+  useEffect(()=>{
+    if(television){setManual(true);return;}
     if(typeof IntersectionObserver==="undefined"){
       setManual(true);
       return;
@@ -239,11 +247,11 @@ export function CatalogContinuation({more,loading,error,load,unit="títulos",pag
     },{rootMargin:"0px 0px 420px"});
     observer.observe(sentinel.current);
     return()=>observer.disconnect();
-  },[more,loading,error,page]);
+  },[more,loading,error,page,television]);
   if(!more)return null;
   return <div className="prisma-more" ref={sentinel} aria-live="polite">
     {loading?`Cargando más ${unit}…`:error?<><span>{error}</span><button className="secondary" onClick={load}>Reintentar</button></>:
-      manual?<button className="secondary" onClick={load}>Cargar más {unit}</button>:null}
+      (manual||television)?<button className="secondary" onClick={load}>Cargar más {unit}</button>:null}
   </div>;
 }
 

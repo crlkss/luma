@@ -1,3 +1,5 @@
+import {native} from "./native";
+
 type Direction="left"|"right"|"up"|"down"|"select";
 type Candidate={node:HTMLElement; rect:DOMRect};
 
@@ -5,7 +7,6 @@ const controls="button:not(:disabled), a[href], input:not([type=hidden]):not(:di
 const rows=".prisma-shelf-window,.home-continue ul,.prisma-nav,.profile-choices";
 const initial="[data-tv-initial],.profile-unlock input,.profile-editor input,.profile-choices .profile-enter,.prisma-nav-links [aria-current=page],.android-player-back";
 const shelfSelector=".prisma-cinema-shelves > .prisma-shelf";
-const suppressedFocus=new WeakSet<HTMLElement>();
 
 function scope():ParentNode {
     return Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1)
@@ -106,13 +107,52 @@ function chooseOption(select:HTMLSelectElement) {
 function openKeyboard(input:HTMLInputElement|HTMLTextAreaElement){
     if(document.querySelector("dialog.tv-text-keyboard[open]"))return;
     const previousInputMode=input.inputMode;
+    const numeric=input instanceof HTMLInputElement&&(
+        input.type==="number"||["numeric","decimal","tel"].includes(input.inputMode)
+    );
     input.inputMode="none";
     const dialog=document.createElement("dialog");
     dialog.className="tv-choice-menu tv-text-keyboard";
+    if(numeric)dialog.dataset.keyboardMode="numeric";
     dialog.setAttribute("aria-label","Teclado");
     const title=document.createElement("h2");
-    title.textContent="Escribir";
+    title.textContent=numeric&&input.closest(".profile-unlock")?"PIN del perfil":"Escribir";
     dialog.append(title);
+    const previewLabel=document.createElement("p");
+    previewLabel.className="tv-text-keyboard-label";
+    previewLabel.textContent="Lo que escribes";
+    dialog.append(previewLabel);
+    const preview=document.createElement("div");
+    preview.className="tv-text-keyboard-preview";
+    preview.dataset.placeholder="Escribe aquí…";
+    preview.setAttribute("role","status");
+    preview.setAttribute("aria-label","Texto que estás escribiendo");
+    const renderPreview=()=>{
+        const value=input.value;
+        const start=Math.max(0,Math.min(value.length,input.selectionStart??value.length));
+        const end=Math.max(start,Math.min(value.length,input.selectionEnd??start));
+        // A four-digit profile PIN is intentionally visible while it is entered;
+        // other password fields (API keys, account passwords, etc.) stay masked.
+        const visiblePin=input.inputMode==="numeric"&&input.maxLength===4&&value.length<=4;
+        const visible=input.type==="password"&&!visiblePin?"•".repeat(value.length):value;
+        const before=document.createElement("span");
+        before.textContent=visible.slice(0,start);
+        const selection=document.createElement("span");
+        selection.className="tv-text-keyboard-selection";
+        selection.textContent=visible.slice(start,end);
+        const caret=document.createElement("span");
+        caret.className="tv-text-keyboard-caret";
+        caret.textContent="|";
+        const after=document.createElement("span");
+        after.textContent=visible.slice(end);
+        preview.replaceChildren(before,selection,caret,after);
+        preview.dataset.empty=String(!value);
+    };
+    renderPreview();
+    const refreshPreview=()=>renderPreview();
+    input.addEventListener("input",refreshPreview);
+    input.addEventListener("select",refreshPreview);
+    dialog.append(preview);
     const grid=document.createElement("div");
     grid.className="tv-text-keyboard-grid";
     const setValue=(value:string)=>{
@@ -121,22 +161,29 @@ function openKeyboard(input:HTMLInputElement|HTMLTextAreaElement){
         input.dispatchEvent(new Event("input",{bubbles:true}));
     };
     const insert=(value:string)=>{
-        input.focus({preventScroll:true});
-        if(input instanceof HTMLInputElement&&input.type==="number"){
-            setValue(input.value+value);
+        const normalized=numeric?value.replace(/\D/g,""):value;
+        if(!normalized)return;
+        if(input instanceof HTMLInputElement&&["number","email"].includes(input.type)){
+            const max=input.maxLength>0?input.maxLength:20_000;
+            setValue((input.value+normalized).slice(0,max));
             return;
         }
         const start=input.selectionStart??input.value.length;
         const end=input.selectionEnd??start;
-        input.setRangeText(value,start,end,"end");
+        const max=input.maxLength>0?input.maxLength:20_000;
+        const available=Math.max(0,max-(input.value.length-(end-start)));
+        const next=normalized.slice(0,available);
+        if(!next)return;
+        input.setRangeText(next,start,end,"end");
         input.dispatchEvent(new Event("input",{bubbles:true}));
     };
     let uppercase=false;
     const characterKeys:Array<{button:HTMLButtonElement;value:string}>=[];
-    const keys=input instanceof HTMLInputElement&&input.type==="number"?"0123456789.-":"1234567890qwertyuiopasdfghjklzxcvbnm-._:/?&=+@%#~";
+    const keys=numeric?"1234567890":"1234567890qwertyuiopasdfghjklzxcvbnm-._:/?&=+@%#~";
     for(const key of keys){
         const button=document.createElement("button");
         button.type="button";button.className="btn secondary";button.textContent=key;
+        if(characterKeys.length===0)button.dataset.tvInitial="";
         const entry={button,value:key};
         characterKeys.push(entry);
         button.onclick=()=>insert(uppercase&&/^[a-z]$/.test(key)?key.toUpperCase():key);
@@ -145,14 +192,33 @@ function openKeyboard(input:HTMLInputElement|HTMLTextAreaElement){
     dialog.append(grid);
     const actions=document.createElement("div");
     actions.className="tv-text-keyboard-actions";
-    for(const [label,action] of [
+    const copy=async()=>{
+        const start=input.selectionStart??0,end=input.selectionEnd??0;
+        const text=start!==end?input.value.slice(start,end):input.value;
+        if(!text){preview.dataset.message="No hay texto para copiar";return;}
+        try{await native.writeClipboard({text});preview.dataset.message="Copiado";}
+        catch{try{await navigator.clipboard.writeText(text);preview.dataset.message="Copiado";}
+            catch{preview.dataset.message="No se pudo copiar";}}
+    };
+    const paste=async()=>{
+        try{
+            let value=(await native.readClipboard()).text||"";
+            if(!value)value=await navigator.clipboard.readText();
+            if(numeric)value=value.replace(/\D/g,"");
+            if(value)insert(value);
+            preview.dataset.message=value?"Pegado":"El portapapeles está vacío";
+        }catch{preview.dataset.message="No se pudo pegar";}
+    };
+    const actionsToAdd:Array<readonly [string,()=>void]>=[
         ["Mayús",()=>{
             uppercase=!uppercase;
             for(const entry of characterKeys)entry.button.textContent=uppercase&&/^[a-z]$/.test(entry.value)?entry.value.toUpperCase():entry.value;
+            const shift=actions.querySelector<HTMLButtonElement>("[data-keyboard-shift]");
+            shift?.setAttribute("aria-pressed",String(uppercase));
         }],
         ["Espacio",()=>insert(" ")],
         ["Borrar",()=>{
-            if(input instanceof HTMLInputElement&&input.type==="number"){
+            if(input instanceof HTMLInputElement&&["number","email"].includes(input.type)){
                 setValue(input.value.slice(0,-1));
                 return;
             }
@@ -162,31 +228,81 @@ function openKeyboard(input:HTMLInputElement|HTMLTextAreaElement){
             else input.setRangeText("",start,end,"end");
             input.dispatchEvent(new Event("input",{bubbles:true}));
         }],
-        ["Listo",()=>{suppressedFocus.add(input);dialog.close();}],
-    ] as const){
+        ["Copiar",()=>{void copy();}],
+        ["Pegar",()=>{void paste();}],
+        ["Listo",()=>dialog.close()],
+    ];
+    for(const [label,action] of actionsToAdd.filter(([label])=>!numeric||!["Mayús","Espacio"].includes(label))){
         const button=document.createElement("button");
         button.type="button";button.className=label==="Listo"?"btn primary":"btn secondary";
-        button.textContent=label;button.onclick=action;actions.append(button);
+        button.textContent=label;
+        if(label==="Mayús"){
+            button.dataset.keyboardShift="";
+            button.setAttribute("aria-pressed","false");
+        }
+        button.onclick=action;actions.append(button);
     }
     dialog.append(actions);
-    dialog.addEventListener("cancel",event=>{event.preventDefault();suppressedFocus.add(input);dialog.close();});
+    dialog.addEventListener("keydown",event=>{
+        if(event.isComposing)return;
+        const key=event.key;
+        if((event.ctrlKey||event.metaKey)&&key.toLowerCase()==="a"){
+            event.preventDefault();
+            if(!(input instanceof HTMLInputElement&&["number","email"].includes(input.type))){
+                try{input.setSelectionRange(0,input.value.length);}catch{/* unsupported input type */}
+            }
+            renderPreview();
+            return;
+        }
+        if((event.ctrlKey||event.metaKey)&&key.toLowerCase()==="c"){
+            event.preventDefault();void copy();return;
+        }
+        if((event.ctrlKey||event.metaKey)&&key.toLowerCase()==="v"){
+            event.preventDefault();void paste();return;
+        }
+        if(event.ctrlKey||event.metaKey||event.altKey)return;
+        if(key==="Enter"){
+            event.preventDefault();dialog.close();return;
+        }
+        if(key==="Backspace"||key==="Delete"){
+            event.preventDefault();
+            const start=input.selectionStart??input.value.length;
+            const end=input.selectionEnd??start;
+            if(input instanceof HTMLInputElement&&["number","email"].includes(input.type)){
+                setValue(input.value.slice(0,-1));
+            }else if(key==="Backspace"&&start===end&&start>0){
+                input.setRangeText("",start-1,start,"end");input.dispatchEvent(new Event("input",{bubbles:true}));
+            }else if(start!==end){
+                input.setRangeText("",start,end,"end");input.dispatchEvent(new Event("input",{bubbles:true}));
+            }else if(key==="Delete"&&start<input.value.length){
+                input.setRangeText("",start,start+1,"end");input.dispatchEvent(new Event("input",{bubbles:true}));
+            }
+            return;
+        }
+        if(key.length===1){event.preventDefault();insert(uppercase&&/^[a-z]$/.test(key)?key.toUpperCase():key);}
+    });
+    dialog.addEventListener("cancel",event=>{event.preventDefault();dialog.close();});
     dialog.addEventListener("close",()=>{
         dialog.remove();
+        input.removeEventListener("input",refreshPreview);
+        input.removeEventListener("select",refreshPreview);
         input.inputMode=previousInputMode;
         if(input.isConnected)focus(input);
     },{once:true});
     document.body.append(dialog);
     dialog.showModal();
-    focus(dialog.querySelector<HTMLElement>("button")!);
+    preview.querySelector(".tv-text-keyboard-caret")?.scrollIntoView({block:"nearest",inline:"nearest"});
+    focus(dialog.querySelector<HTMLElement>("[data-tv-initial]")??dialog.querySelector<HTMLElement>("button")!);
 }
 
 export function setupTvNavigation() {
     document.documentElement.classList.add("luma-tv");
-    document.addEventListener("focusin",event=>{
-        const target=event.target;
-        if(!textEntry(target))return;
-        if(suppressedFocus.has(target)){suppressedFocus.delete(target);return;}
-        openKeyboard(target);
+    document.dispatchEvent(new Event("luma-tv-mode"));
+    document.addEventListener("click",event=>{
+        const target=event.target instanceof Element?event.target.closest("input,textarea"):null;
+        if(textEntry(target)){
+            openKeyboard(target);
+        }
     },true);
     let scheduled=0;
     function restore(){
@@ -204,10 +320,6 @@ export function setupTvNavigation() {
     new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,
         attributeFilter:["open","inert","hidden","aria-hidden"]});
     schedule();
-    requestAnimationFrame(()=>{
-        const active=document.activeElement;
-        if(textEntry(active))openKeyboard(active);
-    });
     window.addEventListener("focus",schedule);
 
     Object.assign(window,{lumaTvKey(direction:Direction) {

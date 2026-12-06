@@ -1,5 +1,8 @@
 package local.multiverso.luma.android;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import androidx.activity.result.ActivityResult;
@@ -20,6 +23,30 @@ public final class LumaAndroidPlugin extends Plugin {
             getActivity().getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             call.resolve();
         });
+    }
+
+    @PluginMethod public void readClipboard(PluginCall call) {
+        try {
+            ClipboardManager clipboard=(ClipboardManager)getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData data=clipboard==null?null:clipboard.getPrimaryClip();
+            CharSequence text=data==null||data.getItemCount()==0?"":data.getItemAt(0).coerceToText(getContext());
+            call.resolve(new JSObject().put("text",text==null?"":text.toString()));
+        } catch (Exception error) {
+            call.reject("No se pudo pegar el texto del portapapeles.");
+        }
+    }
+
+    @PluginMethod public void writeClipboard(PluginCall call) {
+        String text=call.getString("text","");
+        if(text.length()>20_000){call.reject("El texto es demasiado largo para copiarlo.");return;}
+        try {
+            ClipboardManager clipboard=(ClipboardManager)getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if(clipboard==null){call.reject("El portapapeles no está disponible.");return;}
+            clipboard.setPrimaryClip(ClipData.newPlainText("Luma",text));
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("No se pudo copiar el texto.");
+        }
     }
     private MobileApi api;
 
