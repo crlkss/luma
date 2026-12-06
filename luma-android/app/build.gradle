@@ -92,7 +92,7 @@ tasks.register('validateReleaseSigning') {
         def certificate = loadedStore.getCertificate(alias)
         def actualFingerprint = java.security.MessageDigest.getInstance('SHA-256').digest(certificate.encoded)
             .collect { byteValue -> String.format('%02x', byteValue & 0xff) }.join()
-        def expectedFingerprint = '727e044bb11280119e5288abe70732f76f0648213d8faac1bebb04de0d54e46e'
+        def expectedFingerprint = '76d5dfe33d5e68351ad2a699b98fc6dd6e73df4ef9a71bd383bc67946c9f7dcb'
         if (actualFingerprint != expectedFingerprint) {
             throw new GradleException("La clave no firma las actualizaciones de Luma 1.0.10. Huella obtenida: ${actualFingerprint}; esperada: ${expectedFingerprint}.")
         }

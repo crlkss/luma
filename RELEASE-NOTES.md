@@ -1,5 +1,6 @@
 # Luma 1.0.11
 
+- Esta versión inicia una nueva firma de distribución. Para instalarla sobre una versión anterior, desinstala primero la app anterior y luego instala el APK de esta publicación. Las futuras versiones conservarán esta firma.
 - Android y Android TV: el teclado muestra en vivo el texto que escribes y responde al OK del mando y a teclados físicos. El PIN de cuatro dígitos se ve mientras lo introduces; otras contraseñas siguen ocultas.
 - Teclado de TV más compacto, con espacio interno mejorado, copiar y pegar, y foco visible en cada tecla.
 - En Android TV, las filas grandes del catálogo se cargan a petición para evitar cierres al entrar al perfil.
