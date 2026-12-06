@@ -470,7 +470,7 @@ public final class MainActivity extends Activity {
         form.addView(message("Manifiesto Stremio HTTPS"));
         EditText address=field("https://…/manifest.json");
         address.setSingleLine();
-        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         form.addView(address);form.addView(message("Prioridad"));
         Spinner priority=spinner("1","2","3","4","5","6","7","8","9");
         priority.setSelection(5);form.addView(priority);

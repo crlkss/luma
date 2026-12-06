@@ -3,17 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "prebuild": "node scripts/build-nuvio-runtime.cjs",
     "build": "next build --webpack",
     "start": "next start --hostname 127.0.0.1 --port 3001",
+    "web:start": "node scripts/start-web.mjs",
     "desktop:package": "npm run build && node desktop/prepare.cjs && electron-builder --config desktop/electron-builder.cjs --win nsis --x64",
     "desktop:dev": "electron desktop/app"
   },
   "dependencies": {
     "@emoji-mart/data": "1.2.1",
+    "cheerio": "1.1.2",
     "emoji-mart": "5.6.0",
     "lucide-react": "^0.468.0",
     "next": "16.4.6",
     "pg": "8.23.1",
+    "quickjs-emscripten": "0.32.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "shaka-player": "5.2.13",
@@ -28,6 +32,7 @@
     "7zip-bin": "^5.2.0",
     "electron": "^44.9.0",
     "electron-builder": "^26.15.3",
+    "esbuild": "0.28.2",
     "prettier": "^3.9.10",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"

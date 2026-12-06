@@ -2,6 +2,7 @@ import { list } from "./db";
 import { mediaKey,type ProviderConfig } from "./types";
 import {playbackExample,playbackExampleUrl} from "./demo";
 import {libraryId,libraryProvider,retiredLibraryIds} from "./open-media";
+import {nuvioPluginPresets} from "./luma/nuvio-plugins";
 export const webStreamrMbgDefault = {
  id:"943f5671-9627-433f-87db-1f11b8bb4190",
  stable:"https://87d6a6ef6b58-webstreamrmbg.baby-beamup.club",
@@ -22,6 +23,7 @@ export const defaultProviders: ProviderConfig[] = [
  {id:"943f5671-9627-433f-87db-1f11b8bb4192",name:"LiteAIO",kind:"stremio",url:"",priority:6,enabled:false,builtin:true,configureUrl:"https://liteaio.com/configure",setupNote:"Pega el enlace manifest.json generado al configurar LiteAIO."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4204",name:"Umbra",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,setupNote:"Pega el enlace Stremio del complemento (manifest.json) que te entregue Umbra."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4205",name:"AIOStreams",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,configureUrl:"https://docs.aiostreams.viren070.me/getting-started/public-instances",setupNote:"Configura tu instancia y copia su enlace Stremio en Save & Install."},
+ {id:"943f5671-9627-433f-87db-1f11b8bb4207",name:"Primer Latino",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,configureUrl:"https://primerlatino.com/",setupNote:"Desde tu cuenta de Primer Latino, copia el enlace personal de Stremio y pégalo aquí."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4206",name:"CineHack · TorBox",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,configureUrl:"https://addontb.cinehack.net/configure",setupNote:"Para Luma, configura TorBox Essential o superior y pega tu manifest.json personal. El modo directo gratuito usa Nuvio y JC Player."},
  {id:webStreamrMbgDefault.id,name:"WebStreamrMBG · HTTP",kind:"stremio",url:webStreamrMbgDefault.stable+webStreamrMbgDefault.path,priority:5,enabled:true,builtin:true,configureUrl:webStreamrMbgDefault.stable+"/configure"},
  {id:"943f5671-9627-433f-87db-1f11b8bb4193",name:"HDHub · HTTP",kind:"stremio",url:"https://hdhub.thevolecitor.qzz.io/manifest.json",priority:5,enabled:true,builtin:true},
@@ -35,13 +37,15 @@ export const defaultProviders: ProviderConfig[] = [
 ];
 export async function getProviders():Promise<ProviderConfig[]> {
  const stored=await list<ProviderConfig>("providers");
- const merged=defaultProviders.map(preset=>{
+ const presets=process.env.LUMA_NUVIO_PLUGINS==="1"?[...defaultProviders,...nuvioPluginPresets]:defaultProviders;
+ const merged=presets.map(preset=>{
    const saved=stored.find(item=>item.id===preset.id)
      ?? stored.find(item=>preset.url!=="" && item.url===preset.url);
    if(!saved)return preset;
    if(preset.id===libraryId)return {...preset,enabled:saved.enabled,priority:saved.priority};
+   if(preset.kind==="nuvio-plugin")return {...preset,enabled:saved.enabled,priority:saved.priority};
    return {...preset,...saved,builtin:true};
  });
  const ids=new Set(merged.map(c=>c.id));
- return [...merged,...stored.filter(c=>!ids.has(c.id)&&!retiredLibraryIds.has(c.id))];
+ return [...merged,...stored.filter(c=>!ids.has(c.id)&&c.kind!=="nuvio-plugin"&&!retiredLibraryIds.has(c.id))];
 }

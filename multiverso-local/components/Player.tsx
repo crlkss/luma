@@ -33,6 +33,7 @@ export default function Player({
   resume: number;
   preferredSourceId?: string;
   sourcesPending?: boolean;
+  nuvioProviders?: string[];
   nextEpisode?: NextEpisode;
   party?: PartyPlayback;
   onSelectEpisode?: (episode: Episode) => Promise<void>;

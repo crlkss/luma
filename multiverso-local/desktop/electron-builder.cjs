@@ -20,14 +20,13 @@ module.exports = {
   },
   files: ['**/*'],
   extraResources: [
-    {from: path.join(__dirname, 'web'), to: 'web', filter: ['**/*', '!data{,/**/*}', '!**/*.sqlite*', '!**/.env*', '!**/.next/cache/**', '!**/.next/server/route-cache/**']},
-    {from: path.join(__dirname, 'runtime'), to: 'runtime'},
+    {from: path.join(__dirname, 'runtime'), to: 'runtime', filter: ['**/*', '!node.exe']},
     {from: path.join(__dirname, 'vendor'), to: 'vendor',
       filter: ['**/*', '!ffmpeg.zip', '!mpv.7z', '!ffsubsync/**/__pycache__/**']},
     {from: branding('luma.ico'), to: 'branding/luma.ico'},
   ],
   asar: true,
-  asarUnpack: ['node_modules/koffi/**', 'node_modules/@koromix/**'],
+  asarUnpack: ['**/*.node'],
   afterPack: require('./after-pack.cjs'),
   ...(feed ? {
     publish: {provider: 'generic', url: feed.replace(/\/+$/, ''), channel: 'latest'},
@@ -43,6 +42,9 @@ module.exports = {
     artifactName: 'luma-${version}-Instalador.exe',
   },
   nsis: {
+    // The public channel verifies a full installer and can extract directly to the destination.
+    // The signed channel retains electron-updater's differential package.
+    ...(!feed ? {useZip: true, differentialPackage: false} : {}),
     oneClick: false,
     perMachine: false,
     allowToChangeInstallationDirectory: true,

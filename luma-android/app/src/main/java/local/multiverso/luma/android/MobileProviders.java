@@ -15,6 +15,7 @@ final class MobileProviders {
     private final JSONArray presets;
     private final JSONObject mediaLibrary;
     private final JSONObject episodeAliases;
+    private final JSONObject imdbSeries;
     private final ExecutorService providers = Executors.newFixedThreadPool(8);
     private final Map<String, RecentLookup> recentLookups = new LinkedHashMap<>();
 
@@ -57,6 +58,7 @@ final class MobileProviders {
             var index=new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
             mediaLibrary=index.getJSONObject("titles");
             episodeAliases=index.getJSONObject("episodeAliases");
+            imdbSeries=index.getJSONObject("imdbSeries");
         }
     }
 
@@ -140,7 +142,13 @@ final class MobileProviders {
                 }
                 boolean nuvio="nuvio".equals(record.optString("addonPlatform"))||raw.regionMatches(true,0,"nuvio://",0,8);
                 if(nuvio) record.put("addonPlatform","nuvio");
-                var check=new JSONObject(app.core().call("addon-manifest-check",new JSONObject(app.net.get(url,5500)),nuvio));
+                JSONObject manifestData;
+                try {
+                    manifestData=new JSONObject(app.net.get(url,5500));
+                }catch(java.io.IOException|org.json.JSONException failure){
+                    throw new IllegalArgumentException("No se pudo verificar el complemento. Comprueba que copiaste el enlace personal vigente.");
+                }
+                var check=new JSONObject(app.core().call("addon-manifest-check",manifestData,nuvio));
                 if(check.has("error"))throw new IllegalArgumentException(check.getString("error"));
                 if(record.optString("name").isBlank())record.put("name",
                         check.optString("name",nuvio?"Complemento Nuvio":"Complemento Stremio"));
@@ -173,6 +181,12 @@ final class MobileProviders {
     }
 
     JSONArray resolve(JSONObject body) throws Exception {
+        return resolve(body,null);
+    }
+
+    interface EarlySources { void ready(JSONArray sources) throws Exception; }
+
+    JSONArray resolve(JSONObject body,EarlySources early) throws Exception {
         String key = body.optString("key"), imdb = body.optString("imdb");
         int season = body.optInt("season",-1), episode = body.optInt("episode",-1);
         boolean series = "tv".equals(body.optString("type"));
@@ -187,16 +201,21 @@ final class MobileProviders {
         var ordered = new ArrayList<JSONObject>(list.length());
         for (int i=0;i<list.length();i++) ordered.add(list.getJSONObject(i));
         ordered.sort(Comparator.comparingInt((JSONObject provider)->provider.optInt("priority")).reversed());
+        int leadingPriority=0;
         for (JSONObject provider : ordered) {
             String address=provider.optString("url");
             if (!provider.optBoolean("enabled")) continue;
             if (LIBRARY_ID.equals(provider.optString("id"))) {
                 JSONArray editions=mediaLibrary.optJSONArray(key);
                 if(editions==null) {
-                    String alternate=libraryEpisodeKey(key,episodeAliases);
-                    if(alternate!=null)editions=mediaLibrary.optJSONArray(alternate);
+                    int tmdb=imdbSeries.optInt(imdb);
+                    String canonical=series&&tmdb>0&&season>=0&&episode>0?"tv:"+tmdb+":"+season+":"+episode:key;
+                    editions=mediaLibrary.optJSONArray(canonical);
+                    String alternate=libraryEpisodeKey(canonical,episodeAliases);
+                    if(editions==null&&alternate!=null)editions=mediaLibrary.optJSONArray(alternate);
                 }
                 for(int i=0;editions!=null&&i<editions.length();i++){
+                    leadingPriority=Math.max(leadingPriority,provider.optInt("priority"));
                     var entry=editions.getJSONObject(i);
                     String url=entry.getString("url");
                     String path=Net.https(url).encodedPath().toLowerCase(Locale.ROOT);
@@ -210,11 +229,14 @@ final class MobileProviders {
             String kind=provider.optString("kind");
             boolean useTmdb=provider.optBoolean("addonTmdbStreams")&&!tmdbLookup.isEmpty();
             if ("stremio".equals(kind) && (imdbAvailable||useTmdb) && (!series || season>=0&&episode>0)) {
+                leadingPriority=Math.max(leadingPriority,provider.optInt("priority"));
                 tasks.add(()->recentLookup(provider,body,()->resolveAddonStreams(provider,
                     series?"series":"movie",imdbAvailable?lookup:"",useTmdb?tmdbLookup:"")));
             } else if ("catalog-http".equals(kind) && !key.isBlank() && (!series || season>=0&&episode>0)) {
+                leadingPriority=Math.max(leadingPriority,provider.optInt("priority"));
                 tasks.add(()->recentLookup(provider,body,()->resolveCatalog(provider,body)));
             } else if (key.equals(provider.optString("mediaKey")) && !Catalog.artwork(address).isBlank()) {
+                leadingPriority=Math.max(leadingPriority,provider.optInt("priority"));
                 JSONObject source=new JSONObject().put("id",provider.getString("id")).put("name",provider.getString("name"))
                     .put("provider",provider.getString("name")).put("providerId",provider.getString("id"))
                     .put("priority",provider.optInt("priority")).put("kind","http").put("url",address).put("subtitles",provider.optJSONArray("subtitles"));
@@ -234,6 +256,7 @@ final class MobileProviders {
                 found.put(source);
             }
         }
+        if(early!=null && offerEpisode(found,body,leadingPriority,early))early=null;
         if (!tasks.isEmpty()) {
             var complete=new ExecutorCompletionService<JSONArray>(providers);
             var pending=new ArrayList<Future<JSONArray>>();
@@ -258,6 +281,7 @@ final class MobileProviders {
                                 if(hasPreferredAudio(source, preferredLanguage)) preferredOrigins.add(source.optString("providerId"));
                             }
                         }
+                        if(early!=null && offerEpisode(candidates,body,leadingPriority,early))early=null;
                         if(preferredOrigins.size()>=2)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+600);
                         else if(playableOrigins.size()>=3)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+1000);
                     }catch(ExecutionException|CancellationException ignored){}
@@ -266,7 +290,41 @@ final class MobileProviders {
                 for(var job:pending)if(!job.isDone())job.cancel(true);
             }
         }
-        for(int i=0;i<found.length();i++)PlaybackHealth.read(app.store,found.getJSONObject(i));
+        return rank(found,body);
+    }
+
+    private boolean offerEpisode(JSONArray rows,JSONObject body,int leadingPriority,EarlySources early) throws Exception {
+        String language=body.optString("preferredLanguage");
+        var eligible=new JSONArray();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            int quality=row.optInt("quality");
+            if("torrent".equals(row.optString("kind"))||quality<720||quality>body.optInt("maxQuality",1080)||
+                row.optInt("priority")<leadingPriority||!row.optString("url").startsWith("https://")||
+                (!language.isBlank()&&!hasPreferredAudio(row,language)))continue;
+            if(row.has("filename") && new JSONArray("["+app.core().call("wrong-episode",row.optString("filename"),
+                body.optInt("season"),body.optInt("episode"))+"]").optBoolean(0))continue;
+            PlaybackHealth.read(app.store,row);
+            JSONObject health=row.optJSONObject("playbackHealth");
+            if(health!=null && health.optInt("samples")>=2 && health.optDouble("success")<0.5)continue;
+            eligible.put(row);
+        }
+        if(eligible.length()==0)return false;
+        early.ready(eligible.length()==1?eligible:rank(eligible,body));
+        return true;
+    }
+
+    private JSONArray rank(JSONArray found,JSONObject body) throws Exception {
+        int season=body.optInt("season",-1),episode=body.optInt("episode",-1);
+        var healthByOrigin=new HashMap<String,JSONObject>();
+        for(int i=0;i<found.length();i++){
+            JSONObject source=found.getJSONObject(i);
+            String origin=source.optString("providerId");
+            if(!healthByOrigin.containsKey(origin)){
+                PlaybackHealth.read(app.store,source);
+                healthByOrigin.put(origin,source.optJSONObject("playbackHealth"));
+            }else source.put("playbackHealth",healthByOrigin.get(origin));
+        }
         JSONArray ranked=found.length()==0?found:new JSONArray(app.core().call("rank",found,body.optString("type"),
             body.optInt("maxQuality",1080),body.optString("preferredLanguage"),season,episode));
         JSONArray labels=ranked.length()==0?new JSONArray():new JSONArray(app.core().call("source-labels",ranked));

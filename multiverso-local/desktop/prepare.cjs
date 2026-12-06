@@ -16,6 +16,11 @@ const runtimeDirectories=new Set([
  path.join(source,'.next','server','route-cache'),
 ]);
 fs.cpSync(source,target,{recursive:true,filter:p=>!/^\.env|\.sqlite(?:$|-)/.test(path.basename(p))&&!runtimeDirectories.has(p)});
+const standaloneEntry=path.join(target,'server.js');
+const entry=fs.readFileSync(standaloneEntry,'utf8');
+if(!entry.includes('process.chdir(__dirname)'))throw new Error('Cambió el punto de entrada de Next.');
+fs.writeFileSync(standaloneEntry,entry.replace('process.chdir(__dirname)',
+  "if (!process.env.LUMA_PACKED_WEB) process.chdir(__dirname)"));
 fs.cpSync(path.join(root,'.next','static'),path.join(target,'.next','static'),{recursive:true});
 fs.cpSync(path.join(root,'public'),path.join(target,'public'),{recursive:true});
 fs.copyFileSync(path.join(root,'lib','track-language.cjs'),path.join(__dirname,'app','track-language.cjs'));

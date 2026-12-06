@@ -23,6 +23,23 @@ final class Services {
     private final Context context;
     private SharedCore shared;
     private long nextSync;
+    private record Search(String episode,long at,java.util.concurrent.CompletableFuture<org.json.JSONArray> complete) {}
+    private final java.util.LinkedHashMap<String,Search> searches=new java.util.LinkedHashMap<>();
+
+    synchronized String keepEpisodeSearch(String key,java.util.concurrent.CompletableFuture<org.json.JSONArray> complete){
+        long now=android.os.SystemClock.elapsedRealtime();
+        searches.values().removeIf(s->now-s.at()>65_000);
+        if(searches.size()>=24)searches.remove(searches.keySet().iterator().next());
+        String ticket=java.util.UUID.randomUUID().toString();
+        searches.put(ticket,new Search(key,now,complete));
+        return ticket;
+    }
+
+    synchronized java.util.concurrent.CompletableFuture<org.json.JSONArray> episodeSearch(String ticket,String key){
+        Search search=searches.get(ticket);
+        return search!=null&&search.episode().equals(key)&&android.os.SystemClock.elapsedRealtime()-search.at()<=65_000
+            ?search.complete():null;
+    }
 
     synchronized void syncIfDue() {
         long now=android.os.SystemClock.elapsedRealtime();

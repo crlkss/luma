@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('multiversoDesktop',Object.freeze({
  episodePausePreload:()=>ipcRenderer.invoke('player:episode-pause-preload'),
  timelineFrame:(generation,seconds)=>ipcRenderer.invoke('player:timeline-frame',generation,seconds),
  pipDrag:phase=>ipcRenderer.invoke('player:pip-drag',phase),
+ windowDrag:phase=>ipcRenderer.invoke('player:window-drag',phase),
  controlsDrag:active=>ipcRenderer.invoke('player:controls-drag',active),
  bounds:rect=>ipcRenderer.invoke('player:bounds',rect),
  startupSources:data=>ipcRenderer.invoke('player:startup-sources',data),

@@ -73,11 +73,13 @@ final class PlayerControls {
     }
 
     static TextView pill(Context context, String text, Runnable action) {
-        TextView button = label(context, text, 14, true);
+        boolean television=context instanceof Activity activity&&activity.getIntent().getBooleanExtra("television",false);
+        TextView button = label(context, text, television?19:14, true);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(context, 16), 0, dp(context, 16), 0);
-        button.setMinHeight(dp(context, 44));
-        pressable(button, 0xe6333333, 12);
+        int inset=dp(context,television?22:16);
+        button.setPadding(inset, 0, inset, 0);
+        button.setMinHeight(dp(context, television?56:44));
+        pressable(button, television?0xf02b2b2d:0xe6333333, television?16:12);
         button.setOnClickListener(view -> action.run());
         return button;
     }

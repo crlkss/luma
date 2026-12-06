@@ -24,6 +24,17 @@
   background: #09090e;
   color: white;
 }
+.playback-window-grip {
+  position: absolute; inset: 0 190px auto 74px; height: 48px; z-index: 6;
+  pointer-events: auto; touch-action: none;
+}
+.playback-window-actions {
+  display: flex; flex: none; gap: 2px; align-items: center;
+  border-inline-start: 1px solid #ffffff24; padding-inline-start: 8px;
+}
+.floating-player .native-header .playback-window-actions button {
+  min-width: 32px; min-height: 34px; display: grid; place-items: center; padding: 5px;
+}
 .floating-player .native-header {
   top: 0;
   padding: 7px clamp(16px,3vw,36px);

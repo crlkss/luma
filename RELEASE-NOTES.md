@@ -1,3 +1,9 @@
+# Luma 1.0.10
+
+- Android y Android TV: se corrige la detección de mandos/teclados Leanback para mostrar el teclado al enfocar campos y al confirmar con OK.
+- Se evita que datos de perfil inválidos o una imagen de avatar demasiado grande bloqueen indefinidamente la carga del perfil.
+- Actualiza la compatibilidad del reproductor, selección de pistas y proveedores Nuvio/Stremio compartidos con Luma Desktop.
+- APK universal para ARM64, ARM32 y emuladores x86_64. Actualización Android disponible desde el canal de GitHub.
 # Luma 1.0.4
 
 - En Ajustes → Fuentes, Stremio y Nuvio tienen secciones plegables con su recuento de complementos activos.
@@ -47,3 +53,4 @@ Esta publicación incluye los cambios de la compilación 1.0.1. El aviso de actu
 El instalador de Windows x64 es una versión de prueba sin firma digital. Las actualizaciones de esta edición se instalan manualmente desde GitHub.
 
 El índice incluye atribución y licencia para cada edición. Los vídeos se sirven directamente desde Blender Studio, Wikimedia Commons e Internet Archive.
+

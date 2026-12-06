@@ -10,7 +10,7 @@ import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import { trackLabel, trackLanguage, matchesTrackLanguage } from "@/lib/track-language.cjs";
 import { playbackSourceLabel } from "@/lib/luma/playback-labels";
 import LumaRoomChat from "./LumaRoomChat";
-import {ArrowLeft,ChevronRight,Settings2,RotateCcw,RotateCw,Maximize,Minimize,PictureInPicture2,Gauge,AudioLines,Subtitles,Activity,ListVideo,X} from "lucide-react";
+import {ArrowLeft,ChevronRight,Settings2,RotateCcw,RotateCw,Maximize,Minimize,Minus,Square,PictureInPicture2,Gauge,AudioLines,Subtitles,Activity,ListVideo,X} from "lucide-react";
 import NextEpisodeButton from "./NextEpisodeButton";
 import {episodeCue,playbackSkip,usePauseEpisode,usePlaybackSegments} from "./playback-segments";
 import PlaybackLoading, {useLoadingBack} from "./PlaybackLoading";
@@ -23,7 +23,7 @@ import {findSpanishSubtitle,isSpanishSubtitle,readSubtitle,type RemoteSubtitle,s
 import {subtitleVtt} from "@/lib/subtitles";
 import {preferredTrack,readSeriesTracks,saveSeriesTracks,trackPreference} from "./series-tracks";
 import {usePartyPlayback} from "./WatchParty";
-export default function NativePlayer({media,sources,profile,playKey,resume,onClose,onProgress,episodeProgress,onWeb,nextEpisode,onSelectEpisode,preferredSourceId,sourcesPending,party}:ComponentProps<typeof WebPlayer>&{onWeb:()=>void}){
+export default function NativePlayer({media,sources,profile,playKey,resume,onClose,onProgress,episodeProgress,onWeb,nextEpisode,onSelectEpisode,preferredSourceId,sourcesPending,nuvioProviders,party}:ComponentProps<typeof WebPlayer>&{onWeb:()=>void}){
  const [trackSettings]=useState(()=>readTrackSettings(profile));
  const [seriesTracks,setSeriesTracks]=useState(()=>readSeriesTracks(profile,playKey));
  const preferredAudio=resolveTrackSettings([seriesTracks.audioLanguage||seriesTracks.audio?.language||
@@ -254,6 +254,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    (row??menu.current?.querySelector<HTMLElement>(selector))?.focus({preventScroll:true});
  },[panel,inSubmenu,audioPage,subtitleSettings]);
  const header=useRef<HTMLElement>(null);
+ const windowGrip=useRef<HTMLDivElement>(null);
  const footer=useRef<HTMLElement>(null);
  const nextButton=useRef<HTMLButtonElement>(null);
  const [chrome,setChrome]=useState<HTMLElement|null>(null);
@@ -392,6 +393,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
      const targets=chrome&&showControls?bars.map(bar=>({
        x:bar.offsetLeft,y:bar.offsetTop,width:bar.offsetWidth,height:bar.offsetHeight,
      })):[];
+     if(chrome&&windowGrip.current)targets.unshift(read(windowGrip.current));
      if(chrome&&nextVisible&&nextButton.current)targets.push(read(nextButton.current));
      if(chrome&&panelNode)targets.push(read(panelNode));
      for(const item of surface?.querySelectorAll<HTMLElement>(".luma-room-tools,.luma-room-panel,.luma-room-notice")??[]){
@@ -461,6 +463,15 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
  const playerClass=`cinema-player native-cinema floating-player ${showControls?"show-controls":"hide-controls"}${starting?" is-starting":""}`;
  const releaseDrag=()=>void bridge.controlsDrag(false).catch(()=>{});
  const controls=<>
+ {!state.pip&&!state.fullscreen&&bridge.windowDrag&&<div ref={windowGrip} className="playback-window-grip"
+   onPointerDown={event=>{
+     if(event.button!==0)return;
+     event.currentTarget.setPointerCapture(event.pointerId);
+     void bridge.windowDrag("start");
+   }}
+   onPointerMove={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))void bridge.windowDrag("move");}}
+   onLostPointerCapture={()=>void bridge.windowDrag("end")}
+   onDoubleClick={()=>void bridge.windowAction("maximize")}/>}
  {state.pip&&<button type="button" className="pip-drag-handle" aria-label="Arrastrar ventana flotante" title="Arrastra para mover la ventana"
    onPointerDown={event=>{
      if(event.button!==0||!bridge.pipDrag)return;
@@ -479,7 +490,15 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    running={!switching&&!state.paused&&!state.buffering&&!state.seeking} ended={state.phase==="ended"}
    onNext={()=>switchEpisode(nextEpisode.play)}/>}
  {skipTo!==null&&nextVisible&&<button ref={nextButton} className="skip-intro-button" title={skip?.label+" · F8"} onClick={()=>void control("seek",skipTo)}><span>{skip?.label}</span><kbd>F8</kbd></button>}
- <header ref={header} className="native-header"><button aria-label="Volver a la biblioteca" onClick={()=>void close()}><ArrowLeft size={17} strokeWidth={1.9}/></button><div><h2>{media.title}</h2>{media.type==="tv"&&episode&&<small>Temporada {season} · Episodio {episode}</small>}</div><button aria-label="Conexión y fuentes" title="Conexión y fuentes" aria-pressed={panel==="network"} onClick={()=>toggle("network")}><Activity size={20}/></button></header>
+ <header ref={header} className="native-header">
+   <button aria-label="Volver a la biblioteca" onClick={()=>void close()}><ArrowLeft size={17} strokeWidth={1.9}/></button>
+   <div><h2>{media.title}</h2>{media.type==="tv"&&episode&&<small>Temporada {season} · Episodio {episode}</small>}</div>
+   <button aria-label="Conexión y fuentes" title="Conexión y fuentes" aria-pressed={panel==="network"} onClick={()=>toggle("network")}><Activity size={20}/></button>
+   {!state.pip&&!state.fullscreen&&bridge.windowAction&&<span className="playback-window-actions">
+     <button type="button" aria-label="Minimizar ventana" title="Minimizar" onClick={()=>void bridge.windowAction("minimize")}><Minus size={16}/></button>
+     <button type="button" aria-label="Maximizar o restaurar ventana" title="Maximizar o restaurar" onClick={()=>void bridge.windowAction("maximize")}><Square size={13}/></button>
+   </span>}
+ </header>
  <footer ref={footer} className="native-controls">
   <NativeTimeline key={state.generation} time={state.time} duration={state.duration} buffer={state.cachedSeconds} disabled={!ready} preview={value=>bridge.timelineFrame?.(state.generation,value)??Promise.resolve(undefined)} seek={value=>bridge.command('seek',value).catch((error:Error)=>{setError(error.message);throw error;})}/>
   {pauseEpisode?.name&&<p className="player-episode-name">{pauseEpisode.name}</p>}
@@ -839,8 +858,17 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    <MenuSelect label="Fuente" value={activeSourceIndex>=0?activeSourceIndex:index} onChange={value=>changeSource(Number(value))}
      options={sources.map((source,i)=>{
        const {title,meta,release}=playbackSourceLabel(source);
-       return {value:i,label:[title,meta,release].filter(Boolean).join(" · ")};
+       const alsoNuvio=source.origins?.some(origin=>origin!==source.provider&&nuvioProviders?.includes(origin));
+       return {value:i,label:[title,alsoNuvio?"También en Nuvio":null,meta,release].filter(Boolean).join(" · ")};
      })}/>
+   {!!nuvioProviders?.length&&<details className="settings-add-source">
+     <summary>Complementos Nuvio</summary>
+     {nuvioProviders.map(name=>{
+       const count=sources.filter(source=>source.provider===name||source.origins?.includes(name)).length;
+       return <p className="player-source-meta" key={name}>{name} · {count?`${count} ${count===1?"fuente":"fuentes"}`:
+         sourcesPending?"Buscando…":"Sin fuentes para este título"}</p>;
+     })}
+   </details>}
    <div className="track-menu-links"><button onClick={async()=>{closing.current=true;await save();await bridge.stop();onWeb();}}>
      Reproductor web alternativo <ChevronRight size={15}/>
    </button></div>

@@ -52,8 +52,16 @@ Object.assign(globalThis, {
                 break;
             }
             case "diverse-sources": result=diversifySources(args[0]);break;
+            case "wrong-episode": result=explicitlyWrongEpisode(args[0],args[1],args[2]);break;
             case "cinehack-external": result=args[0].map((stream:any)=>!!stream&&cineHackExternal(stream));break;
-            case "stream-metadata": result = args[0].map(stream=>stream?sourceMetadata(stream):{}); break;
+            case "stream-metadata": result = args[0].map(stream=>{
+                if(!stream)return {};
+                const metadata=sourceMetadata(stream);
+                const declared=Array.isArray(stream.languages)?stream.languages.slice(0,12)
+                    .filter((code:unknown)=>typeof code==="string"&&/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(code))
+                    .map((code:string)=>trackLanguage(code)):[];
+                return {...metadata,languages:[...new Set([...(metadata.languages??[]),...declared])]};
+            }); break;
             case "media-file": {
                 const [files,source,position] = args;
                 const features = files.filter(file=>!/(?:^|[\\/ ._-])(?:sample|trailer|extras?|featurettes?)(?:$|[\\/ ._-])/i.test(file.name));

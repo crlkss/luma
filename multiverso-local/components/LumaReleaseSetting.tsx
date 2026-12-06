@@ -164,12 +164,15 @@ export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close
     return () => {if (node?.open) node.close();};
   }, []);
   const television = typeof document !== "undefined" && document.documentElement.classList.contains("luma-tv");
+  const pluginRelease = release.version === "1.0.5";
   const addonRelease = /^1\.0\.4(?:-debug)?$/.test(release.version);
   const updaterRelease = /^1\.0\.3(?:-debug)?$/.test(release.version);
   const subtitleRelease = /^1\.0\.2(?:-debug)?$/.test(release.version);
   const revisedNotice = /^1\.0\.1(?:-debug)?$/.test(release.version);
   const current = /^(?:1\.0\.0(?:-debug)?|.*(?:\.74\.14|android\.18)(?:-debug)?)$/.test(release.version);
-  const changes = addonRelease ? [
+  const changes = pluginRelease ? [
+    {icon:LibraryBig,title:"Plugins Nuvio en Windows",details:"Los cuatro repositorios de Fuentes están activos y aportan enlaces cuando sus plugins son compatibles."},
+  ] : addonRelease ? [
     {icon:LibraryBig,title:"Complementos organizados",details:"Stremio y Nuvio tienen menús plegables en Fuentes. Los complementos HTTPS activos se consultan al reproducir desde el catálogo."},
   ] : updaterRelease ? [
     {icon:ArrowDownToLine,title:"Actualiza desde Luma",details:"Instala las próximas versiones de Windows en un clic, con progreso visible en Ajustes y en la barra de tareas."},

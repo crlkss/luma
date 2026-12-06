@@ -18,7 +18,7 @@ import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,revealDetail} from "./CatalogMotion";
 import {ContinuePreview,DetailPreview} from "./PrismaPreview";
 import {homeDiscoveryCategories,platformCollections} from "@/lib/home-discovery";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -55,11 +55,6 @@ import { demo, playbackExample } from "@/lib/demo";
 import AddonBrowser from "./AddonBrowser";
 import CoverTitle from "./experiences/CoverTitle";
 import { Artwork, Shelf } from "./Primitives";
-import Netflix from "./experiences/Netflix";
-import Disney from "./experiences/Disney";
-import Prime from "./experiences/Prime";
-import Hbo from "./experiences/Hbo";
-import Paramount from "./experiences/Paramount";
 import Player from "./Playback";
 import {PlaybackPending} from "./PlaybackLoading";
 import {LumaDiscordSetting,useLumaDiscord} from "./LumaDiscord";
@@ -96,11 +91,11 @@ function mergeCatalog(items:Media[]){
   return [...unique.values()];
 }
 const experiences = {
-  netflix: Netflix,
-  disney: Disney,
-  prime: Prime,
-  hbo: Hbo,
-  paramount: Paramount,
+  netflix: lazy(()=>import("./experiences/Netflix")),
+  disney: lazy(()=>import("./experiences/Disney")),
+  prime: lazy(()=>import("./experiences/Prime")),
+  hbo: lazy(()=>import("./experiences/Hbo")),
+  paramount: lazy(()=>import("./experiences/Paramount")),
 };
 async function api(path: string, body?: unknown, method?: string) {
   const r = await fetch(`/api/${path}`, {
@@ -390,21 +385,37 @@ export default function Studio() {
     try {
       const d = await api(`state?profile=${encodeURIComponent(profile)}`);
       if(version!==stateVersion.current)return;
-      setProfiles(d.profiles);
+      const usableProfiles=Array.isArray(d.profiles)?d.profiles.filter((item:any)=>item&&typeof item.id==="string"&&
+        /^[\w-]{1,80}$/.test(item.id)&&typeof item.name==="string"&&item.name.trim().length>0):[];
+      setProfiles([...new Map(usableProfiles.map((item:any)=>[item.id,item])).values()]);
       setFamilyLinked(!!d.familyLinked);
       setProfilesLoaded(true);
       if(d.profileId&&d.profileId!==profile){
         setProfile(d.profileId);
-        localStorage.setItem("multiverso-profile",d.profileId);
+        try{localStorage.setItem("multiverso-profile",d.profileId);}catch{}
         if(d.needsPin)setProfileChosen(false);
       }
-      setProviders(d.providers);
-      setupPending.current=!!d.setupPending&&localStorage.getItem("prisma:setup-seen")!=="yes";
-      setLibrary(d.library);
-      setWatchlist(d.watchlist);
-      setWatchnotes({profile:d.profileId||profile,entries:d.watchnotes||[]});
-      setProgress([...new Map<string,Progress>((d.progress as Progress[]).sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt)).map(p=>[`${p.platform||p.media.platform||"library"}:${p.key}`,p])).values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)));
+      setProviders(Array.isArray(d.providers)?d.providers:[]);
+      let setupSeen=false;
+      try{setupSeen=localStorage.getItem("prisma:setup-seen")==="yes";}catch{}
+      setupPending.current=!!d.setupPending&&!setupSeen;
+      const validMedia=(rows:unknown[])=>rows.filter((item):item is Media=>!!item&&typeof item==="object"&&
+        Number.isFinite((item as Media).id)&&["movie","tv"].includes((item as Media).type)&&typeof (item as Media).title==="string");
+      setLibrary(Array.isArray(d.library)?validMedia(d.library):[]);
+      setWatchlist(Array.isArray(d.watchlist)?validMedia(d.watchlist):[]);
+      const savedNotes=(Array.isArray(d.watchnotes)?d.watchnotes:[]).filter((item:WatchNote)=>item&&
+        typeof item.key==="string"&&item.key.length>0&&typeof item.note==="string"&&
+        (item.rating===null||typeof item.rating==="number"&&Number.isFinite(item.rating)&&item.rating>=0&&item.rating<=10));
+      setWatchnotes({profile:d.profileId||profile,entries:savedNotes});
+      const savedProgress=(Array.isArray(d.progress)?d.progress:[])
+        .filter((item:Progress)=>item&&typeof item.key==="string"&&item.key.length>0&&item.media&&
+          Number.isFinite(item.media.id)&&["movie","tv"].includes(item.media.type)&&typeof item.media.title==="string"&&
+          Number.isFinite(item.seconds)&&item.seconds>=0&&Number.isFinite(item.duration)&&item.duration>=0)
+        .sort((a:Progress,b:Progress)=>String(a.updatedAt||"").localeCompare(String(b.updatedAt||"")));
+      setProgress([...new Map<string,Progress>(savedProgress.map((p:Progress)=>[`${p.platform||p.media.platform||"library"}:${p.key}`,p])).values()]
+        .sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||""))));
     } catch (e) {
+      if(version===stateVersion.current)setProfilesLoaded(true);
       notify((e as Error).message);
     }
   }
@@ -440,9 +451,6 @@ export default function Studio() {
   useEffect(() => {
     setProfile(localStorage.getItem("multiverso-profile") || "default");
     setSoundEffects(localStorage.getItem("prisma:sound-effects")!=="off");
-    api("status")
-      .then(setStatus)
-      .catch((e) => notify(e.message));
     const value = new URLSearchParams(location.search).get("platform");
     const preference=platforms.find(item=>item.id===localStorage.getItem(themeKey))?.id??"prisma";
     setTheme(preference);
@@ -465,6 +473,12 @@ export default function Studio() {
       if(platformChange.current)clearTimeout(platformChange.current);
     };
   }, []);
+  useEffect(()=>{
+    if(!profileChosen)return;
+    let active=true;
+    api("status").then(value=>{if(active)setStatus(value);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[profileChosen]);
   const discoverHome=profileChosen&&!platform;
   const discoveryReady=discovery.tv.page>0&&discovery.movie.page>0;
   useEffect(()=>{
@@ -664,8 +678,7 @@ export default function Studio() {
     const saved=readSeriesTracks(profile,key);
     if(saved.audioLanguage||saved.audio?.language)return saved.audioLanguage||saved.audio?.language;
     const settings=readTrackSettings(profile).audio;
-    const chosen=settings.find(code=>code!=="original")??settings[0];
-    return resolveTrackSettings([chosen||""],m.originalLanguage)[0];
+    return resolveTrackSettings(settings,m.originalLanguage)[0];
   }
   useEffect(()=>{
     if(!selected&&!detailSources.current?.notify){
@@ -787,14 +800,17 @@ export default function Studio() {
   async function resolve(m: Media, s?: number, ep?: number, restart=false, advanceFrom?:Progress, pickedEpisode?:Episode) {
     const desktop=!!(window as any).multiversoDesktop;
     const android=document.documentElement.classList.contains("luma-android");
+    if(android){
+      performance.clearMarks("luma-play-request");
+      performance.mark("luma-play-request");
+    }
     if(!desktop&&!android)void loadVideoJS().catch(()=>{});
     const requestVersion=++resolveVersion.current;
     resolveSearch.current?.abort();
     const search=new AbortController();
     resolveSearch.current=search;
-    const playbackPlatform=m.platform??(globalSearch?undefined:platform??undefined);
-    const previous=ep===undefined&&m.type==="tv"?latestByTitle(progress.filter(record=>
-      mediaKey(record.media)===mediaKey(m)&&(record.platform||record.media.platform||"library")===(playbackPlatform??"library")))[0]:undefined;
+    const playbackPlatform=detailPlaybackPlatform(m);
+    const previous=ep===undefined&&m.type==="tv"?detailProgress(m):undefined;
     setOpeningPlayback(m.type==="movie"||ep!==undefined||!!advanceFrom||!!previous?m.title:null);
     setSourceErrors([]);
     const timeout=setTimeout(()=>search.abort(new DOMException("La búsqueda de fuentes agotó el tiempo de espera.","TimeoutError")),44000);
@@ -843,12 +859,14 @@ export default function Studio() {
       const preferredLanguage=targetAudio(playbackMedia,key);
       const request={key,type:m.type,imdb:full.imdb,title:m.title,year:Number(full.year||m.year)||undefined,alternateTitles:full.originalTitle?[full.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage};
       const warmed=detailSources.current;
+      const sameSource=(a:Source,b:Source)=>a.id===b.id||
+        Boolean(a.url&&b.url&&httpIdentity(a)===httpIdentity(b)&&a.fileIdx===b.fileIdx);
       const merge=(old:Source[],updated:Source[])=>[
         ...old.map(source=>{
-          const fresh=updated.find(item=>item.id===source.id||(httpIdentity(item)===httpIdentity(source)&&item.fileIdx===source.fileIdx));
+          const fresh=updated.find(item=>sameSource(source,item));
           return fresh?{...fresh,id:source.id}:source;
         }),
-        ...updated.filter(item=>!old.some(source=>source.id===item.id||(httpIdentity(source)===httpIdentity(item)&&source.fileIdx===item.fileIdx))),
+        ...updated.filter(item=>!old.some(source=>sameSource(source,item))),
       ];
       const onSources=(available:Source[])=>{
         if(!desktop||requestVersion!==resolveVersion.current||signal.aborted||!available.length)return;
@@ -954,12 +972,12 @@ export default function Studio() {
   function selectProfile(id:string){
     if(id!==profile){stateVersion.current++;setProgress([]);setWatchlist([]);}
     setProfile(id);
-    localStorage.setItem("multiverso-profile",id);
+    try{localStorage.setItem("multiverso-profile",id);}catch{}
     setProfileChosen(true);
     setPanel(null);
     if(setupPending.current){
       setupPending.current=false;
-      localStorage.setItem("prisma:setup-seen","yes");
+      try{localStorage.setItem("prisma:setup-seen","yes");}catch{}
       setSetupGuide(true);
       void api("setup-guide",{}).catch(()=>{});
     }
@@ -1051,6 +1069,18 @@ export default function Studio() {
   const normalizeTitle=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").toLocaleLowerCase("es");
   const term=normalizeTitle(collectionQuery.trim());
   const titleMatches=(media:Media)=>normalizeTitle(media.title).includes(term);
+  function detailPlaybackPlatform(media:Media){
+    return media.platform??(globalSearch?undefined:platform??undefined);
+  }
+  function detailProgress(media:Media){
+    return latestByTitle(progress.filter(record=>record.seconds>0&&mediaKey(record.media)===mediaKey(media)
+      &&(record.platform||record.media.platform||"library")===(detailPlaybackPlatform(media)??"library")))[0];
+  }
+  function playDetail(media:Media){
+    if(media.type!=="tv"||detailProgress(media))return resolve(media);
+    const first=episodes.find(item=>item.season_number===1&&item.episode_number===1);
+    return resolve(media,1,1,false,undefined,first);
+  }
   const recentHistory=latestByTitle(progress);
   const continueWatching=recentHistory.filter(record=>record.seconds>0&&
     (record.media.type==="tv"||!isFinished(record,"movie"))).slice(0,5);
@@ -1076,7 +1106,7 @@ export default function Studio() {
   ].filter(Boolean).join(" · "):undefined;
   const visibleProviders=providers.filter(p=>p.name.toLocaleLowerCase("es").includes(sourceFilter.trim().toLocaleLowerCase("es")));
   const addonGroups=(["stremio","nuvio"] as const).map(platform=>{
-    const includes=(p:ProviderConfig)=>p.kind==="stremio"&&(p.addonPlatform??"stremio")===platform;
+    const includes=(p:ProviderConfig)=>(p.kind==="stremio"||p.kind==="nuvio-plugin")&&(p.addonPlatform??"stremio")===platform;
     return {platform, rows:visibleProviders.filter(includes),
       active:providers.filter(p=>includes(p)&&p.enabled&&p.url).length};
   });
@@ -1091,7 +1121,7 @@ export default function Studio() {
         <div>
           <strong>{p.name}</strong>
           <small><span className="connector-state" data-enabled={p.enabled}>
-            {p.kind==="stremio"&&!p.url?"Por configurar":p.enabled?"Activo":"Pausado"}
+            {p.kind==="nuvio-plugin"&&!p.url?"No disponible":p.kind==="stremio"&&!p.url?"Por configurar":p.enabled?"Activo":"Pausado"}
           </span>{p.builtin&&" · Preinstalado"}</small>
           {p.setupNote&&<small className="connector-note">{p.setupNote}</small>}
         </div>
@@ -1116,7 +1146,7 @@ export default function Studio() {
               {Array.from({length:11},(_,priority)=><option key={priority} value={priority}>{priority}</option>)}
             </select>
           </label>
-          {(p.kind!=="stremio"||p.url)&&<button type="button" onClick={async ()=>{
+          {((p.kind!=="stremio"&&p.kind!=="nuvio-plugin")||p.url)&&<button type="button" onClick={async ()=>{
             try {
               await api("provider-toggle",{id:p.id,enabled:!p.enabled});
               await loadState();
@@ -1128,19 +1158,19 @@ export default function Studio() {
             setConnectorError("");
             setConnectorEditor(p);
           }}>Configurar</button>}
-          <button type="button" aria-label={`Eliminar ${p.name}`} onClick={async ()=>{
+          {p.kind!=="nuvio-plugin"&&<button type="button" aria-label={`Eliminar ${p.name}`} onClick={async ()=>{
             try {
               await api(`provider/${p.id}`,undefined,"DELETE");
               await loadState();
             } catch(error){notify((error as Error).message);}
-          }}><Trash2 size={18}/></button>
+          }}><Trash2 size={18}/></button>}
         </div>
       </div>)}
       {!rows.length&&<p className="muted">{sourceFilter?"No hay conectores con ese nombre.":"Todavía no hay complementos añadidos."}</p>}
     </div>;
   }
   function renderAddonCatalogs(rows:ProviderConfig[]){
-    const active = rows.filter(p=>p.enabled&&p.url);
+    const active = rows.filter(p=>p.kind==="stremio"&&p.enabled&&p.url);
     return active.length>0&&<details className="settings-add-source"><summary>Explorar catálogos</summary>
       {active.map(p=><AddonBrowser key={p.id} provider={p}
         onPlay={(media,sources,key,preferredSourceId)=>{
@@ -1175,6 +1205,7 @@ export default function Studio() {
   const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen, !setupGuide && !panel && !playing && !selected);
   const lumaUpdate = useLumaUpdate();
   const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
+  const nuve=television?providers.find(provider=>provider.id==="943f5671-9627-433f-87db-1f11b8bb4197"):undefined;
   async function renewMetadata(){
     try {
       await api("refresh",{});
@@ -1240,6 +1271,7 @@ export default function Studio() {
           )}
           {busy && <div className="catalog-loading" role="status">Cargando catálogo…</div>}
           {View && (
+            <Suspense fallback={<PosterSkeleton rail/>}>
             <View
               key={platform}
               platform={platform}
@@ -1264,6 +1296,7 @@ export default function Studio() {
               hero={hero}
               setHero={setHero}
             />
+            </Suspense>
           )}
           <div className="load-more">
             {hasMore && (search || filter === "Mi lista") && (
@@ -1690,16 +1723,30 @@ export default function Studio() {
             <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar conectores" placeholder="Filtrar conectores" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
           </div>
           <p className="muted">Ajusta la prioridad de cada fuente. Un número mayor favorece las fuentes comparables con buena respuesta.</p>
+          {nuve&&<div className="tv-nuve-setting">
+            <div><strong>Nuve+</strong><small>{nuve.enabled&&nuve.url?"Activo":nuve.url?"En pausa":"Sin conectar"}</small></div>
+            <button type="button" className="secondary" onClick={()=>{
+              setConnectorError("");
+              setConnectorEditor(nuve);
+            }}><Link2 size={17}/> {nuve.url?"Editar Nuve+":"Conectar Nuve+"}</button>
+          </div>}
+          <div className="prisma-settings-links">
+            {providers.filter(provider=>provider.builtin&&["Primer Latino","AIOStreams"].includes(provider.name)).map(provider=>
+              <button type="button" className="secondary" key={provider.id} onClick={()=>{
+                setConnectorError("");
+                setConnectorEditor(provider);
+              }}><Link2 size={17}/> {provider.name==="AIOStreams"?"Vincular Debrid":"Conectar Primer Latino"}</button>)}
+          </div>
           {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group">
             <summary><span>Complementos {platform==="nuvio"?"Nuvio":"Stremio"}</span><small>{active} {active===1?"activo":"activos"}</small></summary>
             <div className="settings-addon-body">
               <AddonInstall platform={platform} install={installAddon}/>
               {renderProviderList(rows)}
               {renderAddonCatalogs(rows)}
-              {platform==="nuvio"&&<NuvioRepositories install={installAddon}/>}
+              {platform==="nuvio"&&!providers.some(p=>p.kind==="nuvio-plugin")&&<NuvioRepositories install={installAddon}/>}
             </div>
           </details>)}
-          {renderProviderList(visibleProviders.filter(p=>p.kind!=="stremio"))}
+          {renderProviderList(visibleProviders.filter(p=>p.kind!=="stremio"&&p.kind!=="nuvio-plugin"))}
           <details className="settings-add-source">
           <summary>Añadir un conector</summary>
           <form
@@ -1792,7 +1839,8 @@ export default function Studio() {
         }}/>
       </Modal>}
       {(panel === "settings" || setupGuide) && connectorEditor && (
-        <Modal key={connectorEditor.id} title={`Configurar ${connectorEditor.name}`} busy={connectorSaving} close={()=>setConnectorEditor(null)}>
+        <Modal key={connectorEditor.id} title={`Configurar ${connectorEditor.name}`} className={television?"tv-connector-modal":undefined}
+          busy={connectorSaving} close={()=>setConnectorEditor(null)}>
           <form className="form connector-editor" onSubmit={async event=>{
             event.preventDefault();
             if(connectorSaving)return;
@@ -1810,11 +1858,17 @@ export default function Studio() {
               setConnectorSaving(false);
             }
           }}>
-            {connectorEditor.setupNote&&<p className="muted">{connectorEditor.setupNote}</p>}
+            {connectorEditor.name==="AIOStreams"&&<p className="muted">Vincula Real-Debrid o AllDebrid en tu instancia de AIOStreams. Copia el enlace de Stremio generado y pégalo aquí.</p>}
+            {television&&connectorEditor.id===nuve?.id?
+              <p className="muted">Desde tu teléfono o PC, inicia sesión en nuvehub.app y copia tu enlace personal de Nuve+. Puedes escribirlo con el teclado del mando.</p>:
+              <>
+                {connectorEditor.setupNote&&<p className="muted">{connectorEditor.setupNote}</p>}
+                {connectorEditor.configureUrl&&<a href={connectorEditor.configureUrl} target="_blank" rel="noopener noreferrer">Abrir configuración del servicio <ArrowUpRight size={15}/></a>}
+              </>}
             <label>
               Enlace del complemento
-              <input name="manifest" type="password" placeholder="https://…/manifest.json"
-                autoComplete="off" spellCheck={false} required maxLength={3000}/>
+              <input name="manifest" type={television&&connectorEditor.id===nuve?.id?"text":"password"} placeholder="https://…/manifest.json"
+                data-tv-initial={television?"":undefined} autoComplete="off" spellCheck={false} required maxLength={3000}/>
             </label>
             {connectorError && <p role="alert">{connectorError}</p>}
             <button className="primary" disabled={connectorSaving}>
@@ -1956,10 +2010,10 @@ export default function Studio() {
                 <button
                   className="primary"
                   disabled={busy}
-                  onClick={() => resolve(details)}
+                  onClick={() => void playDetail(details)}
                 >
                   <Play size={19} />{" "}
-                  {details.type === "tv" ? "Elegir episodio" : "Reproducir"}
+                  {detailProgress(details) ? "Continuar viendo" : "Reproducir"}
                 </button>
                 <button className="secondary" onClick={() => save(selected)}>
                   {saved.has(mediaKey(selected)) ? (
@@ -2086,6 +2140,7 @@ export default function Studio() {
             episode=>resolve(playing.media,episode.season_number,episode.episode_number,false,undefined,episode):undefined}
           preferredSourceId={playing.preferredSourceId}
           sourcesPending={playing.sourcesPending}
+          nuvioProviders={providers.filter(provider=>provider.kind==="nuvio-plugin"&&provider.enabled).map(provider=>provider.name)}
           nextEpisode={next&&nextKey&&activeParty?.playKey!==playing.key?{
             episode:next,loadSources:loadNextSources,
             markPrepared:sourceId=>{

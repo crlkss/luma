@@ -1,12 +1,17 @@
 export const nuvioRepositories = [
   {id:"kenneth", name:"Latino Providers", group:"Latino", repository:"KennethJYS/Nuvio-Providers-Latino"},
-  {id:"adrian", name:"Nuvio Latino", group:"Latino", repository:"adrianjael/pluggin-latino"},
+  {id:"adrian", name:"Nuvio Latino · AdrianJael", group:"Latino", repository:"adrianjael/pluggin-latino"},
   {id:"yoru", name:"Yoru’s Repo", group:"Multilenguaje", repository:"yoruix/nuvio-providers"},
   {id:"all-in-one", name:"All-in-One-Nuvio", group:"Multilenguaje", repository:"D3adlyRocket/All-in-One-Nuvio"},
+  {id:"tico", name:"Nuvio Latam+ · TicoLibre", group:"Latino", repository:"ticolibre/NuvioLatam"},
+  {id:"latinuvio", name:"Latinuvio V2", group:"Latino", repository:"latinokodi/latinuvio-V2"},
+  {id:"spidey", name:"Spidey’s Providers", group:"Multilenguaje", repository:"Abinanthankv/NuvioRepo"},
+  {id:"alexis", name:"Nuvio Latino Plus · AlexisAltamar", group:"Latino", repository:"AlexisAltamar/Nuvio-Latino-Plus"},
+  {id:"phisher", name:"Phisher’s Providers", group:"Multilenguaje", repository:"phisher98/phisher-nuvio-providers"},
 ] as const;
 
 export function nuvioManifestUrl(repository: string) {
-  return `https://raw.githubusercontent.com/${repository}/refs/heads/main/manifest.json`;
+  return `https://raw.githubusercontent.com/${repository}/refs/heads/${repository==="Abinanthankv/NuvioRepo"?"master":"main"}/manifest.json`;
 }
 
 type ManifestSummary = {kind:"http"|"script"; name?:string; version?:string; streams?:boolean; plugins?:number; tmdbStreams?:boolean};
@@ -18,7 +23,8 @@ export function describeAddonManifest(value: unknown): ManifestSummary {
     name:typeof manifest.name==="string"?manifest.name.trim().slice(0,80):undefined,
     version:typeof manifest.version==="string"?manifest.version.trim().slice(0,30):undefined,
   };
-  if(Array.isArray(manifest.scrapers))return {...summary,kind:"script",plugins:manifest.scrapers.length};
+  const plugins=manifest.scrapers??manifest.providers;
+  if(Array.isArray(plugins))return {...summary,kind:"script",plugins:plugins.length};
   if(typeof manifest.id!=="string" || !manifest.id.trim() ||
     !Array.isArray(manifest.types) || !manifest.types.length || !manifest.types.every(type=>typeof type==="string") ||
     !Array.isArray(manifest.resources) || !manifest.resources.some(resource=>

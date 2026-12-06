@@ -11,17 +11,25 @@ public final class CapacitorActivity extends BridgeActivity {
     private boolean television;
 
     static boolean isTelevision(android.content.Context context) {
+        var packageManager=context.getPackageManager();
         return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
             == Configuration.UI_MODE_TYPE_TELEVISION
-            || context.getPackageManager().hasSystemFeature("android.software.leanback_only");
+            || packageManager.hasSystemFeature("android.software.leanback")
+            || packageManager.hasSystemFeature("android.software.leanback_only")
+            || packageManager.hasSystemFeature("android.hardware.type.television");
     }
 
     @Override public void onCreate(Bundle state) {
         television=isTelevision(this);
+        var appContext=getApplicationContext();
+        java.util.concurrent.CompletableFuture.runAsync(()->{
+            var services=Services.from(appContext);
+            services.store.getReadableDatabase();
+            TorrentPlayback.purgeOld(appContext);
+        });
         registerPlugin(LumaAndroidPlugin.class);
         super.onCreate(state);
         if(television)getBridge().getWebView().requestFocus();
-        Services.from(this).artwork.execute(()->TorrentPlayback.purgeOld(getApplicationContext()));
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 getBridge().getWebView().evaluateJavascript("window.lumaAndroidBack?.()",value->{
@@ -38,7 +46,8 @@ public final class CapacitorActivity extends BridgeActivity {
 
     @Override public void onResume() {
         super.onResume();
-        Services.from(this).syncIfDue();
+        var appContext=getApplicationContext();
+        java.util.concurrent.CompletableFuture.runAsync(()->Services.from(appContext).syncIfDue());
         updates.resume();
     }
 

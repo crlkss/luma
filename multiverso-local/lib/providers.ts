@@ -25,13 +25,14 @@ import {plexSources} from "./plex";
 import {cineHackExternal,isCineHackManifest} from "./cinehack";
 import {libraryId,librarySources} from "./open-media";
 import {createSourceLookupCache} from "./source-lookup-cache";
+import {nuvioPluginStreams} from "./luma/nuvio-plugins";
 export type {ResolveRequest} from "./luma/connect";
 export type Provider=HttpAdapter<ResolveRequest>;
 export class DirectProvider implements Provider {
   constructor(private config: ProviderConfig) {}
   async resolve(q: ResolveRequest): Promise<Source[]> {
     const c = this.config;
-    if(c.id===libraryId)return librarySources(q.key,c.priority);
+    if(c.id===libraryId)return librarySources(q.key,c.priority,q.imdb);
     if (c.mediaKey !== q.key) return [];
     return [
       {
@@ -615,7 +616,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
   enabled.sort((a,b)=>b.priority-a.priority || (searchTimes?.get(a.id)??1500)-(searchTimes?.get(b.id)??1500));
   const warm = new Set<string>();
   for (const provider of enabled) {
-    if (provider.kind!=="stremio" && provider.kind!=="catalog-http") continue;
+    if (provider.kind!=="stremio" && provider.kind!=="catalog-http" && provider.kind!=="nuvio-plugin") continue;
     const cached = lookupCache.read(provider, q);
     if (!cached) continue;
     const sources = cached.sources.filter(source => {
@@ -629,7 +630,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
   if (lists.size) onPartial?.(result());
   const lane=(c:ProviderConfig)=>c.kind==="direct"?"local":
     c.kind==="catalog-http"||/· HTTP/.test(c.name)?"http":
-    c.kind==="stremio"?"addon":"other";
+    c.kind==="nuvio-plugin"?"nuvio":c.kind==="stremio"?"addon":"other";
   const resolve=async (c:ProviderConfig,task:AbortSignal)=>{
     const start=performance.now();
     let count=0;
@@ -650,7 +651,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
         ()=>adapter.resolve(q, update,task));
       const unavailable=adapter instanceof StremioProvider&&adapter.unavailable;
       task.throwIfAborted();
-      if(!unavailable && (c.kind==="stremio" || c.kind==="catalog-http"))lookupCache.write(c,q,sources);
+      if(!unavailable && (c.kind==="stremio" || c.kind==="catalog-http" || c.kind==="nuvio-plugin"))lookupCache.write(c,q,sources);
       count=sources.length;
       if(isHttp){
         health?.observe(c.id,"search",unavailable?"temporary":"ok");
@@ -677,7 +678,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
       webDiagnostic("provider-search",{operationId:q.operationId,origin:c.id,count,outcome,ms:Math.round(performance.now()-start)});
     }
   };
-  const pool=createPool(6,name=>name==="local"?1:3);
+  const pool=createPool(6,name=>name==="local"?1:name==="nuvio"?2:3);
   const origin=q.localOrigin;
   const personal=origin?jellyfinSources(q,origin,signal).then(sources=>{
     if(!signal?.aborted&&sources.length){lists.set("jellyfin-library",sources);onPartial?.(result());}
@@ -702,6 +703,13 @@ export const providerFactories: Record<
   prowlarr: (c) => new ConfiguredProvider(c),
   'catalog-http': (c) => new ConfiguredProvider(c),
   stremio: (c) => new StremioProvider(c),
+  "nuvio-plugin": c=>({resolve:async (query,partial,signal)=>{
+    const started=performance.now();
+    const normalize=(streams:Awaited<ReturnType<typeof nuvioPluginStreams>>)=>
+      streams.flatMap((stream,index)=>normalizeAddonStream(stream,c,index,Math.round(performance.now()-started)));
+    const streams=await nuvioPluginStreams(c,query,signal,rows=>partial?.(normalize(rows)));
+    return normalize(streams);
+  }}),
   realdebrid: (c) => new DebridProvider(c),
   alldebrid: (c) => new DebridProvider(c),
 };

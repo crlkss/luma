@@ -21,9 +21,11 @@ export default function AndroidPlayer(props: Props) {
             const preferences=readTrackSettings(current.profile);
             const audioLanguages=resolveTrackSettings(preferences.audio,current.media.originalLanguage);
             const subtitleLanguages=resolveTrackSettings(preferences.subtitles,current.media.originalLanguage);
+            const click=performance.getEntriesByName("luma-play-request","mark").at(-1);
             const result = await native.play({
                 media:current.media, candidates:current.sources, profile:current.profile, playKey:current.playKey,
                 audioLanguages,subtitleLanguages,
+                searchElapsedMs:click?Math.round(performance.now()-click.startTime):undefined,
                 resume:current.resume, preferred: current.preferredSourceId,
                 party:current.party ? {room:current.party.room,hosting:current.party.hosting} : undefined,
                 interfaceSounds:localStorage.getItem("prisma:sound-effects")!=="off",

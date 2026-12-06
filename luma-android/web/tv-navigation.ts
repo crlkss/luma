@@ -4,6 +4,8 @@ type Candidate={node:HTMLElement; rect:DOMRect};
 const controls="button:not(:disabled), a[href], input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex^='-'])";
 const rows=".prisma-shelf-window,.home-continue ul,.prisma-nav,.profile-choices";
 const initial="[data-tv-initial],.profile-unlock input,.profile-editor input,.profile-choices .profile-enter,.prisma-nav-links [aria-current=page],.android-player-back";
+const shelfSelector=".prisma-cinema-shelves > .prisma-shelf";
+const suppressedFocus=new WeakSet<HTMLElement>();
 
 function scope():ParentNode {
     return Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1)
@@ -14,13 +16,18 @@ function scope():ParentNode {
 function usable(node:HTMLElement) {
     if (node.closest("[hidden],[inert],[aria-hidden=true],.menu-leaving,.is-outgoing") ||
         node.matches(".prisma-shelf-edge,[aria-disabled=true]")) return false;
-    const style=getComputedStyle(node);
-    return node.getClientRects().length>0 && style.visibility==="visible";
+    return node.getClientRects().length>0 && getComputedStyle(node).visibility==="visible";
 }
 
-function candidates(area:ParentNode):Candidate[] {
+function textEntry(node:Element|null):node is HTMLInputElement|HTMLTextAreaElement {
+    if(node instanceof HTMLTextAreaElement)return !node.disabled&&!node.readOnly;
+    return node instanceof HTMLInputElement&&!node.disabled&&!node.readOnly&&
+        ["text","password","search","number","email","url","tel"].includes(node.type);
+}
+
+function candidates(area:ParentNode,include?:(node:HTMLElement)=>boolean):Candidate[] {
     return Array.from(area.querySelectorAll<HTMLElement>(controls)).flatMap(node=>
-        usable(node)?[{node,rect:node.getBoundingClientRect()}]:[]);
+        (!include||include(node))&&usable(node)?[{node,rect:node.getBoundingClientRect()}]:[]);
 }
 
 function focus(node:HTMLElement) {
@@ -96,23 +103,111 @@ function chooseOption(select:HTMLSelectElement) {
     if(selected)focus(selected);
 }
 
+function openKeyboard(input:HTMLInputElement|HTMLTextAreaElement){
+    if(document.querySelector("dialog.tv-text-keyboard[open]"))return;
+    const previousInputMode=input.inputMode;
+    input.inputMode="none";
+    const dialog=document.createElement("dialog");
+    dialog.className="tv-choice-menu tv-text-keyboard";
+    dialog.setAttribute("aria-label","Teclado");
+    const title=document.createElement("h2");
+    title.textContent="Escribir";
+    dialog.append(title);
+    const grid=document.createElement("div");
+    grid.className="tv-text-keyboard-grid";
+    const setValue=(value:string)=>{
+        const proto=input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto,"value")?.set?.call(input,value);
+        input.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    const insert=(value:string)=>{
+        input.focus({preventScroll:true});
+        if(input instanceof HTMLInputElement&&input.type==="number"){
+            setValue(input.value+value);
+            return;
+        }
+        const start=input.selectionStart??input.value.length;
+        const end=input.selectionEnd??start;
+        input.setRangeText(value,start,end,"end");
+        input.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    let uppercase=false;
+    const characterKeys:Array<{button:HTMLButtonElement;value:string}>=[];
+    const keys=input instanceof HTMLInputElement&&input.type==="number"?"0123456789.-":"1234567890qwertyuiopasdfghjklzxcvbnm-._:/?&=+@%#~";
+    for(const key of keys){
+        const button=document.createElement("button");
+        button.type="button";button.className="btn secondary";button.textContent=key;
+        const entry={button,value:key};
+        characterKeys.push(entry);
+        button.onclick=()=>insert(uppercase&&/^[a-z]$/.test(key)?key.toUpperCase():key);
+        grid.append(button);
+    }
+    dialog.append(grid);
+    const actions=document.createElement("div");
+    actions.className="tv-text-keyboard-actions";
+    for(const [label,action] of [
+        ["Mayús",()=>{
+            uppercase=!uppercase;
+            for(const entry of characterKeys)entry.button.textContent=uppercase&&/^[a-z]$/.test(entry.value)?entry.value.toUpperCase():entry.value;
+        }],
+        ["Espacio",()=>insert(" ")],
+        ["Borrar",()=>{
+            if(input instanceof HTMLInputElement&&input.type==="number"){
+                setValue(input.value.slice(0,-1));
+                return;
+            }
+            const start=input.selectionStart??input.value.length;
+            const end=input.selectionEnd??start;
+            if(start===end&&start>0)input.setRangeText("",start-1,start,"end");
+            else input.setRangeText("",start,end,"end");
+            input.dispatchEvent(new Event("input",{bubbles:true}));
+        }],
+        ["Listo",()=>{suppressedFocus.add(input);dialog.close();}],
+    ] as const){
+        const button=document.createElement("button");
+        button.type="button";button.className=label==="Listo"?"btn primary":"btn secondary";
+        button.textContent=label;button.onclick=action;actions.append(button);
+    }
+    dialog.append(actions);
+    dialog.addEventListener("cancel",event=>{event.preventDefault();suppressedFocus.add(input);dialog.close();});
+    dialog.addEventListener("close",()=>{
+        dialog.remove();
+        input.inputMode=previousInputMode;
+        if(input.isConnected)focus(input);
+    },{once:true});
+    document.body.append(dialog);
+    dialog.showModal();
+    focus(dialog.querySelector<HTMLElement>("button")!);
+}
+
 export function setupTvNavigation() {
     document.documentElement.classList.add("luma-tv");
+    document.addEventListener("focusin",event=>{
+        const target=event.target;
+        if(!textEntry(target))return;
+        if(suppressedFocus.has(target)){suppressedFocus.delete(target);return;}
+        openKeyboard(target);
+    },true);
     let scheduled=0;
     function restore(){
         scheduled=0;
         const area=scope();
         const active=document.activeElement;
         if(active instanceof HTMLElement&&active.matches(controls)&&area.contains(active)&&usable(active))return;
-        const list=candidates(area);
-        const target=list.find(({node})=>node.matches(initial))??list[0];
-        if(target)focus(target.node);
+        const preferred=Array.from(area.querySelectorAll<HTMLElement>(initial)).find(usable);
+        const target=preferred??Array.from(area.querySelectorAll<HTMLElement>(controls)).find(usable);
+        if(target)focus(target);
     }
     function schedule(){
         if(!scheduled)scheduled=requestAnimationFrame(restore);
     }
     new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,
         attributeFilter:["open","inert","hidden","aria-hidden"]});
+    schedule();
+    requestAnimationFrame(()=>{
+        const active=document.activeElement;
+        if(textEntry(active))openKeyboard(active);
+    });
     window.addEventListener("focus",schedule);
 
     Object.assign(window,{lumaTvKey(direction:Direction) {
@@ -124,16 +219,36 @@ export function setupTvNavigation() {
             if(active instanceof HTMLSelectElement){chooseOption(active);return;}
             if(active instanceof HTMLTextAreaElement ||
                 active instanceof HTMLInputElement && ["text","password","search","number","email","url","tel"].includes(active.type)){
+                if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement)openKeyboard(active);
                 return "edit";
             }
             if(active.matches(controls))active.click();
             schedule();
             return;
         }
-        const list=candidates(area);
-        const current=list.find(({node})=>node===active);
-        if(!current)return;
-        const target=next(list,current,direction);
+        if(!area.contains(active)||!usable(active))return;
+        const current={node:active,rect:active.getBoundingClientRect()};
+        const shelf=active.closest<HTMLElement>(shelfSelector);
+        const horizontal=direction==="left"||direction==="right";
+        const row=active.closest<HTMLElement>(".prisma-poster-rail,.home-continue ul");
+        if(horizontal&&row){
+            const target=next(candidates(row),current,direction);
+            if(target){focus(target);return;}
+        }
+        // Keep distant shelves deferred. The next key can advance again from the adjacent shelf.
+        const nearby=new Set<Element>();
+        if(shelf){
+            nearby.add(shelf);
+            const neighbor=direction==="up"?shelf.previousElementSibling:shelf.nextElementSibling;
+            if(!horizontal&&neighbor?.matches(shelfSelector))nearby.add(neighbor);
+        }else{
+            const first=area.querySelector(shelfSelector);
+            if(first)nearby.add(first);
+        }
+        const target=next(candidates(area,node=>{
+            const section=node.closest(shelfSelector);
+            return !section||nearby.has(section);
+        }),current,direction);
         if(target)focus(target);
     }});
 }

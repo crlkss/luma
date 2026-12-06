@@ -35,7 +35,14 @@ public final class LumaAndroidPlugin extends Plugin {
         app.io.execute(()->{
             try {
                 Uri uri=Uri.parse(call.getString("path",""));
-                Object result=api().handle(method,uri,raw.isBlank()?new JSONObject():new JSONObject(raw));
+                JSONObject body=raw.isBlank()?new JSONObject():new JSONObject(raw);
+                if(method.equals("POST")&&"/api/resolve".equals(uri.getPath())&&"tv".equals(body.optString("type"))&&
+                    body.optInt("episode")>0&&body.optInt("season",-1)>=0){
+                    api().startEpisode(body,rows->reply(call,200,"application/x-ndjson",
+                        new JSONObject().put("done",true).put("sources",rows).put("errors",new JSONArray())+"\n"));
+                    return;
+                }
+                Object result=api().handle(method,uri,body);
                 boolean resolve="/api/resolve".equals(uri.getPath());
                 reply(call,200,resolve?"application/x-ndjson":"application/json",result.toString()+(resolve?"\n":""));
             } catch (Exception error) {
@@ -56,6 +63,8 @@ public final class LumaAndroidPlugin extends Plugin {
     }
 
     @PluginMethod public void play(PluginCall call) {
+        long elapsed=call.getData().optLong("searchElapsedMs",-1);
+        long playRequestedAt=elapsed>=0&&elapsed<120_000?android.os.SystemClock.elapsedRealtime()-elapsed:-1;
         Services app=Services.from(getContext());
         app.io.execute(()->{
             try {
@@ -78,7 +87,7 @@ public final class LumaAndroidPlugin extends Plugin {
                     call.reject("Los proveedores no devolvieron una fuente que Media3 pueda abrir.");
                     return;
                 }
-                JSONArray diverse=new JSONArray(app.core().call("diverse-sources",playable));
+                JSONArray diverse=playable.length()==1?playable:new JSONArray(app.core().call("diverse-sources",playable));
                 JSONObject first=preferred!=null?preferred:diverse.getJSONObject(0);
                 JSONArray ordered=new JSONArray().put(first);
                 for(int i=0;i<diverse.length()&&ordered.length()<25;i++){
@@ -95,6 +104,8 @@ public final class LumaAndroidPlugin extends Plugin {
                 JSONObject party=call.getObject("party"), room=party==null?null:party.optJSONObject("room");
                 String host=room==null?"":room.optString("host");
                 Intent intent=new Intent(getContext(),PlayerActivity.class).setData(Uri.parse(url))
+                    .putExtra("androidSearch",first.optString("androidSearch"))
+                    .putExtra("playRequestedAt",playRequestedAt)
                     .putExtra("media",media.toString()).putExtra("sources",ordered.toString()).putExtra("profile",profile)
                     .putExtra("television",CapacitorActivity.isTelevision(getContext()))
                     .putExtra("host",host)

@@ -30,6 +30,7 @@ let surface;
 function videoSurface(){return surface ??= require('./video-surface.cjs');}
 let controlsWindow=null,controlsBounds=null,controlsTimer=null,controlsIgnoring=true,controlsDragging=false;
 let pipDrag=null;
+let playbackWindowDrag=null;
 
 function pipVideoRect(visible){
  if(!pipWindow||pipWindow.isDestroyed())return null;
@@ -2078,7 +2079,7 @@ ipcMain.handle('player:bounds',(e,r)=>{
  else if(surface)videoSurface().bounds(win,r);
  if(!r.overlay||!controlsWindow)return;
  controlsBounds={x:r.x,y:r.y,width:r.width,height:r.height,videoInput:r.videoInput===true,
-   targets:Array.isArray(r.targets)?r.targets.slice(0,4).filter(hit=>hit&&['x','y','width','height'].every(key=>Number.isFinite(hit[key]))):[]};
+   targets:Array.isArray(r.targets)?r.targets.slice(0,10).filter(hit=>hit&&['x','y','width','height'].every(key=>Number.isFinite(hit[key]))):[]};
  if(!controlsBounds.targets.length)controlsDragging=false;
  syncControlsWindow();
 });
@@ -2103,6 +2104,33 @@ ipcMain.handle('player:controls-drag',(e,active)=>{
  trusted(e);
  controlsDragging=active===true;
  syncControlsWindow();
+});
+ipcMain.handle('player:window-drag',(event,phase)=>{
+ trusted(event);
+ if(phase==='end'){
+   playbackWindowDrag=null;
+   controlsDragging=false;
+   syncControlsWindow();
+   return false;
+ }
+ if(!controlsWindow||!controlsBounds||pipRestore||win.isFullScreen()||win.isMaximized()||win.isMinimized())return false;
+ const point=screen.getCursorScreenPoint();
+ if(phase==='start'){
+   const {x,y}=win.getBounds();
+   playbackWindowDrag={x,y,point};
+   controlsDragging=true;
+   return true;
+ }
+ if(phase==='move'&&playbackWindowDrag){
+   const drag=playbackWindowDrag;
+   const bounds=win.getBounds();
+   const x=drag.x+point.x-drag.point.x,y=drag.y+point.y-drag.point.y;
+   if(x!==bounds.x||y!==bounds.y){
+     syncControlsWindow({...bounds,x,y});
+     win.setPosition(x,y);
+   }
+ }
+ return Boolean(playbackWindowDrag);
 });
 ipcMain.handle('window:action',(event,action)=>{
  trusted(event);
@@ -2139,13 +2167,15 @@ app.whenReady().then(async()=>{
  if(!fs.existsSync(envPath))fs.writeFileSync(envPath,'TMDB_API_KEY=\nOPENSUBTITLES_API_KEY=\nSONARR_URL=\nSONARR_API_KEY=\nSONARR_SUBTITLE_ROOT=\n');
 
  cacheSettings=config.cache||{};
- const web=path.join(ROOT,'web');
+ const web=path.join(ROOT,app.isPackaged?'web.asar':'web');
  await services.webFiles(web,appLifetime.signal);
  databaseDirectory=config.dataDirectory||databaseDirectory;
- const server=child(path.join(ROOT,'runtime','node.exe'),['--env-file='+envPath,path.join(web,'server.js')],{
-   cwd:web,
+ const serverExecutable=app.isPackaged?process.execPath:path.join(ROOT,'runtime','node.exe');
+ const server=child(serverExecutable,['--env-file='+envPath,path.join(web,'server.js')],{
+   cwd:app.isPackaged?DATA:web,
    stdio:['ignore','pipe','pipe','ipc'],
-   env:{...process.env,PORT:'3002',HOSTNAME:'127.0.0.1',MULTIVERSO_DATA_DIR:config.dataDirectory||path.join(DATA,'data'),PRISMA_RELAY_CONTROL:relayControl,NEXT_TELEMETRY_DISABLED:'1'},
+   env:{...process.env,...(app.isPackaged?{ELECTRON_RUN_AS_NODE:'1',ELECTRON_NO_ASAR:'',LUMA_PACKED_WEB:web}:{}),
+     PORT:'3002',HOSTNAME:'127.0.0.1',MULTIVERSO_DATA_DIR:config.dataDirectory||path.join(DATA,'data'),PRISMA_RELAY_CONTROL:relayControl,NEXT_TELEMETRY_DISABLED:'1',LUMA_NUVIO_PLUGINS:'1'},
  });
 
  server.on('message',message=>{if(message?.streamSync===true)logStreamSync(message.event,message.details);});
@@ -2209,6 +2239,7 @@ win=new BrowserWindow({width:1440,height:920,minWidth:800,minHeight:600,fullscre
      controlsWindow=null;
      controlsBounds=null;
      controlsDragging=false;
+     playbackWindowDrag=null;
    });
  });
 

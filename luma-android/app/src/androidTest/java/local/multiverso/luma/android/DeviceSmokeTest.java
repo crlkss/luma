@@ -11,6 +11,52 @@ import java.io.File;
 import java.io.FileOutputStream;
 
 public class DeviceSmokeTest {
+    @Test public void coldSeriesFirstFrame() throws Exception {
+        var args=InstrumentationRegistry.getArguments();
+        if(!"true".equals(args.getString("liveMedia")))return;
+        Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var app=Services.from(target);
+        var prefs=target.getSharedPreferences("luma",Context.MODE_PRIVATE);
+        prefs.edit().remove("diagnostic").commit();
+        var api=new MobileApi(target);
+        var request=new org.json.JSONObject().put("type","tv").put("key","tv:33050:1:1")
+            .put("title","Pioneer One").put("imdb","tt1748166").put("season",1).put("episode",1)
+            .put("maxQuality",1080).put("preferredLanguage","en");
+        var first=new java.util.concurrent.CompletableFuture<org.json.JSONArray>();
+        boolean early="early".equals(args.getString("mode"));
+        long start=SystemClock.elapsedRealtime();
+        app.io.execute(()->{
+            try{
+                if(early)api.startEpisode(request,first::complete);
+                else first.complete(api.handle("POST",android.net.Uri.parse("/api/resolve"),request) instanceof org.json.JSONObject result
+                    ?result.getJSONArray("sources"):new org.json.JSONArray());
+            }catch(Exception error){first.completeExceptionally(error);}
+        });
+        var rows=first.get(15,java.util.concurrent.TimeUnit.SECONDS);
+        long resolved=SystemClock.elapsedRealtime()-start;
+        org.json.JSONObject edition=null;
+        for(int i=0;i<rows.length();i++)if("archive-pioneer-one-s01e01".equals(rows.getJSONObject(i).optString("id")))edition=rows.getJSONObject(i);
+        assertNotNull("La edición de prueba de Pioneer One debe estar disponible",edition);
+        if(early)assertTrue("La resolución debe ser progresiva",edition.has("androidSearch"));
+        var media=new org.json.JSONObject().put("type","tv").put("id",33050).put("title","Pioneer One").put("imdb","tt1748166");
+        var intent=new Intent(target,PlayerActivity.class).setData(android.net.Uri.parse(edition.getString("url")))
+            .putExtra("television",true).putExtra("season",1).putExtra("episode",1)
+            .putExtra("androidSearch",edition.optString("androidSearch"))
+            .putExtra("sources",new org.json.JSONArray().put(edition).toString()).putExtra("media",media.toString());
+        try(var player=ActivityScenario.<PlayerActivity>launch(intent)){
+            long end=start+45000;
+            while(!prefs.contains("diagnostic")&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(20);
+            assertTrue("No se dibujó el primer fotograma",prefs.contains("diagnostic"));
+            android.util.Log.i("LumaSeriesBench","mode="+args.getString("mode")+" resolved="+resolved+
+                " total="+(SystemClock.elapsedRealtime()-start)+" "+prefs.getString("diagnostic",""));
+            player.onActivity(screen->{
+                var exo=findPlayer(screen.findViewById(android.R.id.content)).getPlayer();
+                assertTrue(exo.getCurrentTracks().isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO));
+                assertTrue(exo.getCurrentTracks().isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO));
+            });
+            if("true".equals(args.getString("gallery")))SystemClock.sleep(110000);
+        }
+    }
     @Test public void httpCatalogUsesExactEpisodeKey() throws Exception {
         var enquiry=new org.json.JSONObject()
             .put("key","tv:12:1:3").put("title","Título").put("season",1).put("episode",3)

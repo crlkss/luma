@@ -27,7 +27,7 @@ final class SharedCatalog {
         long now=android.os.SystemClock.elapsedRealtime();
         if(now>=nextCheck){
             nextCheck=now+60_000;
-            try{status=read("status","",Map.of(),1400,0);}
+            try{status=read("status","",Map.of(),1400,60_000);}
             catch(Exception unavailable){status=new JSONObject();}
         }
         return status;

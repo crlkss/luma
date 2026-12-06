@@ -19,6 +19,7 @@ type Edition = Pick<Source,"id"|"name"|"url"|"quality"|"sizeBytes"|"languages"|"
 };
 const editions = new Map<string,Edition[]>(Object.entries(index.titles));
 const episodeAliases = new Map<string,string>(Object.entries(index.episodeAliases));
+const imdbSeries = new Map<string,number>(Object.entries(index.imdbSeries));
 
 export function libraryEpisodeKey(key:string, aliases:ReadonlyMap<string,string>):string|undefined {
   const canonical = /^tv:([1-9]\d*):[1-9]\d*:[1-9]\d*$/.exec(key);
@@ -26,9 +27,12 @@ export function libraryEpisodeKey(key:string, aliases:ReadonlyMap<string,string>
   if(canonical && alternate?.[1]===canonical[1])return alternate[0];
 }
 
-export function librarySources(key:string, priority:number): Source[] {
-  const alternate=libraryEpisodeKey(key,episodeAliases);
-  return (editions.get(key)||(alternate&&editions.get(alternate))||[]).map(entry=>{
+export function librarySources(key:string, priority:number, imdb?:string): Source[] {
+  const episode=/^tv:\d+:(\d+):(\d+)$/.exec(key);
+  const seriesId=episode&&imdb?imdbSeries.get(imdb):undefined;
+  const canonical=seriesId&&episode?`tv:${seriesId}:${episode[1]}:${episode[2]}`:key;
+  const alternate=libraryEpisodeKey(canonical,episodeAliases);
+  return (editions.get(key)||editions.get(canonical)||(alternate&&editions.get(alternate))||[]).map(entry=>{
     const http=contract(entry.url,entry.origin,{resourceId:entry.id,requestHeaders:entry.requestHeaders});
     return {
       id:entry.id, name:entry.name, provider:libraryProvider.name, providerId:entry.origin, priority, url:entry.url, http,

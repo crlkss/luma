@@ -120,6 +120,26 @@ final class MobileApi {
         return ok();
     }
 
+    void startEpisode(JSONObject body,MobileProviders.EarlySources send) throws Exception {
+        String key=body.getString("key");
+        var complete=new CompletableFuture<JSONArray>();
+        boolean[] offered={false};
+        try {
+            JSONArray all=providers.resolve(body,rows->{
+                String ticket=app.keepEpisodeSearch(key,complete);
+                JSONArray snapshot=new JSONArray(rows.toString());
+                for(int i=0;i<snapshot.length();i++)snapshot.getJSONObject(i).put("androidSearch",ticket);
+                send.ready(snapshot);
+                offered[0]=true;
+            });
+            complete.complete(all);
+            if(!offered[0])send.ready(all);
+        }catch(Exception failure){
+            complete.completeExceptionally(failure);
+            if(!offered[0])throw failure;
+        }
+    }
+
     private JSONObject delete(String route,List<String> parts,Uri uri) throws Exception {
         switch(route) {
             case "provider" -> providers.change("delete",new JSONObject().put("id",parts.get(2)));

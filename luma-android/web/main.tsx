@@ -96,9 +96,9 @@ if(location.hostname==="appassets.androidplatform.net"&&location.pathname==="/lu
     chat.postMessage(JSON.stringify({action:"ready"}));
 }else {
     const mode=native.interfaceMode().catch(()=>({television:false}));
+    root.render(<Studio/>);
     void mode.then(({television})=>{
         if(television)setupTvNavigation();
-        root.render(<Studio/>);
     });
 }
 

@@ -21,7 +21,7 @@ export default function NuvioRepositories({install}: {install:(url:string, platf
     } catch {update(id,{message:"No pudimos revisar el repositorio. Inténtalo de nuevo."});}
   }
   return <details className="settings-add-source nuvio-repositories">
-    <summary>Repositorios de plugins · 4</summary>
+    <summary>Repositorios de plugins · {nuvioRepositories.length}</summary>
     <p className="muted">Estos repositorios se abren con Nuvio. Si el proveedor ofrece un complemento HTTPS de vídeo, puedes añadirlo arriba para usarlo en Luma.</p>
     {(["Latino","Multilenguaje"] as const).map(group=><section key={group}>
       <h4>{group}</h4>

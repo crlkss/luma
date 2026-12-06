@@ -97,6 +97,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private Boolean recordedStable;
     private long stalledAt,ignoreStallsUntil;
     private long sourceStartPosition;
+    private long recoveryPosition;
+    private boolean resumeOnRecovery;
     private String playbackFailure="";
     private volatile boolean softwarePreferred;
     private final java.util.Set<String> retriedCodecs=java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -148,13 +150,13 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setGravity(Gravity.CENTER);status.setVisibility(View.GONE);
         root.addView(status,new FrameLayout.LayoutParams(-1,-1));
         buildControls();
-        if(season>=0)findNext();
         root.setOnApplyWindowInsetsListener((view,insets)->{
             if(Build.VERSION.SDK_INT>=30){
                 var safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
                 actions.setPadding(dp(8)+safe.left,safe.top,dp(8)+safe.right,0);
                 FrameLayout.LayoutParams header=(FrameLayout.LayoutParams)actions.getLayoutParams();
-                if(header.height!=dp(60)+safe.top){header.height=dp(60)+safe.top;actions.setLayoutParams(header);}
+                int height=dp(television?72:60)+safe.top;
+                if(header.height!=height){header.height=height;actions.setLayoutParams(header);}
                 transport.setPadding(dp(14)+safe.left,0,dp(14)+safe.right,dp(7)+safe.bottom);
             } else actions.setPadding(dp(8),insets.getSystemWindowInsetTop(),dp(8),0);
             return insets;
@@ -185,7 +187,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         String[] audioLanguages=getIntent().getStringArrayExtra("audioLanguages");
         String[] subtitleLanguages=getIntent().getStringArrayExtra("subtitleLanguages");
         if(audioLanguages!=null&&audioLanguages.length>0)preferences.setPreferredAudioLanguages(audioLanguages);
-        preferences.setPreferredTextLanguages(subtitleLanguages==null||subtitleLanguages.length==0?
+        preferences.setPreferredTextLanguages(subtitleLanguages==null?
             new String[]{"es-419","es","es-ES"}:subtitleLanguages);
         player.setTrackSelectionParameters(preferences.build());
         surface.setPlayer(player);player.addListener(this);
@@ -197,7 +199,38 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         long position=bundle==null?getIntent().getLongExtra("position",0):bundle.getLong("position");
         boolean start=bundle==null?!getIntent().getBooleanExtra("partyStartsPaused",false):bundle.getBoolean("playing",true);
         load(position,start);
+        var search=app.episodeSearch(getIntent().getStringExtra("androidSearch"),key);
+        if(search!=null)search.thenAccept(rows->runOnUiThread(()->appendAlternatives(rows)));
         handler.post(tick);
+    }
+
+    private void appendAlternatives(JSONArray rows){
+        if(player==null||isDestroyed()||isFinishing())return;
+        var positions=new java.util.HashMap<String,Integer>();
+        for(int i=0;i<alternatives.length();i++)positions.put(alternatives.optJSONObject(i).optString("url"),i);
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null)continue;
+            boolean torrentRow="torrent".equals(row.optString("kind"));
+            Uri uri=torrentRow?TorrentPlayback.uri(row):Uri.parse(Catalog.artwork(row.optString("url")));
+            if(uri==null||!isPlayableUri(uri))continue;
+            String address=uri.toString();
+            Integer existing=positions.get(address);
+            try{
+                if(existing==null&&alternatives.length()<25){
+                    positions.put(address,alternatives.length());
+                    alternatives.put(new JSONObject(row.toString()).put("url",address));
+                }else if(existing!=null&&alternatives.getJSONObject(existing).optJSONObject("presentation")==null
+                    &&row.optJSONObject("presentation")!=null){
+                    alternatives.put(existing,new JSONObject(row.toString()).put("url",address));
+                }
+            }
+            catch(org.json.JSONException ignored){}
+        }
+        if(status.getVisibility()==View.VISIBLE&&attempts<5&&hasAlternative()){
+            status.setVisibility(View.GONE);
+            tryAnother(recoveryPosition,resumeOnRecovery);
+        }
     }
 
     private void buildControls(){
@@ -220,7 +253,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         actions.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         if(!host.isEmpty())roomChatButton=icon(actions,"chat","Chat de la sala",this::openRoomChat);
         icon(actions,"network","Conexión y fuentes",this::chooseSource);
-        root.addView(actions,new FrameLayout.LayoutParams(-1,dp(60),Gravity.TOP));
+        root.addView(actions,new FrameLayout.LayoutParams(-1,dp(television?72:60),Gravity.TOP));
 
         transport=new LinearLayout(this);
         transport.setOrientation(LinearLayout.VERTICAL);
@@ -281,7 +314,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         arrangeToolbar(false);
         transport.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
         root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
-            boolean wide=r-l>=dp(615);
+            boolean wide=r-l>=dp(television?680:615);
             if((toolbar.getOrientation()==LinearLayout.HORIZONTAL)!=wide)arrangeToolbar(wide);
         });
         JSONObject entry=media.optJSONObject("playbackEpisode");
@@ -301,15 +334,16 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         skip.setVisibility(View.GONE);next.setVisibility(View.GONE);
         shortcuts.addView(skip);
         LinearLayout.LayoutParams nextParams=new LinearLayout.LayoutParams(-2,-2);
-        nextParams.topMargin=dp(6);
+        nextParams.topMargin=dp(television?10:6);
         shortcuts.addView(next,nextParams);
         FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
-        corner.setMargins(0,0,dp(16),dp(16));
+        corner.setMargins(0,0,dp(television?26:16),dp(16));
         root.addView(shortcuts,corner);
         transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
             int height=b-t;
-            if(corner.bottomMargin==height+dp(8))return;
-            corner.bottomMargin=height+dp(8);
+            int bottom=height+dp(television?12:8);
+            if(corner.bottomMargin==bottom)return;
+            corner.bottomMargin=bottom;
             shortcuts.setLayoutParams(corner);
         });
         lock=new PlayerControls.Icon(this,"lock","Desbloquear controles",this::toggleLock);
@@ -336,7 +370,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private PlayerControls.Icon icon(LinearLayout row,String icon,String label,Runnable action){
         PlayerControls.Icon button=new PlayerControls.Icon(this,icon,label,action);
-        row.addView(button,new LinearLayout.LayoutParams(dp(44),dp(48)));
+        row.addView(button,new LinearLayout.LayoutParams(dp(television?53:44),dp(television?55:48)));
         return button;
     }
 
@@ -563,14 +597,21 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(subtitle!=null)return subtitle;
         JSONObject selected=selectedSource();
         JSONArray tracks=selected==null?null:selected.optJSONArray("subtitles");
+        String[] preferences=getIntent().getStringArrayExtra("subtitleLanguages");
+        if(preferences==null)preferences=new String[]{"es-419","es","es-ES"};
+        int best=Integer.MAX_VALUE;
+        Uri match=null;
         for(int i=0;tracks!=null&&i<tracks.length();i++){
             JSONObject track=tracks.optJSONObject(i);
-            if(track==null)continue;
-            String language=track.optString("lang",track.optString("language")).toLowerCase(java.util.Locale.ROOT);
+            if(track==null||track.optBoolean("forced"))continue;
+            int rank=SubtitlePreference.rank(preferences,subtitleCode(track));
+            if(rank>=best)continue;
             String address=Catalog.artwork(track.optString("url"));
-            if(!address.isEmpty()&&(language.matches("es([_-].*)?")||language.equals("spa")))return Uri.parse(address);
+            if(address.isEmpty())continue;
+            best=rank;
+            match=Uri.parse(address);
         }
-        return null;
+        return match;
     }
 
     private String subtitleLanguage(Uri trackUri){
@@ -595,7 +636,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private static String subtitleCode(JSONObject entry){
         String language=entry.optString("lang",entry.optString("language")).replace('_','-');
-        return language.equalsIgnoreCase("spa")?"es":language.toLowerCase(java.util.Locale.ROOT);
+        return SubtitlePreference.normalize(language);
     }
 
     private void updateTorrent() throws org.json.JSONException {
@@ -707,6 +748,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         boolean first=!rendered;
         rendered=true;loading.setVisibility(View.GONE);
         if(first){
+            long request=getIntent().getLongExtra("playRequestedAt",-1);
+            if(startupDuration<0&&request>=0)startupDuration=SystemClock.elapsedRealtime()-request;
+            if(season>=0&&!episodeLookupStarted){episodeLookupStarted=true;findNext();}
             playbackFacts=readPlaybackFacts();
             if(playbackFacts!=null)save(true);
         }
@@ -716,6 +760,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             (firstByte>=0?"\nPrimer byte del medio: "+firstByte+" ms":"")+"\nReintentos: "+retries
             +"\nMemoria Java: "+((Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576)+" MiB").apply();
     }
+
+    private boolean episodeLookupStarted;
+    private long startupDuration=-1;
 
     private JSONObject readPlaybackFacts(){
         var video=player.getVideoFormat();
@@ -792,6 +839,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void recover(long position,boolean autoplay){
+        recoveryPosition=position;
+        resumeOnRecovery=autoplay;
         handler.removeCallbacks(startupTimeout);
         retries++;
         if(++attempts>=5){showError();return;}
@@ -1175,6 +1224,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             PlayerControls.Choice.info(sound==null?"Audio · sin pista activa":
                 "Audio · "+mimeLabel(sound)+(sound.channelCount>0?" · "+sound.channelCount+" canales":"")),
             PlayerControls.Choice.info("Búfer · "+buffered+" s"));
+        if(startupDuration>=0){
+            rows=new java.util.ArrayList<>(rows);
+            rows.add(PlayerControls.Choice.info(String.format(java.util.Locale.ROOT,
+                "De Reproducir al primer fotograma · %.2f s",startupDuration/1000.0)));
+        }
         menu("Información de reproducción",rows);
     }
 
@@ -1251,6 +1305,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void chooseSource(){
         if(player==null)return;
         var choices=new java.util.ArrayList<PlayerControls.Choice>();
+        if(television)choices.add(new PlayerControls.Choice("Información de reproducción",false,this::playbackInfo));
         JSONObject selected=selectedSource();
         for(int i=0;i<alternatives.length();i++){
             JSONObject option=alternatives.optJSONObject(i);
@@ -1281,7 +1336,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 retries=0;attempts=0;skipExternalSubtitles=false;tried.clear();
                 load(position,autoplay);
             }));
-        choices.add(new PlayerControls.Choice("Información de reproducción",false,this::playbackInfo));
+        if(!television)choices.add(new PlayerControls.Choice("Información de reproducción",false,this::playbackInfo));
         menu("Conexión y fuentes",choices);
     }
 
