@@ -449,6 +449,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             }else view.setVisibility(View.INVISIBLE);
         }
         countdown.setVisibility(locked||isInPictureInPictureMode()?View.GONE:View.VISIBLE);
+        handler.removeCallbacks(updateTransport);
+        if(controlsVisible&&!stopped)handler.post(updateTransport);
         scheduleHide();
     }
 
@@ -910,8 +912,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     };
     private final Runnable partyTick=new Runnable(){
         @Override public void run(){
-            if(player==null)return;
-            if(!host.isEmpty()&&(!stopped||isInPictureInPictureMode()))party();
+            if(player==null||host.isEmpty()||stopped&&!isInPictureInPictureMode())return;
+            party();
             handler.postDelayed(this,800);
         }
     };
@@ -1099,11 +1101,17 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     @Override public void onStart(){
         super.onStart();stopped=false;
         if(player!=null&&userPaused){player.play();userPaused=false;}
-        handler.removeCallbacks(updateTransport);handler.post(updateTransport);
-        handler.removeCallbacks(partyTick);handler.post(partyTick);
+        handler.removeCallbacks(updateTransport);if(controlsVisible)handler.post(updateTransport);
+        handler.removeCallbacks(partyTick);if(!host.isEmpty())handler.post(partyTick);
+        handler.removeCallbacks(tick);handler.post(tick);
     }
     @Override public void onStop(){
         save(true);stopped=true;
+        handler.removeCallbacks(updateTransport);
+        if(!isInPictureInPictureMode()){
+            handler.removeCallbacks(tick);
+            handler.removeCallbacks(partyTick);
+        }
         if(player!=null&&!isInPictureInPictureMode()){userPaused=player.getPlayWhenReady()&&!isFinishing();player.pause();}
         super.onStop();
     }

@@ -18,8 +18,8 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         minSdk 26
         targetSdk 35
-        versionCode 1000102
-        versionName '1.0.11'
+        versionCode 1000103
+        versionName '1.0.12'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeed)
     }
@@ -94,7 +94,7 @@ tasks.register('validateReleaseSigning') {
             .collect { byteValue -> String.format('%02x', byteValue & 0xff) }.join()
         def expectedFingerprint = '76d5dfe33d5e68351ad2a699b98fc6dd6e73df4ef9a71bd383bc67946c9f7dcb'
         if (actualFingerprint != expectedFingerprint) {
-            throw new GradleException("La clave no firma las actualizaciones de Luma 1.0.10. Huella obtenida: ${actualFingerprint}; esperada: ${expectedFingerprint}.")
+            throw new GradleException("La clave no firma las actualizaciones de Luma 1.0.11 o posteriores. Huella obtenida: ${actualFingerprint}; esperada: ${expectedFingerprint}.")
         }
     }
 }

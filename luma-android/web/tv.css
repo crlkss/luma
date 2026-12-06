@@ -251,6 +251,10 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   content-visibility: auto;
   contain-intrinsic-block-size: auto calc(var(--tv-poster) * 1.5 + 76px);
 }
+.luma-tv .prisma-cinema-shelves > .home-continue {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 270px;
+}
 .luma-tv .prisma-poster-rail {
   scroll-snap-type: none;
   gap: clamp(10px, 1.25vw, 23px);

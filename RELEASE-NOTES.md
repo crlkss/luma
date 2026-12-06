@@ -1,3 +1,10 @@
+# Luma 1.0.12
+
+- TV inicia con el modo de pantalla y la navegación del mando configurados antes de montar el catálogo, evitando un primer cambio de distribución.
+- La restauración del foco deja de hacer comprobaciones de visibilidad cuando el control enfocado sigue siendo válido.
+- Los estantes de TV y «Continuar viendo» difieren el trabajo de representación fuera de pantalla.
+- El reproductor evita mantener actualizadores de controles y sincronización de sala cuando están ocultos o la actividad queda en segundo plano.
+
 # Luma 1.0.11
 
 - Esta versión inicia una nueva firma de distribución. Para instalarla sobre una versión anterior, desinstala primero la app anterior y luego instala el APK de esta publicación. Las futuras versiones conservarán esta firma.

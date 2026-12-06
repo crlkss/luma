@@ -20,6 +20,13 @@ function usable(node:HTMLElement) {
     return node.getClientRects().length>0 && getComputedStyle(node).visibility==="visible";
 }
 
+function activeControlIsInScope(area:ParentNode) {
+    const active=document.activeElement;
+    return active instanceof HTMLElement && active.matches(controls) && area.contains(active) &&
+        !active.closest("[hidden],[inert],[aria-hidden=true],.menu-leaving,.is-outgoing") &&
+        !active.matches(".prisma-shelf-edge,[aria-disabled=true]");
+}
+
 function textEntry(node:Element|null):node is HTMLInputElement|HTMLTextAreaElement {
     if(node instanceof HTMLTextAreaElement)return !node.disabled&&!node.readOnly;
     return node instanceof HTMLInputElement&&!node.disabled&&!node.readOnly&&
@@ -309,13 +316,15 @@ export function setupTvNavigation() {
         scheduled=0;
         const area=scope();
         const active=document.activeElement;
-        if(active instanceof HTMLElement&&active.matches(controls)&&area.contains(active)&&usable(active))return;
+        if(activeControlIsInScope(area)&&active instanceof HTMLElement&&usable(active))return;
         const preferred=Array.from(area.querySelectorAll<HTMLElement>(initial)).find(usable);
         const target=preferred??Array.from(area.querySelectorAll<HTMLElement>(controls)).find(usable);
         if(target)focus(target);
     }
     function schedule(){
-        if(!scheduled)scheduled=requestAnimationFrame(restore);
+        // Catalog rows update often. Avoid scheduling a layout/visibility pass
+        // when the remote already has a valid focus target.
+        if(!scheduled&&!activeControlIsInScope(scope()))scheduled=requestAnimationFrame(restore);
     }
     new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,
         attributeFilter:["open","inert","hidden","aria-hidden"]});
