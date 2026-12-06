@@ -25,5 +25,7 @@ npm ci
 .\gradlew.bat :app:assembleRelease
 ```
 
-Para firmar Release usa LUMA_KEYSTORE, LUMA_KEYSTORE_PASSWORD y, si aplica, LUMA_KEY_ALIAS y LUMA_KEY_PASSWORD. Mantén el certificado de la distribución anterior para permitir actualizaciones sobre la app instalada. La variante Debug usa un identificador separado.
+Release requiere el keystore original de distribución. Usa `LUMA_KEYSTORE`, `LUMA_KEYSTORE_PASSWORD` y, si aplica, `LUMA_KEY_ALIAS` y `LUMA_KEY_PASSWORD` desde un almacén seguro del sistema o secretos del proceso. Mantén el archivo fuera del repositorio y conserva una copia cifrada de respaldo. El alias predeterminado es `luma-android`; la contraseña de clave usa por defecto la del almacén.
+
+La compilación Release ahora se detiene si falta el keystore, su ruta no existe o su certificado no coincide con la firma de distribución. La huella SHA-256 esperada para las actualizaciones actuales es `727e044bb11280119e5288abe70732f76f0648213d8faac1bebb04de0d54e46e`. No generes otra clave para actualizar la app instalada: Android requiere exactamente el mismo certificado. La variante Debug usa una clave y un identificador separados y no sirve para distribuir actualizaciones Release.
 

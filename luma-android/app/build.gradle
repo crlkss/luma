@@ -52,6 +52,56 @@ android {
     }
 }
 
+// Never let a release task quietly produce an unsigned APK. Debug builds keep
+// using Android's debug key and the separate .debug application id.
+tasks.register('validateReleaseSigning') {
+    doLast {
+        def keyPath = System.getenv('LUMA_KEYSTORE')?.trim()
+        if (!keyPath) {
+            throw new GradleException('No se publica Release sin el keystore original. Configura LUMA_KEYSTORE y LUMA_KEYSTORE_PASSWORD fuera del repositorio.')
+        }
+        def keyFile = file(keyPath)
+        if (!keyFile.isFile()) {
+            throw new GradleException("No se encontró el keystore indicado por LUMA_KEYSTORE: ${keyFile}")
+        }
+        if (System.getenv('LUMA_KEYSTORE_PASSWORD') == null) {
+            throw new GradleException('Configura LUMA_KEYSTORE_PASSWORD en el entorno seguro antes de compilar Release.')
+        }
+        def storePassword = System.getenv('LUMA_KEYSTORE_PASSWORD')
+        def alias = System.getenv('LUMA_KEY_ALIAS')?.trim() ?: 'luma-android'
+        def types = keyFile.name.toLowerCase(java.util.Locale.ROOT).endsWith('.p12') || keyFile.name.toLowerCase(java.util.Locale.ROOT).endsWith('.pfx')
+            ? ['PKCS12', 'JKS']
+            : ['JKS', 'PKCS12']
+        def loadedStore = null
+        for (type in types) {
+            if (loadedStore != null) break
+            try {
+                def candidate = java.security.KeyStore.getInstance(type)
+                new java.io.FileInputStream(keyFile).withCloseable { stream -> candidate.load(stream, storePassword.toCharArray()) }
+                if (candidate.containsAlias(alias)) loadedStore = candidate
+            } catch (Exception ignored) {
+                // Try the other supported keystore format without exposing credentials.
+            }
+        }
+        if (loadedStore == null) {
+            throw new GradleException('No se pudo abrir el keystore con el alias configurado. Comprueba formato, alias y contraseña.')
+        }
+        if (!loadedStore.isKeyEntry(alias)) {
+            throw new GradleException('El alias configurado no contiene una clave privada de firma.')
+        }
+        def certificate = loadedStore.getCertificate(alias)
+        def actualFingerprint = java.security.MessageDigest.getInstance('SHA-256').digest(certificate.encoded)
+            .collect { byteValue -> String.format('%02x', byteValue & 0xff) }.join()
+        def expectedFingerprint = '727e044bb11280119e5288abe70732f76f0648213d8faac1bebb04de0d54e46e'
+        if (actualFingerprint != expectedFingerprint) {
+            throw new GradleException("La clave no firma las actualizaciones de Luma 1.0.10. Huella obtenida: ${actualFingerprint}; esperada: ${expectedFingerprint}.")
+        }
+    }
+}
+tasks.configureEach {
+    if (name == 'packageRelease') dependsOn tasks.named('validateReleaseSigning')
+}
+
 def updateManifest = layout.buildDirectory.file('outputs/updates/luma-android.json')
 tasks.register('writeReleaseUpdateManifest') {
     dependsOn 'assembleRelease'
