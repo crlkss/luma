@@ -153,6 +153,8 @@ function Modal({
     if(!el)return;
     const previousFocus=document.activeElement;
     el.showModal();
+    const initial=el.querySelector<HTMLButtonElement>("button[data-tv-initial]:enabled");
+    if(initial){initial.focus({preventScroll:true});el.scrollTop=0;}
     const art=el.querySelector<HTMLElement>(".detail-art");
     if(art&&openingRect)revealDetail(art,openingRect);
     return () => {
@@ -1264,7 +1266,8 @@ export default function Studio() {
         <button className="prisma-brand" aria-label="Volver al inicio de Luma" onClick={()=>navigateHome("home")}>
           <img src="/prisma-mark.svg" width={27} height={27} alt=""/><span>luma.</span>
         </button>
-        <PrismaNavigation active={globalSearch?"search":!platform?homeTab:undefined} onSelect={tab=>tab==="search"?focusHomeSearch():navigateHome(tab)}/>
+        <PrismaNavigation television={television} active={globalSearch?"search":!platform?homeTab:undefined}
+          onSelect={tab=>tab==="search"?focusHomeSearch():navigateHome(tab)}/>
         <div className="prisma-nav-tools">
           <button title="Historial" aria-label="Historial" aria-current={!globalSearch&&!platform&&homeTab==="history"?"page":undefined}
             onClick={()=>navigateHome("history")}><History size={19}/></button>
@@ -2047,11 +2050,12 @@ export default function Studio() {
                 <small className="tvdb-credit">Metadatos de <a href="https://thetvdb.com/" target="_blank" rel="noreferrer">TheTVDB</a></small>}
               <div className="detail-actions">
                 <button
-                  className="primary"
+                  className="primary detail-play"
+                  data-tv-initial={television?"":undefined}
                   disabled={busy}
                   onClick={() => void playDetail(details)}
                 >
-                  <Play size={19} />{" "}
+                  <Play size={19} fill={television?"currentColor":"none"}/>{" "}
                   {detailProgress(details) ? "Continuar viendo" : "Reproducir"}
                 </button>
                 <button className="secondary" onClick={() => save(selected)}>

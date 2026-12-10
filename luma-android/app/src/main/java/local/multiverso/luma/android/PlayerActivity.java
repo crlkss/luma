@@ -59,7 +59,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private boolean controlsVisible = true, scrubbing;
     private long tvSeekPosition=C.TIME_UNSET;
     private long tvSeekOrigin;
-    private float subtitleBottomPadding=.074f;
+    private final android.graphics.Rect subtitleBounds=new android.graphics.Rect();
+    private int subtitleTextHeight;
     private int tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
     private final Runnable commitTvSeek=this::finishTvSeek;
     private final Runnable hideControls = () -> setControls(false);
@@ -271,11 +272,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
         transport=new LinearLayout(this);
         transport.setOrientation(LinearLayout.VERTICAL);
-        transport.setPadding(dp(television?48:14),dp(television?30:0),dp(television?48:14),dp(television?26:7));
+        transport.setPadding(dp(television?0:14),dp(television?25:0),dp(television?0:14),dp(television?21:7));
         transport.setBackground(new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
             television?new int[]{0xff080809,0xe8070708,0x00000000}:new int[]{0xed000000,0x88000000,0x00000000}));
-        if(television)transport.addView(playbackHeading(),new LinearLayout.LayoutParams(-1,-2));
+        if(television)transport.addView(playbackHeading(),transportRow());
         timeline=television?new TvTimeline(this):new SeekBar(this);
         timeline.setMax(1000);
         timeline.setContentDescription("Posición de reproducción");
@@ -289,11 +290,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             });
         }else timeline.setThumb(PlayerControls.shape(this,Color.TRANSPARENT,0));
         timeline.setSplitTrack(false);
-        timeline.setPadding(dp(8),0,dp(8),0);
+        timeline.setPadding(dp(television?13:8),0,dp(television?13:8),0);
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onStartTrackingTouch(SeekBar bar){scrubbing=true;handler.removeCallbacks(hideControls);}
             @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
                 if(!user||player==null||player.getDuration()<=0)return;
+                if(television)bar.invalidate();
                 long position=player.getDuration()*value/1000;
                 updateClock(position);
                 if(!scrubbing&&player.isCurrentMediaItemSeekable())player.seekTo(position);
@@ -337,16 +339,16 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             totalClock.setTextColor(0xffbdbdc4);
             totalClock.setGravity(Gravity.END);
             times.addView(totalClock,new LinearLayout.LayoutParams(0,-2,1));
-            transport.addView(times,new LinearLayout.LayoutParams(-1,-2));
+            transport.addView(times,transportRow());
         }else primaryControls.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
         if(television){
             if(season>=0){
-                episodesButton=tvAction("Episodios",()->chooseEpisode(season));
+                episodesButton=tvAction("episodes","Episodios",()->chooseEpisode(season));
                 episodesButton.setEnabled(false);episodesButton.setAlpha(.4f);
             }
-            tvAction("Audio",()->tracks(C.TRACK_TYPE_AUDIO));
-            tvAction("Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
-            tvAction("Opciones",this::tvOptions);
+            tvAction("tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
+            tvAction("subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
+            tvAction("options","Opciones",this::tvOptions);
         }else{
             if(host.isEmpty())icon(secondaryControls,"speed","Velocidad",this::speeds);
             if(season>=0){
@@ -362,7 +364,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         toolbar.addView(primaryControls);
         toolbar.addView(secondaryControls);
         arrangeToolbar(false);
-        transport.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
+        transport.addView(toolbar,television?transportRow():new LinearLayout.LayoutParams(-1,-2));
         root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
             boolean wide=r-l>=dp(television?440:615);
             if((toolbar.getOrientation()==LinearLayout.HORIZONTAL)!=wide)arrangeToolbar(wide);
@@ -409,7 +411,17 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         gestureFeedback.setVisibility(View.GONE);
         root.addView(gestureFeedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         countdown=shortcuts;
-        if(television)transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateSubtitleSpace());
+        if(television){
+            transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateSubtitleSpace());
+            if(subtitles!=null)subtitles.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateSubtitleSpace());
+        }
+    }
+
+    private LinearLayout.LayoutParams transportRow(){
+        var layout=new LinearLayout.LayoutParams(-1,-2);
+        layout.setMarginStart(dp(32));
+        layout.setMarginEnd(dp(32));
+        return layout;
     }
 
     private LinearLayout playbackHeading(){
@@ -446,15 +458,16 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         return button;
     }
 
-    private View tvAction(String label,Runnable action){
+    private View tvAction(String icon,String label,Runnable action){
         TextView button=PlayerControls.label(this,label,16,true);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(12),0,dp(12),0);
+        button.setPadding(dp(13),0,dp(13),0);
         button.setSingleLine();
+        PlayerControls.leadingIcon(button,icon,21);
         PlayerControls.pressable(button,0xb9222225,15);
         button.setNextFocusUpId(timeline.getId());
         button.setOnClickListener(view->action.run());
-        LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-2,dp(48));
+        LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-2,dp(52));
         layout.setMarginStart(dp(8));
         secondaryControls.addView(button,layout);
         return button;
@@ -478,7 +491,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     @Override public void onVolumeChanged(float volume){
-        muteButton.update(volume==0?"muted":"audio",volume==0?"Activar sonido":"Silenciar");
+        if(muteButton!=null)muteButton.update(volume==0?"muted":"audio",volume==0?"Activar sonido":"Silenciar");
     }
 
     private void seekBy(long offset){
@@ -631,7 +644,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 }else view.setAlpha(1);
             }else if(tvMotion&&view.getVisibility()==View.VISIBLE){
                 view.animate().alpha(0).translationY(dp(9)).setDuration(120).withEndAction(()->{
-                    if(!controlsVisible)view.setVisibility(View.INVISIBLE);
+                    if(!controlsVisible){view.setVisibility(View.INVISIBLE);updateSubtitleSpace();}
                 }).start();
             }else view.setVisibility(View.INVISIBLE);
         }
@@ -648,13 +661,20 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void updateSubtitleSpace(){
-        if(subtitles==null||root.getHeight()==0)return;
-        float padding=.074f;
-        if(controlsVisible)padding=Math.min(.48f,padding+(float)transport.getHeight()/root.getHeight());
-        if(Math.abs(padding-subtitleBottomPadding)>.002f){
-            subtitleBottomPadding=padding;
-            subtitles.setBottomPaddingFraction(padding);
+        if(subtitles==null||subtitles.getHeight()==0||root.getHeight()==0)return;
+        int height=subtitles.getHeight();
+        if(height!=subtitleTextHeight){
+            subtitleTextHeight=height;
+            subtitles.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*LumaSubtitles.TEXT_FRACTION);
         }
+        int inset=0;
+        if(transport.getVisibility()==View.VISIBLE){
+            subtitleBounds.set(0,0,subtitles.getWidth(),height);
+            root.offsetDescendantRectToMyCoords(subtitles,subtitleBounds);
+            int chromeTop=root.getHeight()-transport.getHeight()-dp(8);
+            inset=Math.max(0,Math.min(height*2/3,subtitleBounds.bottom-chromeTop));
+        }
+        if(subtitles.getPaddingBottom()!=inset)subtitles.setPadding(0,0,0,inset);
     }
 
     private void findNext() {

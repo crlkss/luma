@@ -4,7 +4,7 @@ html.luma-android.luma-tv body {
 }
 
 html.luma-android.luma-tv .prisma-app {
-  --prisma-nav-height: clamp(56px, 9svh, 84px);
+  --prisma-nav-height: clamp(62px, 11svh, 96px);
   --prisma-gutter: clamp(24px, 4.5vw, 104px);
   --tv-poster: clamp(110px, 12.8vw, 272px);
   padding-bottom: 30px;
@@ -16,10 +16,22 @@ html.luma-android.luma-tv .prisma-app .prisma-nav {
   align-items: center;
   gap: clamp(6px, 1vw, 18px);
   padding: 6px var(--prisma-gutter);
-  background: #101012;
+  background: #0b0b0d;
+  backdrop-filter: none;
 }
 
 .luma-android.luma-tv .prisma-nav::after { display: none; }
+html.luma-android.luma-tv .prisma-app[data-view=home] .prisma-nav {
+  background: linear-gradient(180deg, #050506ef, #05050673 69%, transparent);
+}
+.luma-tv .prisma-app .prisma-nav .prisma-brand {
+  gap: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  font-size: clamp(22px, 2.3vw, 35px);
+  line-height: 1;
+}
+.luma-tv .prisma-nav .prisma-brand img { width: clamp(23px, 2.4vw, 36px); height: auto; }
 
 html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links {
   position: relative;
@@ -28,30 +40,62 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links {
   width: max-content;
   max-width: 100%;
   justify-self: center;
-  border-radius: 15px;
-  padding: 4px;
-  gap: 3px;
+  grid-area: 1 / 2;
+  padding: 0;
+  gap: clamp(3px, .65vw, 12px);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   animation: none;
 }
 
 html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links > button {
-  display: flex;
-  align-items: center;
+  display: inline-flex;
+  justify-content: center;
   flex: 0 0 auto;
-  padding: 0 9px;
-  gap: 6px;
-  min-height: 36px;
-  border-radius: 10px;
+  padding-inline: clamp(9px, 1.05vw, 20px);
+  gap: clamp(6px, .75vw, 11px);
+  min-height: clamp(46px, 7svh, 68px);
+  border-radius: 13px;
+  color: #dedee2;
+  mix-blend-mode: normal;
+  transition: background-color 150ms ease, color 150ms ease, scale 150ms ease;
 }
-.luma-android.luma-tv .prisma-nav-links .prisma-nav-label { display: grid; font-size: 13px; font-weight: 650; }
-.luma-android.luma-tv .prisma-nav-links .prisma-nav-liquid i { border-radius: 10px; }
-.luma-tv .prisma-nav .prisma-nav-liquid { filter: none !important; }
+html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button[aria-current] {
+  background: #ffffff26;
+  color: #fff;
+}
+html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button:focus {
+  background: #f6f6f7;
+  color: #111113;
+  box-shadow: none;
+  scale: 1.045;
+}
+html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button:active { scale: .96; }
+.luma-android.luma-tv .prisma-nav-links .prisma-nav-label {
+  display: block;
+  font-size: clamp(13px, 1.3vw, 19px);
+  font-weight: 650;
+}
 .luma-tv .prisma-spotlight-copy,
 .luma-tv .prisma-spotlight-scene { mix-blend-mode: normal; }
-.luma-android.luma-tv .prisma-nav .prisma-nav-links > button svg { width: 15px; height: 15px; }
-.luma-android.luma-tv .prisma-nav-tools { gap: clamp(1px, .4vw, 8px); }
-.luma-android.luma-tv .prisma-nav-tools button { width: 36px; height: 36px; }
-.luma-android.luma-tv .prisma-nav-tools button svg { width: 17px; height: 17px; }
+.luma-android.luma-tv .prisma-nav .prisma-nav-links > button svg,
+.luma-android.luma-tv .prisma-nav-tools button svg {
+  display: block;
+  width: clamp(20px, 2.05vw, 30px);
+  height: clamp(20px, 2.05vw, 30px);
+  flex: none;
+}
+.luma-android.luma-tv .prisma-nav-tools { gap: clamp(2px, .35vw, 7px); }
+.luma-android.luma-tv .prisma-nav-tools button {
+  width: clamp(38px, 3.75vw, 56px);
+  height: clamp(40px, 6.4svh, 60px);
+  border-radius: 12px;
+}
+.luma-android.luma-tv .prisma-nav-tools .prisma-profile span {
+  width: clamp(30px, 3vw, 44px);
+  height: clamp(30px, 3vw, 44px);
+}
 
 .luma-tv button:focus,
 .luma-tv a:focus,
@@ -76,20 +120,65 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links > button {
 }
 
 .luma-tv .prisma-app .prisma-cinema-main > .prisma-spotlight {
-  min-height: clamp(350px, 77svh, 840px);
-  padding-bottom: clamp(42px, 9vh, 108px);
+  --prisma-hero-spill: 0px;
+  min-height: clamp(385px, 85svh, 1200px);
+  padding: calc(var(--prisma-nav-height) + 3svh) var(--prisma-gutter) clamp(68px, 13svh, 150px);
+  background: var(--prisma-base);
+}
+.luma-tv .prisma-cinema-main > .prisma-spotlight .prisma-spotlight-visual,
+.luma-tv .prisma-cinema-main > .prisma-spotlight .prisma-hero-art {
+  mask-image: none;
+}
+.luma-tv .prisma-cinema-main > .prisma-spotlight .prisma-hero-art {
+  object-position: 62% 38%;
+  transform: none;
+  transition: none;
+  animation: none;
+}
+.luma-tv .prisma-cinema-main > .prisma-spotlight::after {
+  mask-image: none;
+  background:
+    linear-gradient(0deg, var(--prisma-base), #050506b8 13%, #05050616 40%, transparent 68%),
+    linear-gradient(90deg, #050506f5, #050506b0 28%, #05050631 54%, transparent 75%);
+}
+.luma-tv .prisma-cinema-main .prisma-spotlight-content {
+  width: min(54vw, 780px);
+}
+.luma-tv .prisma-spotlight-progress {
+  inset: auto var(--prisma-gutter) clamp(14px, 3svh, 34px);
+  gap: clamp(5px, .65vw, 12px);
+}
+.luma-tv .prisma-app .prisma-spotlight-progress > button {
+  flex: 1 1 0;
+  width: auto;
+  min-height: 42px;
+  border-radius: 8px;
+  transition: background-color 150ms ease;
+}
+.luma-tv .prisma-app .prisma-spotlight-marker {
+  margin-inline: 0;
+  height: 4px;
+  background: #ffffff59;
+  box-shadow: none;
+  scale: none;
+}
+.luma-tv .prisma-app .prisma-spotlight-progress > button.is-past .prisma-spotlight-marker { background: #ffffff91; }
+.luma-tv .prisma-app .prisma-spotlight-progress > button:is(.is-current,:focus) .prisma-spotlight-marker { background: #fff; }
+.luma-tv .prisma-app .prisma-spotlight-progress > button:focus { background: #ffffff22; }
+.luma-tv .prisma-app .prisma-cinema-shelves header h2 {
+  font-size: clamp(21px, 2.15vw, 34px);
 }
 .luma-tv .prisma-spotlight h1.prisma-spotlight-title {
-  font-size: clamp(29px, 4.25vw, 62px);
+  font-size: clamp(32px, 4.6vw, 82px);
   line-height: 1.04;
   text-shadow: 0 2px 18px #000a;
 }
-.luma-tv .prisma-spotlight-title .tile-title { min-height: clamp(48px, 8svh, 95px); }
 html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
-  max-width: min(34vw, 370px);
-  max-height: clamp(48px, 9svh, 98px);
+  max-width: min(42vw, 590px);
+  max-height: 100%;
 }
-.luma-tv .prisma-spotlight-title .tile-title { min-height: clamp(45px, 7svh, 80px); }
+.luma-tv .prisma-spotlight-title .tile-title { min-height: clamp(56px, 12svh, 146px); }
+.luma-tv .prisma-spotlight-copy .prisma-spotlight-meta { font-size: clamp(14px, 1.48vw, 21px); }
 .luma-tv .prisma-spotlight-copy p { color: #f1f1f3; }
 .luma-tv .prisma-shelf-edge { display: none; }
 .luma-tv .search-shortcut { display: none; }
@@ -101,14 +190,89 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   max-width: min(880px, 88vw);
   max-height: 88dvh;
 }
+.luma-tv dialog.modal.detail-shell-prisma {
+  width: min(92vw, 1460px);
+  max-width: none;
+  max-height: 92dvh;
+  margin: auto;
+  border-color: #ffffff20;
+  border-radius: 22px;
+  scrollbar-width: none;
+  scroll-padding-block: 26px;
+}
 .luma-tv dialog.modal.detail-shell-prisma .detail-art {
-  height: clamp(180px, 36dvh, 420px);
+  height: clamp(188px, 42dvh, 584px);
+  margin: 0;
 }
-.luma-tv dialog.modal.detail-shell-prisma .detail-body {
-  padding-top: clamp(14px, 2.6dvh, 26px);
+.luma-tv dialog.modal.detail-shell-prisma .detail-art-shade {
+  background: linear-gradient(0deg, var(--detail-bg), #10101340 55%, transparent),
+    linear-gradient(90deg, #101013b3, transparent 65%);
 }
-.luma-tv dialog.modal.detail-shell-prisma .detail-actions > button {
-  min-height: 48px;
+.luma-tv dialog.modal.detail-shell-prisma .detail-art h2 {
+  bottom: 9px;
+  width: min(68%, 760px);
+  font-size: clamp(30px, 4.35vw, 72px);
+}
+.luma-tv dialog.modal.detail-shell .detail-art h2 .tile-wordmark {
+  max-width: 100%;
+  max-height: clamp(50px, 16dvh, 152px);
+  object-fit: contain;
+}
+.luma-tv dialog.modal.detail-shell .detail-body {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 5% clamp(22px, 5dvh, 56px);
+}
+.luma-tv dialog.modal.detail-shell .detail-meta {
+  order: -3;
+  margin: 6px 0 clamp(10px, 2dvh, 20px);
+  font-size: clamp(14px, 1.42vw, 21px);
+}
+.luma-tv dialog.modal.detail-shell .detail-actions {
+  order: -2;
+  margin-bottom: 0;
+  gap: clamp(8px, 1.2vw, 16px);
+}
+.luma-tv dialog.modal.detail-shell .detail-body > p {
+  order: -1;
+  margin: clamp(10px, 2dvh, 20px) 0 0;
+  max-width: 65ch;
+  font-size: clamp(16px, 1.55vw, 25px);
+  line-height: 1.45;
+}
+.luma-tv dialog.modal.detail-shell .detail-actions > button {
+  min-height: clamp(50px, 8.8dvh, 72px);
+  padding-inline: clamp(14px, 1.9vw, 28px);
+  border-radius: 12px;
+  font-size: clamp(15px, 1.6vw, 23px);
+  transition: background-color 145ms ease, color 145ms ease, scale 145ms ease;
+}
+.luma-tv dialog.modal.detail-shell .detail-actions > button svg {
+  flex: none;
+  width: clamp(20px, 2vw, 28px);
+  height: clamp(20px, 2vw, 28px);
+}
+.luma-tv dialog.modal.detail-shell .detail-actions > .detail-play {
+  min-width: min(215px, 46vw);
+  background: #303033;
+  color: #f6f6f7;
+}
+.luma-tv dialog.modal.detail-shell .detail-actions > button:focus {
+  background: #f6f6f7;
+  color: #141416;
+  box-shadow: none;
+  scale: 1.035;
+}
+.luma-tv dialog.modal.detail-shell .detail-actions > button:active { scale: .97; }
+.luma-tv dialog.modal.detail-shell > header {
+  height: 0;
+  padding: 0;
+  align-items: flex-start;
+}
+.luma-tv dialog.modal.detail-shell > header button {
+  width: clamp(46px, 5vw, 70px);
+  height: clamp(46px, 5vw, 70px);
+  margin: clamp(12px, 1.5vw, 24px);
 }
 .luma-tv dialog.modal.prisma-settings-modal {
   width: min(710px, 88vw);
@@ -306,16 +470,22 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   gap: 10px;
 }
 .luma-tv .prisma-app .prisma-spotlight-actions > button {
-  min-height: 53px;
-  min-width: 53px;
-  padding-inline: 15px;
-  font-size: clamp(14px, 1.35vw, 19px);
+  min-height: clamp(50px, 8dvh, 72px);
+  min-width: clamp(50px, 8dvh, 72px);
+  padding-inline: clamp(13px, 1.4vw, 22px);
+  font-size: clamp(15px, 1.48vw, 22px);
   border-radius: 14px;
 }
+.luma-tv .prisma-app .prisma-spotlight-actions > button svg { width: clamp(19px, 1.9vw, 26px); height: auto; }
 .luma-tv .prisma-app .prisma-spotlight-actions > .prisma-play {
   padding-inline: 21px;
+  background: #303033;
+  color: #fff;
+}
+.luma-tv .prisma-app .prisma-spotlight-actions > button:focus {
   background: #f4f4f5;
   color: #151517;
+  box-shadow: none;
 }
 .luma-tv .prisma-app .home-continue ul { padding: 12px 6px; }
 .luma-tv .home-continue .continue-cover:focus { box-shadow: none; }
@@ -337,14 +507,14 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   padding-inline: 6px;
   font-size: clamp(12px, 1.35vw, 17px);
 }
-.luma-tv .prisma-app dialog.modal::backdrop {
+.luma-tv dialog.modal::backdrop {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: #0009;
   animation: none;
 }
-.luma-tv .prisma-app dialog.detail-shell::backdrop { background: #0005; }
-.luma-tv .prisma-app dialog.detail-shell[open]:not(.menu-leaving) {
+.luma-tv dialog.modal.detail-shell::backdrop { background: #0005; }
+.luma-tv dialog.modal.detail-shell[open]:not(.menu-leaving) {
   animation: tv-detail-open 180ms cubic-bezier(.2,.8,.25,1) both;
 }
 @keyframes tv-detail-open {
@@ -353,7 +523,10 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
 }
 @media (prefers-reduced-motion: reduce) {
   .luma-tv .prisma-poster,.luma-tv .home-continue .continue-card { transition: none; }
-  .luma-tv .prisma-app dialog.detail-shell[open]:not(.menu-leaving) { animation: none; }
+  .luma-tv dialog.modal.detail-shell[open]:not(.menu-leaving) { animation: none; }
+  html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button,
+  .luma-tv dialog.modal.detail-shell .detail-actions > button,
+  .luma-tv .prisma-app .prisma-spotlight-progress > button { transition: none; scale: 1; }
 }
 .luma-tv .tv-profile-diagnostic {
   position: fixed;
@@ -371,26 +544,33 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
 .luma-tv .tv-recovery button { padding: 12px 20px; border-radius: 12px; }
 .luma-tv dialog .settings-tabs { min-width: 0; }
 
-@media (max-width: 960px) {
-  .luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links > button { padding-inline: 6px; }
+@media (max-width: 1110px) {
+  html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button {
+    flex-direction: column;
+    gap: 3px;
+    min-width: 56px;
+    padding-inline: 6px;
+  }
   .luma-android.luma-tv .prisma-nav-links .prisma-nav-label { font-size: 12px; }
-  .luma-android.luma-tv .prisma-nav-tools button { width: 36px; height: 36px; }
 }
 
-@media (max-width: 710px) {
-  .luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links > button {
-    justify-content: center;
-    flex: 1;
-    min-width: 34px;
+@media (max-width: 680px) {
+  html.luma-android.luma-tv .prisma-app .prisma-nav { gap: 4px; padding-inline: 8px; }
+  html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links { gap: 2px; }
+  html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button {
+    min-width: clamp(31px, 6vw, 40px);
     padding-inline: 3px;
   }
   .luma-android.luma-tv .prisma-nav-links .prisma-nav-label { display: none; }
+  .luma-android.luma-tv .prisma-nav-tools button { min-width: 29px; width: clamp(29px, 5.9vw, 38px); }
+  .luma-tv .prisma-app .prisma-nav .prisma-brand span { display: none; }
+  .luma-tv .prisma-cinema-main .prisma-spotlight-content { width: min(74vw, 530px); }
 }
 
 @media (max-height: 560px) {
   .luma-tv .prisma-app .prisma-cinema-main > .prisma-spotlight {
-    min-height: clamp(315px, 79svh, 460px);
-    padding-bottom: 40px;
+    min-height: max(315px, 88svh);
+    padding-bottom: 62px;
   }
-  .luma-tv .prisma-spotlight-title .tile-title { min-height: 0; }
+  .luma-tv .prisma-spotlight-title .tile-title { min-height: clamp(34px, 11svh, 58px); }
 }

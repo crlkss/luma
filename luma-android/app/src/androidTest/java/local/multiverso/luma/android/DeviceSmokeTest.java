@@ -184,10 +184,14 @@ public class DeviceSmokeTest {
                 long deadline=SystemClock.elapsedRealtime()+15000;
                 while(!diagnostic.contains("diagnostic")&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
                 assertTrue("Media3 no mostró el primer fotograma en TV",diagnostic.contains("diagnostic"));
+                player.onActivity(screen->assertEquals(0,visibleSubtitleLayer(screen).getPaddingBottom()));
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
-                player.onActivity(screen->assertFalse(
-                    "OK debe pausar al comienzo, con los controles ocultos",
-                    findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
+                player.onActivity(screen->{
+                    assertFalse("OK debe pausar al comienzo, con los controles ocultos",
+                        findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady());
+                    assertTrue("La barra debe dejar espacio debajo de los subtítulos",
+                        visibleSubtitleLayer(screen).getPaddingBottom()>0);
+                });
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
                 player.onActivity(screen->assertTrue(
                     findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
@@ -197,11 +201,18 @@ public class DeviceSmokeTest {
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
                 player.onActivity(screen->assertTrue("Derecha debe enfocar el acceso directo a Audio",
-                    screen.getCurrentFocus() instanceof android.widget.TextView chip && "Audio".contentEquals(chip.getText())));
+                    screen.getCurrentFocus() instanceof android.widget.TextView chip && "Audio".contentEquals(chip.getText())
+                        && chip.getCompoundDrawablesRelative()[0]!=null));
             }
         }finally{
             media.delete();
         }
+    }
+
+    private android.view.View visibleSubtitleLayer(PlayerActivity screen){
+        var original=findPlayer(screen.findViewById(android.R.id.content)).getSubtitleView();
+        var parent=(android.view.ViewGroup)original.getParent();
+        return parent.getChildAt(parent.indexOfChild(original)+1);
     }
 
     @Test public void identityAndNativePlayback() throws Exception {

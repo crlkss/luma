@@ -1,3 +1,9 @@
+# Luma 1.0.17
+
+- Inicio más inmersivo en TV, con la imagen de fondo a pantalla ancha, iconos grandes y un selector de destacados a todo lo ancho.
+- La ficha de sinopsis abre con «Reproducir» o «Continuar viendo» enfocado. Los controles y el texto son más grandes para leer desde el sofá.
+- El reproductor amplía la línea de tiempo, añade iconos a los accesos y levanta los subtítulos al mostrar la barra.
+
 # Luma 1.0.16
 
 - El reproductor de TV empieza con la imagen limpia y muestra controles grandes cuando se usa el mando.

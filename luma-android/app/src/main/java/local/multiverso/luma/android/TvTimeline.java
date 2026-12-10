@@ -3,7 +3,6 @@ package local.multiverso.luma.android;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.view.MotionEvent;
 import android.widget.SeekBar;
 
 /** TV ruler with native seek accessibility and a shape that reads from the sofa. */
@@ -20,8 +19,8 @@ final class TvTimeline extends SeekBar {
     }
 
     @Override protected synchronized void onDraw(Canvas canvas){
-        float left=getPaddingLeft()+density*8;
-        float right=getWidth()-getPaddingRight()-density*8;
+        float left=getPaddingLeft();
+        float right=getWidth()-getPaddingRight();
         if(right<=left)return;
         float center=getHeight()/2f;
         boolean focused=hasFocus()&&isEnabled();
@@ -65,9 +64,4 @@ final class TvTimeline extends SeekBar {
         invalidate();
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event){
-        boolean handled=super.onTouchEvent(event);
-        if(handled)invalidate();
-        return handled;
-    }
 }

@@ -17,6 +17,7 @@ import java.util.List;
 /** Luma's centered subtitle shadow and typography, with the cue's own placement. */
 @androidx.media3.common.util.UnstableApi
 final class LumaSubtitles {
+    static final float TEXT_FRACTION=.048f;
     private LumaSubtitles(){}
 
     static SubtitleView attach(PlayerView player){
@@ -25,7 +26,7 @@ final class LumaSubtitles {
         var view=new SubtitleView(player.getContext());
         view.setStyle(new CaptionStyleCompat(Color.WHITE,Color.TRANSPARENT,Color.TRANSPARENT,
             CaptionStyleCompat.EDGE_TYPE_NONE,Color.TRANSPARENT,Typeface.create("sans-serif",Typeface.BOLD)));
-        view.setFractionalTextSize(.048f);
+        view.setFractionalTextSize(TEXT_FRACTION);
         view.setBottomPaddingFraction(.074f);
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         nativeView.setVisibility(View.GONE);

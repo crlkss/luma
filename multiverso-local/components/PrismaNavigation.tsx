@@ -13,10 +13,18 @@ const tabs = [
 
 type Tab = (typeof tabs)[number][0];
 
-export default function PrismaNavigation({ active, onSelect }: {
+export default function PrismaNavigation({ active, onSelect, television = false }: {
   active?: string;
   onSelect: (tab: Tab) => void;
+  television?: boolean;
 }) {
+  if(television)return <nav className="prisma-nav-links tv-nav-links" aria-label="Principal">
+    {tabs.map(([value,label,Icon])=><button key={value} type="button" aria-label={label}
+      aria-current={active===value?"page":undefined} onClick={()=>onSelect(value)}>
+      <Icon aria-hidden="true"/><span className="prisma-nav-label">{label}</span>
+    </button>)}
+  </nav>;
+
   return (
     <LiquidSwitch as="nav" className="prisma-nav-links" label="Principal" value={active}
       options={tabs.map(([value, label, Icon])=>({value, label, icon:<Icon size={17} aria-hidden="true" />}))}

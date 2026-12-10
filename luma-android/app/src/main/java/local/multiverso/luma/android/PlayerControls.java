@@ -72,6 +72,14 @@ final class PlayerControls {
         return view;
     }
 
+    static void leadingIcon(TextView button,String name,int size){
+        var icon=new Symbol(name);
+        int edge=dp(button.getContext(),size);
+        icon.setBounds(0,0,edge,edge);
+        button.setCompoundDrawablesRelative(icon,null,null,null);
+        button.setCompoundDrawablePadding(dp(button.getContext(),8));
+    }
+
     static TextView pill(Context context, String text, Runnable action) {
         boolean television=context instanceof Activity activity&&activity.getIntent().getBooleanExtra("television",false);
         TextView button = label(context, text, television?19:14, true);
@@ -153,6 +161,7 @@ final class PlayerControls {
                 case "muted" -> "M3 9h4l5-4v14l-5-4H3Z M16 10l5 5 M21 10l-5 5";
                 case "subtitles" -> "M5 5h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Z M6.5 10h4m3 0h4m-11 4h4m3 0h4";
                 case "episodes" -> "M4 6h16 M4 12h9 M4 18h9 M16 12l5 3-5 3Z";
+                case "options" -> "M4 6h6m4 0h6M4 12h11m4 0h1M4 18h2m4 0h10M10 4v4m5 2v4m-5 2v4";
                 case "pip" -> "M20 10V6q0-1-1-1H5q-1 0-1 1v12q0 1 1 1h6 M14 11h7q1 0 1 1v6q0 1-1 1h-7q-1 0-1-1v-6q0-1 1-1Z";
                 case "lock" -> "M8 10V7a4 4 0 0 1 8 0v3 M7 10h10q2 0 2 2v7q0 2-2 2H7q-2 0-2-2v-7q0-2 2-2Z M12 14v3";
                 default -> "M5 12h0.01 M12 12h0.01 M19 12h0.01";
