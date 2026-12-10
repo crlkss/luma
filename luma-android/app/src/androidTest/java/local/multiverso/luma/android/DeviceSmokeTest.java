@@ -184,8 +184,9 @@ public class DeviceSmokeTest {
                 long deadline=SystemClock.elapsedRealtime()+15000;
                 while(!diagnostic.contains("diagnostic")&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
                 assertTrue("Media3 no mostró el primer fotograma en TV",diagnostic.contains("diagnostic"));
-                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
                 player.onActivity(screen->assertFalse(
+                    "OK debe pausar al comienzo, con los controles ocultos",
                     findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
                 player.onActivity(screen->assertTrue(

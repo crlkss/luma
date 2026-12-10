@@ -4,9 +4,9 @@ import android.view.KeyEvent;
 import android.webkit.WebView;
 
 final class TvRemote {
-    private TvRemote(){}
+    private long lastRepeatAt;
 
-    static boolean dispatch(WebView web,KeyEvent event){
+    boolean dispatch(WebView web,KeyEvent event){
         String direction=switch(event.getKeyCode()){
             case KeyEvent.KEYCODE_DPAD_UP -> "up";
             case KeyEvent.KEYCODE_DPAD_DOWN -> "down";
@@ -16,8 +16,11 @@ final class TvRemote {
             default -> null;
         };
         if(direction==null)return false;
-        if(event.getAction()==KeyEvent.ACTION_DOWN&&(!direction.equals("select")||event.getRepeatCount()==0)){
-            web.evaluateJavascript("window.lumaTvKey?.('"+direction+"')",null);
+        if(event.getAction()==KeyEvent.ACTION_DOWN){
+            boolean repeat=event.getRepeatCount()>0;
+            if(repeat&&(direction.equals("select")||event.getEventTime()-lastRepeatAt<72))return true;
+            lastRepeatAt=event.getEventTime();
+            web.evaluateJavascript("window.lumaTvKey?.('"+direction+"',"+repeat+")",null);
         }
         return true;
     }

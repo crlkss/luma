@@ -79,7 +79,8 @@ final class RoomChatDialog {
         dialog.setContentView(web);
         boolean television=activity.getIntent().getBooleanExtra("television",false);
         if(television){
-            dialog.setOnKeyListener((window,code,event)->TvRemote.dispatch(web,event));
+            var remote=new TvRemote();
+            dialog.setOnKeyListener((window,code,event)->remote.dispatch(web,event));
             web.requestFocus();
         }
         dialog.setOnDismissListener(ignored->{web.stopLoading();web.destroy();});

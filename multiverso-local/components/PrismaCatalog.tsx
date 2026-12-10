@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {memo,useCallback,useEffect,useRef,useState,type CSSProperties} from "react";
 import {ArrowUpRight, Check, ChevronLeft, ChevronRight, Info, Play, Plus} from "lucide-react";
 import {homeDiscoveryCategories,seasonalCollection,type HomeDiscoveryCategory} from "@/lib/home-discovery";
 import {type Media, type Platform, mediaKey, platforms} from "@/lib/types";
@@ -237,7 +237,7 @@ function useTvPoster(television:boolean){
   return {ref,ready,load:()=>setReady(true)};
 }
 
-export function Poster({media, onOpen}: {media: Media; onOpen: (media: Media) => void}) {
+const Poster=memo(function Poster({media, onOpen}: {media: Media; onOpen: (media: Media) => void}) {
   const original=media.poster||media.backdrop||"";
   const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   const {ref,ready,load}=useTvPoster(television);
@@ -251,6 +251,12 @@ export function Poster({media, onOpen}: {media: Media; onOpen: (media: Media) =>
       <small>{[media.year,media.rating>0?`★ ${media.rating.toFixed(1)}`:null].filter(Boolean).join(" · ")}</small>
     </span>}
   </button>;
+});
+
+function usePosterAction(onOpen:(media:Media)=>void){
+  const action=useRef(onOpen);
+  action.current=onOpen;
+  return useCallback((media:Media)=>action.current(media),[]);
 }
 
 type Pagination = {more: boolean; loading: boolean; error?: string; load: () => void};
@@ -296,6 +302,8 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
   title: string; items: Media[]; onOpen: (media: Media) => void; onMore?: () => void; pagination?: Pagination; ranked?:boolean;
 }) {
   const rail=useRef<HTMLUListElement>(null);
+  const openPoster=usePosterAction(onOpen);
+  const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   const advanceAfterPage=useRef(false);
   const [edges,setEdges]=useState({left:false,right:false});
   const [hovered,setHovered]=useState<"left"|"right"|null>(null);
@@ -313,7 +321,7 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
     return remaining;
   }
   useEffect(()=>{
-    if(!rail.current)return;
+    if(television||!rail.current)return;
     measure();
     if(advanceAfterPage.current){
       advanceAfterPage.current=false;
@@ -323,7 +331,7 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
     const observer=new ResizeObserver(measure);
     observer.observe(rail.current);
     return()=>observer.disconnect();
-  },[items.length]);
+  },[items.length,television]);
 
   useEffect(()=>{
     if(pagination.error||!pagination.more)advanceAfterPage.current=false;
@@ -348,12 +356,19 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
     <header>
       <h2>{onMore?<button onClick={onMore}>{title} <ChevronRight size={17}/></button>:title}</h2>
     </header>
-    <div className="prisma-shelf-window" data-edge={hovered||undefined} onPointerMove={event=>{
+    <div className="prisma-shelf-window" data-edge={hovered||undefined} onPointerMove={television?undefined:event=>{
       const box=event.currentTarget.getBoundingClientRect();
       const zone=Math.min(100,box.width/4);
       setHovered(event.clientX-box.left<=zone?"left":box.right-event.clientX<=zone?"right":null);
-    }} onPointerLeave={()=>setHovered(null)}>
-    <ul ref={rail} className="prisma-poster-rail" onScroll={()=>{
+    }} onPointerLeave={television?undefined:()=>setHovered(null)}>
+    <ul ref={rail} className="prisma-poster-rail" onFocusCapture={television?event=>{
+      const page=paged.current;
+      if(!page.more||page.loading||page.error)return;
+      let card:Element|null=(event.target as HTMLElement).closest("li");
+      if(!card||card.parentElement!==event.currentTarget)return;
+      for(let offset=0;offset<3&&card;offset++)card=card.nextElementSibling;
+      if(!card)page.load();
+    }:undefined} onScroll={television?undefined:()=>{
       if(scrollFrame.current)return;
       scrollFrame.current=requestAnimationFrame(()=>{
         scrollFrame.current=0;
@@ -362,16 +377,16 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
         if(remaining!==undefined&&remaining<240&&page.more&&!page.loading&&!page.error)page.load();
       });
     }} onKeyDown={event=>{
-      if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
+      if(television||event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
       event.preventDefault();
       scroll(event.key==="ArrowLeft"?-1:1);
     }}>
       {items.map((media,index)=><li key={mediaKey(media)} className={ranked?"ranked-poster":undefined}>
-        {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}<Poster media={media} onOpen={onOpen}/></li>)}
+        {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}<Poster media={media} onOpen={openPoster}/></li>)}
     </ul>
-    {edges.left&&<button className="prisma-shelf-edge left" onClick={()=>scroll(-1)}
+    {!television&&edges.left&&<button className="prisma-shelf-edge left" onClick={()=>scroll(-1)}
       aria-label={`Desplazar ${title} a la izquierda`}><ChevronLeft size={22}/></button>}
-    {(edges.right||pagination.more)&&<button className="prisma-shelf-edge right" onClick={()=>scroll(1)}
+    {!television&&(edges.right||pagination.more)&&<button className="prisma-shelf-edge right" onClick={()=>scroll(1)}
       aria-label={pagination.error?"Reintentar carga":`Desplazar ${title} a la derecha`}><ChevronRight size={22}/></button>}
     </div>
     {pagination.error&&<p className="prisma-catalog-status" role="status">{pagination.error} <button onClick={pagination.load}>Reintentar</button></p>}
@@ -481,13 +496,14 @@ export function PosterGrid({items,onOpen,availability,ranked=false}: {
   onOpen:(media: Media)=>void;
   availability?: Map<string,string>;ranked?:boolean;
 }) {
+  const openPoster=usePosterAction(onOpen);
   return <ul className="prisma-poster-grid">
     {items.map((media,index)=>{
       const key=mediaKey(media);
       const link=availability?.get(key);
       return <li key={key} className={ranked?"ranked-poster":undefined}>
         {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}
-        <Poster media={media} onOpen={onOpen}/>
+        <Poster media={media} onOpen={openPoster}/>
         {link&&<a className="prisma-poster-availability" href={link} target="_blank" rel="noreferrer"
           aria-label={`Dónde ver ${media.title}`}>Dónde ver <ArrowUpRight size={13}/></a>}
       </li>;

@@ -39,9 +39,9 @@ function candidates(area:ParentNode,include?:(node:HTMLElement)=>boolean):Candid
         (!include||include(node))&&usable(node)?[{node,rect:node.getBoundingClientRect()}]:[]);
 }
 
-function focus(node:HTMLElement) {
+function focus(node:HTMLElement,smooth=false) {
     node.focus({preventScroll:true});
-    node.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
+    node.scrollIntoView({block:"nearest",inline:"nearest",behavior:smooth?"smooth":"instant"});
 }
 
 function clippedHorizontally({node,rect}:Candidate) {
@@ -331,7 +331,8 @@ export function setupTvNavigation() {
     schedule();
     window.addEventListener("focus",schedule);
 
-    Object.assign(window,{lumaTvKey(direction:Direction) {
+    const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
+    Object.assign(window,{lumaTvKey(direction:Direction,repeat=false) {
         const area=scope();
         if(!activeControlIsInScope(area))restore(area);
         const active=document.activeElement;
@@ -348,6 +349,7 @@ export function setupTvNavigation() {
             return;
         }
         if(!area.contains(active)||!usable(active))return;
+        const smooth=!repeat&&!reducedMotion.matches&&area===document;
         const shelf=active.closest<HTMLElement>(shelfSelector);
         const horizontal=direction==="left"||direction==="right";
         const row=active.closest<HTMLElement>(rails);
@@ -356,12 +358,12 @@ export function setupTvNavigation() {
             let sibling=direction==="left"?card?.previousElementSibling:card?.nextElementSibling;
             while(sibling){
                 const target=sibling.querySelector<HTMLElement>(".prisma-poster,.continue-cover");
-                if(target&&usable(target)){focus(target);return;}
+                if(target&&usable(target)){focus(target,smooth);return;}
                 sibling=direction==="left"?sibling.previousElementSibling:sibling.nextElementSibling;
             }
             // Collection links remain available at the start of the row.
             const header=direction==="left"?shelf?.querySelector<HTMLElement>("header button"):null;
-            if(header&&usable(header))focus(header);
+            if(header&&usable(header))focus(header,smooth);
             return;
         }
         const current={node:active,rect:active.getBoundingClientRect()};
@@ -378,7 +380,7 @@ export function setupTvNavigation() {
             const sameLine=horizontal?nearby.filter(({rect})=>
                 rect.top<current.rect.bottom&&rect.bottom>current.rect.top):nearby;
             const target=next(sameLine,current,direction);
-            if(target){focus(target);return;}
+            if(target){focus(target,smooth);return;}
             if(horizontal)return;
         }
         if(row&&shelf&&!horizontal){
@@ -387,7 +389,7 @@ export function setupTvNavigation() {
                 const rail=neighbor.querySelector<HTMLElement>(rails);
                 if(rail){
                     const target=next(candidates(rail),current,direction);
-                    if(target){focus(target);return;}
+                    if(target){focus(target,smooth);return;}
                 }
                 neighbor=direction==="up"?neighbor.previousElementSibling:neighbor.nextElementSibling;
             }
@@ -407,6 +409,6 @@ export function setupTvNavigation() {
             if(row&&section===shelf&&node.closest("header"))return false;
             return !section||nearby.has(section);
         }),current,direction);
-        if(target)focus(target);
+        if(target)focus(target,smooth);
     }});
 }

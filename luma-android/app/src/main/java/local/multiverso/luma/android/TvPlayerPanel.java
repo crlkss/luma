@@ -18,13 +18,15 @@ final class TvPlayerPanel {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel=new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(activity,24),dp(activity,22),dp(activity,24),dp(activity,20));
-        panel.setBackground(PlayerControls.shape(activity,0xff151517,20));
+        panel.setPadding(dp(activity,26),dp(activity,24),dp(activity,26),dp(activity,20));
+        var panelBackground=PlayerControls.shape(activity,0xff151517,24);
+        panelBackground.setStroke(dp(activity,1),0xff36363c);
+        panel.setBackground(panelBackground);
 
-        TextView heading=PlayerControls.label(activity,title,23,true);
+        TextView heading=PlayerControls.label(activity,title,26,true);
         androidx.core.view.ViewCompat.setAccessibilityHeading(heading,true);
         panel.addView(heading);
-        TextView hint=PlayerControls.label(activity,"Atrás para cerrar",13,false);
+        TextView hint=PlayerControls.label(activity,"Atrás para cerrar",15,false);
         hint.setTextColor(0xffaeaeaf);
         hint.setPadding(0,dp(activity,5),0,dp(activity,16));
         panel.addView(hint);
@@ -35,11 +37,11 @@ final class TvPlayerPanel {
         list.setClipToPadding(false);
         list.setPadding(dp(activity,2),dp(activity,2),dp(activity,2),dp(activity,2));
         var selector=new StateListDrawable();
-        var focus=PlayerControls.shape(activity,0xff37373b,10);
+        var focus=PlayerControls.shape(activity,0xff38383e,13);
         focus.setStroke(dp(activity,2),Color.WHITE);
         selector.addState(new int[]{android.R.attr.state_pressed},focus);
         selector.addState(new int[]{android.R.attr.state_focused},focus);
-        selector.addState(new int[0],PlayerControls.shape(activity,Color.TRANSPARENT,10));
+        selector.addState(new int[0],PlayerControls.shape(activity,Color.TRANSPARENT,13));
         list.setSelector(selector);
         list.setAdapter(new Rows(activity,options));
         list.setOnItemClickListener((parent,row,position,id)->{
@@ -52,7 +54,8 @@ final class TvPlayerPanel {
         if(window==null)return dialog;
         window.setBackgroundDrawableResource(android.R.color.transparent);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(.40f);
+        window.setDimAmount(.28f);
+        window.setWindowAnimations(0);
         window.getDecorView().setSystemUiVisibility(activity.getWindow().getDecorView().getSystemUiVisibility());
         dialog.show();
         View viewport=activity.findViewById(android.R.id.content);
@@ -63,13 +66,33 @@ final class TvPlayerPanel {
         var attributes=window.getAttributes();
         attributes.x=dp(activity,24);
         window.setAttributes(attributes);
-        window.setLayout(Math.min(dp(activity,465),Math.round(width*.68f)),Math.round(height*.86f));
+        int panelHeight=dp(activity,105);
+        for(var choice:options){
+            panelHeight+=dp(activity,(choice.detail().isBlank()?60:92)+(choice.progress()>=0?7:0));
+        }
+        window.setLayout(Math.min(dp(activity,500),Math.round(width*.68f)),
+            Math.min(Math.round(height*.84f),Math.max(dp(activity,185),panelHeight)));
         if(android.os.Build.VERSION.SDK_INT>=30&&window.getInsetsController()!=null)
             window.getInsetsController().hide(WindowInsets.Type.systemBars());
+        int selection=-1;
         for(int i=0;i<options.size();i++){
-            if(options.get(i).selected()&&options.get(i).action()!=null){list.setSelection(i);break;}
+            if(options.get(i).action()==null)continue;
+            if(selection<0)selection=i;
+            if(options.get(i).selected()){selection=i;break;}
         }
-        if(!list.requestFocus())panel.setFocusableInTouchMode(true);
+        if(selection>=0){
+            list.requestFocus();
+            list.setSelection(selection);
+        }else{
+            panel.setFocusableInTouchMode(true);
+            panel.requestFocus();
+        }
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            panel.setAlpha(0);
+            panel.setTranslationX(dp(activity,18));
+            panel.animate().alpha(1).translationX(0).setDuration(175)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
         return dialog;
     }
 
@@ -104,12 +127,12 @@ final class TvPlayerPanel {
         Row(Activity activity){
             super(activity);
             setGravity(Gravity.CENTER_VERTICAL);
-            setMinimumHeight(dp(activity,52));
+            setMinimumHeight(dp(activity,60));
             setPadding(dp(activity,12),dp(activity,8),dp(activity,10),dp(activity,8));
             var text=new LinearLayout(activity);
             text.setOrientation(VERTICAL);
-            title=PlayerControls.label(activity,"",16,true);
-            detail=PlayerControls.label(activity,"",13,false);
+            title=PlayerControls.label(activity,"",18,true);
+            detail=PlayerControls.label(activity,"",15,false);
             detail.setTextColor(0xffbcbcc1);
             detail.setMaxLines(3);
             detail.setEllipsize(android.text.TextUtils.TruncateAt.END);

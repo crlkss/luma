@@ -1,3 +1,10 @@
+# Luma 1.0.16
+
+- El reproductor de TV empieza con la imagen limpia y muestra controles grandes cuando se usa el mando.
+- La línea de tiempo muestra lo que se adelantará o retrocederá. Mantener una flecha aumenta la distancia de cada paso.
+- Audio, subtítulos y episodios se abren en paneles legibles a distancia. Los subtítulos se recolocan al mostrar los controles.
+- Cada pulsación desplaza el catálogo suavemente. Las repeticiones se limitan y las filas cargan otra página al acercar el foco al final.
+
 # Luma 1.0.15
 
 - Corrige el cierre del catálogo en Fire OS 8 (Android 11) al codificar búsquedas.

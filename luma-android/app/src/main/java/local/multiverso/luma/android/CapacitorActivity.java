@@ -13,6 +13,7 @@ import com.getcapacitor.WebViewListener;
 
 public final class CapacitorActivity extends BridgeActivity {
     private final LumaUpdates updates = new LumaUpdates(this);
+    private final TvRemote remote = new TvRemote();
     private static long lastTvRendererLoss=-60_000;
     private boolean television;
     private boolean rendererLost;
@@ -89,7 +90,7 @@ public final class CapacitorActivity extends BridgeActivity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if(!television||rendererLost||getBridge()==null)return super.dispatchKeyEvent(event);
-        return TvRemote.dispatch(getBridge().getWebView(),event)||super.dispatchKeyEvent(event);
+        return remote.dispatch(getBridge().getWebView(),event)||super.dispatchKeyEvent(event);
     }
 
     @Override public void onResume() {

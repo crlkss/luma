@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {mediaKey,type Media,type Progress,type WatchNote} from "@/lib/types";
 import {recommendationRows,tasteSeeds} from "@/lib/recommendations";
 import {PosterShelf} from "./PrismaCatalog";
@@ -11,11 +11,12 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen}:
   const [near,setNear]=useState(false);
   const [results,setResults]=useState<Record<string,Media[]>>({});
   const anchor=useRef<HTMLDivElement>(null);
-  const seeds=tasteSeeds(progress,notes,watchlist);
-  const keys=seeds.map(seed=>mediaKey(seed.media)).join(",");
+  const seeds=useMemo(()=>near?tasteSeeds(progress,notes,watchlist):[],[near,progress,notes,watchlist]);
+  const keys=useMemo(()=>seeds.map(seed=>mediaKey(seed.media)).join(","),[seeds]);
 
   useEffect(()=>{
     if(!anchor.current)return;
+    if(typeof IntersectionObserver==="undefined"){setNear(true);return;}
     const observer=new IntersectionObserver(entries=>{
       if(!entries.some(entry=>entry.isIntersecting))return;
       observer.disconnect();
@@ -44,7 +45,8 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen}:
     return()=>run.abort();
   },[near,keys]);
 
-  const rows=recommendationRows(seeds,seeds.map(seed=>results[mediaKey(seed.media)]??[]),progress);
+  const rows=useMemo(()=>seeds.length?recommendationRows(seeds,seeds.map(seed=>results[mediaKey(seed.media)]??[]),progress):[],
+    [seeds,results,progress]);
   return <div ref={anchor} className="prisma-recommendations">
     {rows.map(row=><PosterShelf key={row.id} title={row.title} items={row.items} onOpen={onOpen}/>)}
   </div>;

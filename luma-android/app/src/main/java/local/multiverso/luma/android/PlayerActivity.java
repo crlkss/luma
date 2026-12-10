@@ -39,7 +39,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private androidx.media3.ui.SubtitleView subtitles;
     private FrameLayout root;
     private LinearLayout actions, transport, toolbar, primaryControls, secondaryControls;
-    private TextView skip, next, clock, totalClock, gestureFeedback;
+    private TextView skip, next, clock, totalClock, tvSeekHint, gestureFeedback;
     private PlayerControls.Icon lock, playButton, muteButton;
     private View episodesButton;
     private SeekBar timeline;
@@ -58,6 +58,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private boolean partySentPaused;
     private boolean controlsVisible = true, scrubbing;
     private long tvSeekPosition=C.TIME_UNSET;
+    private long tvSeekOrigin;
+    private float subtitleBottomPadding=.074f;
     private int tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
     private final Runnable commitTvSeek=this::finishTvSeek;
     private final Runnable hideControls = () -> setControls(false);
@@ -209,6 +211,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }
         long position=bundle==null?getIntent().getLongExtra("position",0):bundle.getLong("position");
         boolean start=bundle==null?!getIntent().getBooleanExtra("partyStartsPaused",false):bundle.getBoolean("playing",true);
+        if(television&&start){
+            controlsVisible=false;
+            actions.setVisibility(View.INVISIBLE);
+            transport.setVisibility(View.INVISIBLE);
+        }
         load(position,start);
         var search=app.episodeSearch(getIntent().getStringExtra("androidSearch"),key);
         if(search!=null)search.thenAccept(rows->runOnUiThread(()->appendAlternatives(rows)));
@@ -269,20 +276,15 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
             television?new int[]{0xff080809,0xe8070708,0x00000000}:new int[]{0xed000000,0x88000000,0x00000000}));
         if(television)transport.addView(playbackHeading(),new LinearLayout.LayoutParams(-1,-2));
-        timeline=new SeekBar(this);
+        timeline=television?new TvTimeline(this):new SeekBar(this);
         timeline.setMax(1000);
         timeline.setContentDescription("Posición de reproducción");
         timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         timeline.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x88ffffff));
         timeline.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x45ffffff));
         if(television){
-            var thumb=PlayerControls.shape(this,Color.WHITE,9);
-            thumb.setSize(dp(12),dp(12));
-            timeline.setThumb(thumb);
-            timeline.setBackground(null);
             timeline.setId(View.generateViewId());
             timeline.setOnFocusChangeListener((view,focused)->{
-                timeline.setScaleY(focused?1.18f:1f);
                 if(focused)scheduleHide();
             });
         }else timeline.setThumb(PlayerControls.shape(this,Color.TRANSPARENT,0));
@@ -326,10 +328,15 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         clock.setPadding(dp(4),0,dp(4),0);
         if(television){
             LinearLayout times=new LinearLayout(this);
+            times.setGravity(Gravity.CENTER_VERTICAL);
             times.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
+            tvSeekHint=PlayerControls.label(this,"",15,true);
+            tvSeekHint.setTextColor(0xffe8e8ed);
+            times.addView(tvSeekHint,new LinearLayout.LayoutParams(-2,-2));
             totalClock=PlayerControls.label(this,"",15,true);
             totalClock.setTextColor(0xffbdbdc4);
-            times.addView(totalClock,new LinearLayout.LayoutParams(-2,-2));
+            totalClock.setGravity(Gravity.END);
+            times.addView(totalClock,new LinearLayout.LayoutParams(0,-2,1));
             transport.addView(times,new LinearLayout.LayoutParams(-1,-2));
         }else primaryControls.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
         if(television){
@@ -383,7 +390,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         corner.setMargins(0,0,dp(television?26:16),dp(16));
         root.addView(shortcuts,corner);
         transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
-            int height=b-t;
+            int height=television&&!controlsVisible?0:b-t;
             int bottom=height+dp(television?12:8);
             if(corner.bottomMargin==bottom)return;
             corner.bottomMargin=bottom;
@@ -402,6 +409,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         gestureFeedback.setVisibility(View.GONE);
         root.addView(gestureFeedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         countdown=shortcuts;
+        if(television)transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateSubtitleSpace());
     }
 
     private LinearLayout playbackHeading(){
@@ -527,12 +535,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                     return captureTvKey(key);
                 }
                 case KeyEvent.KEYCODE_MEDIA_REWIND,KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                    previewTvSeek(key==KeyEvent.KEYCODE_MEDIA_REWIND?-10000:10000);
+                    previewTvSeek(key==KeyEvent.KEYCODE_MEDIA_REWIND?-tvSeekStep(event):tvSeekStep(event));
                     return captureTvKey(key);
                 }
                 case KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if(!controlsVisible||timeline.hasFocus()){
-                        previewTvSeek(key==KeyEvent.KEYCODE_DPAD_LEFT?-10000:10000);
+                        previewTvSeek(key==KeyEvent.KEYCODE_DPAD_LEFT?-tvSeekStep(event):tvSeekStep(event));
                         return captureTvKey(key);
                     }
                 }
@@ -568,16 +576,23 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         scheduleHide();
     }
 
+    private static long tvSeekStep(KeyEvent event){
+        return event.getRepeatCount()>=7?30000:10000;
+    }
+
     private void previewTvSeek(long by){
         if(!player.isCurrentMediaItemSeekable()||player.getDuration()<=0){
             revealTvControls(playButton);
             return;
         }
         revealTvControls(timeline);
-        long base=tvSeekPosition==C.TIME_UNSET?player.getCurrentPosition():tvSeekPosition;
+        if(tvSeekPosition==C.TIME_UNSET)tvSeekOrigin=player.getCurrentPosition();
+        long base=tvSeekPosition==C.TIME_UNSET?tvSeekOrigin:tvSeekPosition;
         tvSeekPosition=Math.max(0,Math.min(player.getDuration(),base+by));
         timeline.setProgress((int)(1000*tvSeekPosition/player.getDuration()));
         updateClock(tvSeekPosition);
+        long delta=tvSeekPosition-tvSeekOrigin;
+        tvSeekHint.setText(delta==0?"":(delta<0?"−":"+")+formatTime(Math.abs(delta)));
         handler.removeCallbacks(commitTvSeek);
         handler.postDelayed(commitTvSeek,850);
     }
@@ -586,6 +601,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         handler.removeCallbacks(commitTvSeek);
         long position=tvSeekPosition;
         tvSeekPosition=C.TIME_UNSET;
+        if(tvSeekHint!=null)tvSeekHint.setText("");
         if(player!=null&&position!=C.TIME_UNSET&&player.isCurrentMediaItemSeekable())player.seekTo(position);
         scheduleHide();
     }
@@ -620,9 +636,25 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             }else view.setVisibility(View.INVISIBLE);
         }
         countdown.setVisibility(locked||isInPictureInPictureMode()?View.GONE:View.VISIBLE);
+        if(television){
+            FrameLayout.LayoutParams corner=(FrameLayout.LayoutParams)countdown.getLayoutParams();
+            int margin=dp(20)+(controlsVisible?transport.getHeight():0);
+            if(corner.bottomMargin!=margin){corner.bottomMargin=margin;countdown.setLayoutParams(corner);}
+            updateSubtitleSpace();
+        }
         handler.removeCallbacks(updateTransport);
         if(controlsVisible&&!stopped)handler.post(updateTransport);
         scheduleHide();
+    }
+
+    private void updateSubtitleSpace(){
+        if(subtitles==null||root.getHeight()==0)return;
+        float padding=.074f;
+        if(controlsVisible)padding=Math.min(.48f,padding+(float)transport.getHeight()/root.getHeight());
+        if(Math.abs(padding-subtitleBottomPadding)>.002f){
+            subtitleBottomPadding=padding;
+            subtitles.setBottomPaddingFraction(padding);
+        }
     }
 
     private void findNext() {
@@ -1282,6 +1314,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         save(true);stopped=true;
         handler.removeCallbacks(commitTvSeek);
         tvSeekPosition=C.TIME_UNSET;
+        if(tvSeekHint!=null)tvSeekHint.setText("");
         tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
         handler.removeCallbacks(updateTransport);
         if(!isInPictureInPictureMode()){
