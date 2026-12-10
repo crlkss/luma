@@ -123,7 +123,6 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button:active 
   --prisma-hero-spill: clamp(190px, 42svh, 475px);
   min-height: clamp(385px, 85svh, 1200px);
   padding: calc(var(--prisma-nav-height) + 3svh) var(--prisma-gutter) clamp(62px, 11svh, 130px);
-  background: var(--prisma-base);
 }
 .luma-tv .prisma-cinema-main > .prisma-spotlight .prisma-spotlight-visual {
   mask-image: linear-gradient(to bottom, #000 52%, #000e 69%, #0008 86%, transparent);
@@ -147,7 +146,8 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button:active 
   mask-image: linear-gradient(to bottom, transparent, #000b 23%, #000 43%, #0009 76%, transparent);
 }
 .luma-tv .prisma-cinema-main > .prisma-spotlight::after {
-  mask-image: linear-gradient(to bottom, #000 50%, #000e 77%, transparent);
+  inset-block-end: calc(-1 * var(--prisma-hero-spill));
+  mask-image: linear-gradient(to bottom, #000 34%, #000b 58%, #0005 78%, transparent);
   background:
     linear-gradient(90deg, #050506f5, #050506b0 28%, #05050631 54%, transparent 75%);
 }

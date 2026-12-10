@@ -1,3 +1,7 @@
+# Luma 1.0.19
+
+- El fondo del inicio de TV se funde con las primeras filas sin un corte horizontal en el borde del hero.
+
 # Luma 1.0.18
 
 - El fondo del inicio de TV se funde con las primeras filas. El título del destacado baja y ocupa menos espacio.
