@@ -18,6 +18,14 @@ public final class LumaAndroidPlugin extends Plugin {
         call.resolve(new JSObject().put("television",CapacitorActivity.isTelevision(getContext())));
     }
 
+    @PluginMethod public void checkForUpdates(PluginCall call) {
+        if(!(getActivity() instanceof CapacitorActivity activity)){call.reject("Actualizador no disponible.");return;}
+        activity.runOnUiThread(()->{
+            activity.requestUpdateCheck();
+            call.resolve();
+        });
+    }
+
     @PluginMethod public void tvDiagnostic(PluginCall call) {
         if(!CapacitorActivity.isTelevision(getContext())){call.reject("Disponible en TV.");return;}
         var report=new TvDiagnostics(getContext());

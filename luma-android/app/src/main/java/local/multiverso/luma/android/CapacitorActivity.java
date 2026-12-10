@@ -100,6 +100,10 @@ public final class CapacitorActivity extends BridgeActivity {
         updates.resume();
     }
 
+    void requestUpdateCheck() {
+        updates.requestCheck();
+    }
+
     @Override public void onPause() {
         updates.pause();
         super.onPause();

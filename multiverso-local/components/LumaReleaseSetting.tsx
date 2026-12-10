@@ -117,6 +117,7 @@ function UpdateProgress({percent}: {percent: number}) {
 export default function LumaReleaseSetting({release, show, update}: {release?: ReleaseInfo; show: () => void; update: LumaUpdate}) {
   if (!release) return null;
   const date = release.updatedAt && new Date(release.updatedAt);
+  const android = typeof document!=="undefined" && document.documentElement.classList.contains("luma-android");
   const {state, check, install} = update;
   const canInstall = state.status === "available" || (state.status === "error" && state.stage === "download" && Boolean(state.version));
   const working = state.status === "checking" || state.status === "downloading" || state.status === "installing";
@@ -137,6 +138,12 @@ export default function LumaReleaseSetting({release, show, update}: {release?: R
       </div>
       <button type="button" className="btn secondary" onClick={show}><Sparkles size={15}/> Ver novedades</button>
     </div>
+    {android && <div className="release-update-controls">
+      <button type="button" className="btn secondary"
+        onClick={()=>window.dispatchEvent(new Event("luma:check-android-update"))}>
+        <RefreshCw size={16}/> Buscar actualizaciones
+      </button>
+    </div>}
     {state.status !== "unavailable" && <div className="release-update-controls">
       <div className="release-update-status">
         <strong role="status">{message || "Actualizaciones"}</strong>
@@ -170,7 +177,9 @@ export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close
   const subtitleRelease = /^1\.0\.2(?:-debug)?$/.test(release.version);
   const revisedNotice = /^1\.0\.1(?:-debug)?$/.test(release.version);
   const current = /^(?:1\.0\.0(?:-debug)?|.*(?:\.74\.14|android\.18)(?:-debug)?)$/.test(release.version);
-  const changes = television && /^1\.0\.14(?:-debug)?$/.test(release.version) ? [
+  const changes = /^1\.0\.20(?:-debug)?$/.test(release.version) ? [
+    {icon:ArrowDownToLine,title:"Actualizaciones dentro de Luma",details:"Descarga la próxima versión en Ajustes y confirma la instalación en Android o Fire TV."},
+  ] : television && /^1\.0\.14(?:-debug)?$/.test(release.version) ? [
     {icon:Sparkles,title:"Una portada por cada paso del mando",details:"La selección resalta y abre la ficha del título."},
     {icon:LibraryBig,title:"Diagnóstico de TV",details:"Puedes consultar un reporte local desde el selector de perfiles o Ajustes."},
   ] : pluginRelease ? [

@@ -1,3 +1,8 @@
+# Luma 1.0.20
+
+- Android y Fire TV descargan y verifican las actualizaciones dentro de Luma, con progreso visible, y las abren en el instalador del sistema.
+- Se pueden buscar actualizaciones desde Ajustes. Desde 1.0.19 o anteriores, instala este APK una vez con tu método habitual.
+
 # Luma 1.0.19
 
 - El fondo del inicio de TV se funde con las primeras filas sin un corte horizontal en el borde del hero.

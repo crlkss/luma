@@ -7,10 +7,19 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.util.concurrent.TimeUnit;
+import okhttp3.Call;
+import okhttp3.Request;
 import org.json.JSONObject;
 
-/** Release checks run only while the application is in the foreground. */
+/** Foreground release checks, private downloads, and handoff to the system installer. */
 final class LumaUpdates {
     private static final long CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000;
     private static final long RETRY_MS = 15L * 60 * 1000;
@@ -21,7 +30,11 @@ final class LumaUpdates {
     private long offeredVersion;
     private boolean foreground;
     private boolean checking;
+    private boolean manualCheck;
+    private boolean returningFromSettings;
+    private Call downloadCall;
     private Release pending;
+    private File installOnResume;
     private AlertDialog dialog;
 
     LumaUpdates(CapacitorActivity activity) {
@@ -31,7 +44,10 @@ final class LumaUpdates {
     void resume() {
         if (BuildConfig.UPDATE_FEED_URL.isEmpty()) return;
         foreground = true;
-        offer();
+        if(returningFromSettings||installOnResume!=null){
+            returningFromSettings=false;
+            if(installOnResume!=null)install(installOnResume);
+        }else offer();
         schedule(Math.max(3000, nextCheckAt - SystemClock.elapsedRealtime()));
     }
 
@@ -42,7 +58,19 @@ final class LumaUpdates {
 
     void close() {
         pause();
-        if (dialog != null) dialog.dismiss();
+        if(downloadCall!=null)downloadCall.cancel();
+        dismiss();
+    }
+
+    void requestCheck(){
+        if(BuildConfig.UPDATE_FEED_URL.isEmpty()){
+            notify("Esta instalación no tiene un canal de actualizaciones.");
+            return;
+        }
+        if(downloadCall!=null||dialog!=null)return;
+        manualCheck=true;
+        handler.removeCallbacks(check);
+        check();
     }
 
     private void schedule(long delay) {
@@ -51,13 +79,14 @@ final class LumaUpdates {
     }
 
     private void check() {
-        if (checking || !foreground) return;
+        if (checking || !foreground || downloadCall!=null || returningFromSettings) return;
         checking = true;
         Services services = Services.from(activity);
         services.artwork.execute(() -> {
             Release release = null;
             boolean succeeded = false;
             try {
+                UpdateApk.clean(activity.getApplicationContext(),BuildConfig.VERSION_CODE);
                 String body = services.net.get(BuildConfig.UPDATE_FEED_URL + "/luma-android.json", 5000);
                 release = parse(body, BuildConfig.VERSION_CODE);
                 succeeded = true;
@@ -70,7 +99,12 @@ final class LumaUpdates {
                 checking = false;
                 nextCheckAt = SystemClock.elapsedRealtime() + delay;
                 if (activity.isDestroyed()) return;
-                if (latest != null) pending = latest;
+                if(latest!=null||delay==CHECK_INTERVAL_MS)pending=latest;
+                if(manualCheck){
+                    manualCheck=false;
+                    if(latest!=null)offeredVersion=0;
+                    else if(foreground)notify(delay==CHECK_INTERVAL_MS?"Ya tienes la última versión.":"No se pudieron buscar actualizaciones.");
+                }
                 offer();
                 schedule(delay);
             });
@@ -83,29 +117,155 @@ final class LumaUpdates {
         String name = json.getString("versionName");
         if (code <= installedVersion || code > 2100000000
                 || !name.matches("[0-9][a-zA-Z0-9.+-]{0,63}")) return null;
-        return new Release(code, name);
+        long size=json.optLong("size",0);
+        String hash=json.optString("sha256","");
+        if((json.has("size")&&(size<=0||size>UpdateApk.MAX_BYTES))||
+            (json.has("sha256")&&!hash.matches("[0-9a-fA-F]{64}")))return null;
+        byte[] digest=null;
+        if(!hash.isEmpty()){
+            digest=new byte[32];
+            for(int i=0;i<digest.length;i++)digest[i]=(byte)Integer.parseInt(hash.substring(i*2,i*2+2),16);
+        }
+        return new Release(code,name,size,digest);
     }
 
     private void offer() {
-        if (!foreground || pending == null || pending.code == offeredVersion || activity.isFinishing()) return;
+        if(!foreground||pending==null||pending.code==offeredVersion||dialog!=null||downloadCall!=null||activity.isFinishing())return;
         Release release = pending;
         offeredVersion = release.code;
-        dialog = new AlertDialog.Builder(activity)
+        show(prompt()
             .setTitle("Actualización de Luma")
-            .setMessage("Luma " + release.name + " está disponible. Al terminar la descarga, abre el archivo para confirmar la instalación en Android.")
+            .setMessage("Luma "+release.name+" está disponible. Confirma la instalación en tu dispositivo cuando termine la descarga."
+                +(release.size>0?" ("+Math.round(release.size/(1024.0*1024.0))+" MB)":""))
             .setNegativeButton("Más tarde", null)
-            .setPositiveButton("Descargar", (prompt, which) -> download())
-            .show();
+            .setPositiveButton("Actualizar ahora", (prompt, which) -> download(release)));
     }
 
-    private void download() {
-        Uri apk = Uri.parse(BuildConfig.UPDATE_FEED_URL + "/Luma-Android.apk");
+    private void download(Release release){
+        if(downloadCall!=null)return;
+        var services=Services.from(activity);
+        var client=services.net.client.newBuilder().cache(null).followRedirects(true)
+            .readTimeout(25,TimeUnit.SECONDS).callTimeout(15,TimeUnit.MINUTES).build();
+        Call call=client.newCall(new Request.Builder().url(Net.https(BuildConfig.UPDATE_FEED_URL+"/Luma-Android.apk"))
+            .header("Accept-Encoding","identity").build());
+        downloadCall=call;
+        dismiss();
+        var body=new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int padding=PlayerControls.dp(activity,24);
+        body.setPadding(padding,PlayerControls.dp(activity,15),padding,0);
+        var status=new TextView(activity);
+        status.setText("Preparando la descarga…");
+        status.setTextSize(16);
+        body.addView(status);
+        var progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        body.addView(progress,new LinearLayout.LayoutParams(-1,PlayerControls.dp(activity,26)));
+        show(prompt().setTitle("Descargando Luma "+release.name).setView(body).setCancelable(false)
+            .setNegativeButton("Cancelar",(popup,which)->call.cancel()));
+        var context=activity.getApplicationContext();
+        services.io.execute(()->{
+            File apk=null;
+            String failure=null;
+            try{
+                apk=UpdateApk.prepare(context,call,release,percent->handler.post(()->{
+                    if(downloadCall!=call||call.isCanceled())return;
+                    progress.setIndeterminate(percent<0);
+                    if(percent>=0)progress.setProgress(percent);
+                    status.setText(percent<0?"Descargando…":percent+" %");
+                }));
+            }catch(Exception error){
+                failure=error instanceof java.net.SocketTimeoutException?"La conexión tardó demasiado.":error.getMessage();
+            }
+            File ready=apk;
+            String reason=failure;
+            handler.post(()->{
+                downloadCall=null;
+                if(activity.isDestroyed()||activity.isFinishing())return;
+                dismiss();
+                if(call.isCanceled()){schedule(3000);return;}
+                if(ready==null){
+                    if(foreground)show(prompt().setTitle("No se pudo descargar la actualización")
+                        .setMessage(reason==null?"Inténtalo de nuevo.":reason)
+                        .setNegativeButton("Más tarde",null)
+                        .setPositiveButton("Reintentar",(popup,which)->{dismiss();requestCheck();}));
+                    else offeredVersion=0;
+                    return;
+                }
+                installOnResume=ready;
+                if(foreground)install(ready);
+            });
+        });
+    }
+
+    private void install(File apk){
+        if(!apk.isFile()){
+            installOnResume=null;
+            if(pending!=null)download(pending);
+            return;
+        }
+        if(!activity.getPackageManager().canRequestPackageInstalls()){
+            show(prompt().setTitle("Permitir que Luma instale la actualización")
+                .setMessage("En los ajustes de instalación, activa el permiso para Luma. Al regresar se abrirá el instalador.")
+                .setOnCancelListener(popup->installOnResume=null)
+                .setNegativeButton("Más tarde",(popup,which)->installOnResume=null)
+                .setPositiveButton("Abrir ajustes",(popup,which)->allowInstall(apk)));
+            return;
+        }
+        openInstaller(apk);
+    }
+
+    private void allowInstall(File apk){
+        Intent settings=new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.fromParts("package",activity.getPackageName(),null));
         try {
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, apk));
-        } catch (ActivityNotFoundException error) {
-            Toast.makeText(activity, "No hay un navegador disponible para descargar la actualización.", Toast.LENGTH_LONG).show();
+            returningFromSettings=true;
+            activity.startActivity(settings);
+        }catch(ActivityNotFoundException|SecurityException unavailable){
+            returningFromSettings=false;
+            openInstaller(apk);
         }
     }
 
-    record Release(long code, String name) {}
+    private void openInstaller(File apk){
+        installOnResume=null;
+        Uri file=FileProvider.getUriForFile(activity,activity.getPackageName()+".updates",apk);
+        var install=new Intent(Intent.ACTION_INSTALL_PACKAGE,file)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try{
+            activity.startActivity(install);
+        }catch(ActivityNotFoundException|SecurityException unavailable){
+            var view=new Intent(Intent.ACTION_VIEW).setDataAndType(file,"application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try{activity.startActivity(view);}
+            catch(ActivityNotFoundException|SecurityException missing){
+                notify("No se pudo abrir el instalador. Revisa el permiso de Luma en Instalar apps desconocidas.");
+            }
+        }
+    }
+
+    private AlertDialog.Builder prompt(){
+        return new AlertDialog.Builder(activity,android.R.style.Theme_Material_Dialog_Alert);
+    }
+
+    private void show(AlertDialog.Builder builder){
+        dismiss();
+        AlertDialog shown=builder.create();
+        dialog=shown;
+        shown.setOnDismissListener(ignored->{if(dialog==shown)dialog=null;});
+        shown.show();
+        if(shown.getButton(AlertDialog.BUTTON_POSITIVE)!=null)shown.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
+    }
+
+    private void dismiss(){
+        if(dialog==null)return;
+        AlertDialog shown=dialog;
+        dialog=null;
+        shown.dismiss();
+    }
+
+    private void notify(String message){
+        Toast.makeText(activity,message,Toast.LENGTH_LONG).show();
+    }
+
+    record Release(long code,String name,long size,byte[] sha256) {}
 }

@@ -26,6 +26,7 @@ Object.assign(window,{lumaAndroidBack() {
     home?.click();
 }});
 document.documentElement.classList.add("luma-android");
+window.addEventListener("luma:check-android-update",()=>{void native.checkForUpdates().catch(()=>{});});
 const pressedControls=new Map<number,HTMLElement>();
 document.addEventListener("pointerdown",event=>{
     if(event.pointerType==="mouse"||event.button!==0)return;
