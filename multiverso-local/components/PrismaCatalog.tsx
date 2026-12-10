@@ -212,18 +212,44 @@ export function PosterSkeleton({rail=false}:{rail?:boolean}) {
   </div>;
 }
 
+let tvPosterObserver:IntersectionObserver|undefined;
+const tvPosterLoads=new WeakMap<Element,()=>void>();
+
+function useTvPoster(television:boolean){
+  const ref=useRef<HTMLButtonElement>(null);
+  const [ready,setReady]=useState(!television);
+  useEffect(()=>{
+    const poster=ref.current;
+    if(!television||ready||!poster)return;
+    if(typeof IntersectionObserver==="undefined"){setReady(true);return;}
+    tvPosterObserver??=new IntersectionObserver(entries=>{
+      for(const entry of entries){
+        if(!entry.isIntersecting)continue;
+        tvPosterObserver?.unobserve(entry.target);
+        tvPosterLoads.get(entry.target)?.();
+        tvPosterLoads.delete(entry.target);
+      }
+    },{rootMargin:"180px 160px"});
+    tvPosterLoads.set(poster,()=>setReady(true));
+    tvPosterObserver.observe(poster);
+    return()=>{tvPosterObserver?.unobserve(poster);tvPosterLoads.delete(poster);};
+  },[television,ready]);
+  return {ref,ready,load:()=>setReady(true)};
+}
+
 export function Poster({media, onOpen}: {media: Media; onOpen: (media: Media) => void}) {
-  const original=media.poster||media.backdrop;
+  const original=media.poster||media.backdrop||"";
   const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
+  const {ref,ready,load}=useTvPoster(television);
   const art=television?original?.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)\//,"$1w342/"):original;
-  return <button className="prisma-poster" onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}`}>
-    <Artwork src={art}/>
+  return <button ref={ref} className="prisma-poster" onFocus={television?load:undefined} onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}`}>
+    {ready&&<Artwork src={art}/>}
     <span className="prisma-poster-title">{media.title}</span>
-    <span className="prisma-poster-overlay" aria-hidden="true">
+    {!television&&<span className="prisma-poster-overlay" aria-hidden="true">
       <span className="prisma-poster-open"><Info size={23}/></span>
       <strong>{media.title}</strong>
       <small>{[media.year,media.rating>0?`★ ${media.rating.toFixed(1)}`:null].filter(Boolean).join(" · ")}</small>
-    </span>
+    </span>}
   </button>;
 }
 

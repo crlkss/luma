@@ -25,7 +25,7 @@ const notes = [
   {icon:Sparkles, title:"Novedades al entrar", details:"Después de actualizar, verás este resumen al abrir tu perfil."},
 ];
 
-export function useReleaseNotice(ready: boolean, canShow: boolean) {
+export function useReleaseNotice(ready: boolean, canShow: boolean, automatic = true) {
   const [release, setRelease] = useState<ReleaseInfo>();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -39,7 +39,7 @@ export function useReleaseNotice(ready: boolean, canShow: boolean) {
     return () => controller.abort();
   }, [ready]);
   useEffect(() => {
-    if (!ready || !canShow || !release?.updatedAt) return;
+    if (!automatic || !ready || !canShow || !release?.updatedAt) return;
     const key = "luma:seen-release";
     try {if (localStorage.getItem(key) === release.version) return;} catch {}
     const timer = window.setTimeout(() => {
@@ -48,7 +48,7 @@ export function useReleaseNotice(ready: boolean, canShow: boolean) {
       window.dispatchEvent(new Event("luma:release-sound"));
     }, 420);
     return () => window.clearTimeout(timer);
-  }, [ready, canShow, release]);
+  }, [ready, canShow, release, automatic]);
   return {release, open, setOpen};
 }
 
@@ -170,7 +170,10 @@ export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close
   const subtitleRelease = /^1\.0\.2(?:-debug)?$/.test(release.version);
   const revisedNotice = /^1\.0\.1(?:-debug)?$/.test(release.version);
   const current = /^(?:1\.0\.0(?:-debug)?|.*(?:\.74\.14|android\.18)(?:-debug)?)$/.test(release.version);
-  const changes = pluginRelease ? [
+  const changes = television && /^1\.0\.14(?:-debug)?$/.test(release.version) ? [
+    {icon:Sparkles,title:"Una portada por cada paso del mando",details:"La selección resalta y abre la ficha del título."},
+    {icon:LibraryBig,title:"Diagnóstico de TV",details:"Puedes consultar un reporte local desde el selector de perfiles o Ajustes."},
+  ] : pluginRelease ? [
     {icon:LibraryBig,title:"Plugins Nuvio en Windows",details:"Los cuatro repositorios de Fuentes están activos y aportan enlaces cuando sus plugins son compatibles."},
   ] : addonRelease ? [
     {icon:LibraryBig,title:"Complementos organizados",details:"Stremio y Nuvio tienen menús plegables en Fuentes. Los complementos HTTPS activos se consultan al reproducir desde el catálogo."},

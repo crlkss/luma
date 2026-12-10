@@ -13,11 +13,13 @@ final class Together {
     private final Vault vault;
     private final Store store;
     private final SharedPreferences prefs;
+    private final boolean television;
 
     Together(Context context,Net net,Vault vault,Store store) {
         this.net=net;
         this.vault=vault;
         this.store=store;
+        television=CapacitorActivity.isTelevision(context);
         prefs=context.getSharedPreferences("luma",Context.MODE_PRIVATE);
     }
 
@@ -72,7 +74,7 @@ final class Together {
         vault.put("session:"+profile,value.getString("token"));
         vault.put("group:"+profile,code);
         prefs.edit().putString("profile",profile).putString("handle",user).apply();
-        refresh();
+        if(!television)refresh();
         unlockedProfile=profile;
     }
 
@@ -148,7 +150,8 @@ final class Together {
         if(code.isBlank())throw new IllegalArgumentException("Inicia sesión con tu usuario y PIN.");
         JSONObject result=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","unlock").put("profileId",id).put("code",code).put("pin",pin));
         vault.put("session:"+id,result.getString("token"));vault.put("group:"+id,code);
-        prefs.edit().putString("profile",id).apply();refresh();
+        prefs.edit().putString("profile",id).apply();
+        if(!television)refresh();
         unlockedProfile=id;
     }
 

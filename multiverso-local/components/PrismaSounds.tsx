@@ -4,7 +4,7 @@ import {useEffect} from "react";
 import type {ChatSound} from "@/lib/luma/chat";
 
 /** Tiny synthesized interface sounds; no audio assets or network requests. */
-export default function PrismaSounds() {
+export default function PrismaSounds({quietStart=false}:{quietStart?:boolean}={}) {
   useEffect(()=>{
     let context:AudioContext|undefined;
     let startupPlayed=false;
@@ -49,7 +49,7 @@ export default function PrismaSounds() {
 
     // Play on launch where Chromium permits it; if autoplay is gated, the
     // first interaction within a few seconds gently unlocks the launch cue.
-    try{
+    if(!quietStart)try{
       const audio=getContext();
       if(audio){
         if(audio.state==="running")startup();
@@ -66,7 +66,8 @@ export default function PrismaSounds() {
       if(!control||control.matches(":disabled,[aria-disabled=true]"))return;
       const isTab=!!control.closest(".prisma-nav-links");
       if(isTab&&control.getAttribute("aria-current")==="page")return;
-      const startupDue=!startupPlayed&&performance.now()-mountedAt<9000;
+      if(quietStart&&!event.isTrusted)return;
+      const startupDue=!quietStart&&!startupPlayed&&performance.now()-mountedAt<9000;
       const playControl=()=>{
         if(startupDue){startup();return;}
         if(isTab){tone(494,.055,.0055);tone(659.25,.065,.0045,.04);}
@@ -103,7 +104,7 @@ export default function PrismaSounds() {
       window.removeEventListener("luma:release-sound",onRelease);
       void context?.close().catch(()=>{});
     };
-  },[]);
+  },[quietStart]);
 
   return null;
 }

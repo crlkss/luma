@@ -53,17 +53,23 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links > button {
 .luma-android.luma-tv .prisma-nav-tools button { width: 36px; height: 36px; }
 .luma-android.luma-tv .prisma-nav-tools button svg { width: 17px; height: 17px; }
 
-.luma-tv :is(button, a, input, select, textarea, summary, [role=button]):focus {
-  outline: 2px solid #fff !important;
-  outline-offset: 3px;
+.luma-tv button:focus,
+.luma-tv a:focus,
+.luma-tv input:focus,
+.luma-tv select:focus,
+.luma-tv textarea:focus,
+.luma-tv summary:focus,
+.luma-tv [role=button]:focus {
+  outline: 0 !important;
+  box-shadow: inset 0 0 0 2px #fff;
   scroll-margin-block: calc(var(--prisma-nav-height, 65px) + 14px) 23px;
   scroll-margin-inline: 12px;
 }
-.luma-tv .prisma-poster:focus { outline-offset: -3px; box-shadow: 0 0 0 1px #09090b; }
-.luma-tv .profile-enter:focus { outline: none !important; }
+.luma-tv a:focus,.luma-tv summary:focus,.luma-tv [role=button]:focus { border-radius: 8px; }
+.luma-tv input[type=checkbox]:focus,.luma-tv input[type=range]:focus { outline: 2px solid #fff !important; outline-offset: 3px; }
+.luma-tv .profile-enter:focus { box-shadow: none; }
 .luma-tv .profile-enter:focus .profile-avatar {
-  outline: 2px solid #fff;
-  outline-offset: 5px;
+  box-shadow: 0 0 0 3px #fff;
 }
 .luma-tv :is(.prisma-nav-links > button, .prisma-shelf button, .continue-card button, .profile-enter):focus:not(:active) {
   filter: none;
@@ -212,7 +218,6 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   font-size: clamp(13px, .9vw, 16px);
   font-weight: 600;
   transition: transform 130ms ease, background-color 130ms ease, color 130ms ease, border-color 130ms ease;
-  will-change: transform;
 }
 .luma-tv .tv-text-keyboard-grid button:focus,
 .luma-tv .tv-text-keyboard-actions button:focus {
@@ -261,12 +266,39 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
 .luma-tv .prisma-poster-rail {
   scroll-snap-type: none;
   gap: clamp(10px, 1.25vw, 23px);
+  padding: 13px 12px 17px;
+  scroll-padding-inline: 12px;
 }
 .luma-tv .prisma-poster-rail li { flex-basis: var(--tv-poster); }
-.luma-tv .prisma-poster:focus-visible {
+.luma-tv .prisma-poster {
+  border-radius: 14px;
   transform: none;
-  box-shadow: inset 0 0 0 3px #fff, 0 8px 18px #0007;
+  transition: transform 160ms cubic-bezier(.2,.8,.25,1);
 }
+.luma-tv .prisma-poster:focus,
+.luma-tv .continue-card:focus-within {
+  z-index: 3;
+  transform: scale(1.055);
+  box-shadow: none;
+}
+.luma-tv .prisma-poster::after,
+.luma-tv .home-continue .continue-card::after {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  border: 2px solid transparent;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.luma-tv .prisma-poster:focus::after,
+.luma-tv .home-continue .continue-card:focus-within::after { border-color: #fff; }
+.luma-tv .prisma-poster:focus .prisma-poster-title,
+.luma-tv .prisma-poster:hover .prisma-poster-title { opacity: 1; }
+.luma-tv .prisma-poster:active { transform: scale(1.015); }
+.luma-tv .prisma-shelf-window::before,
+.luma-tv .prisma-shelf-window::after,
+.luma-tv .prisma-cinema-main > .prisma-spotlight .prisma-spotlight-scene::before { display: none; }
 .luma-tv .prisma-poster-title { font-size: clamp(12px, 1.06vw, 19px); }
 .luma-tv .prisma-spotlight-copy.is-transitioning { mix-blend-mode: normal; }
 .luma-tv .prisma-spotlight-copy p { max-width: 49ch; font-size: clamp(15px, 1.36vw, 23px); }
@@ -285,11 +317,9 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   background: #f4f4f5;
   color: #151517;
 }
-.luma-tv .prisma-app .home-continue ul { padding-bottom: 12px; }
-.luma-tv .home-continue .continue-cover:focus-visible {
-  outline-offset: -3px;
-}
-.luma-tv .home-continue .continue-card { transition: none; }
+.luma-tv .prisma-app .home-continue ul { padding: 12px 6px; }
+.luma-tv .home-continue .continue-cover:focus { box-shadow: none; }
+.luma-tv .home-continue .continue-card { transition: transform 160ms cubic-bezier(.2,.8,.25,1); }
 .luma-tv .prisma-poster .prisma-poster-overlay { display: none; }
 .luma-tv .prisma-app .home-continue .continue-card .continue-actions {
   height: 72px;
@@ -307,7 +337,38 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   padding-inline: 6px;
   font-size: clamp(12px, 1.35vw, 17px);
 }
-.luma-tv dialog.modal::backdrop { backdrop-filter: none; background: #000b; }
+.luma-tv .prisma-app dialog.modal::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: #0009;
+  animation: none;
+}
+.luma-tv .prisma-app dialog.detail-shell::backdrop { background: #0005; }
+.luma-tv .prisma-app dialog.detail-shell[open]:not(.menu-leaving) {
+  animation: tv-detail-open 180ms cubic-bezier(.2,.8,.25,1) both;
+}
+@keyframes tv-detail-open {
+  from { transform: translateY(9px) scale(.975); }
+  to { transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .luma-tv .prisma-poster,.luma-tv .home-continue .continue-card { transition: none; }
+  .luma-tv .prisma-app dialog.detail-shell[open]:not(.menu-leaving) { animation: none; }
+}
+.luma-tv .tv-profile-diagnostic {
+  position: fixed;
+  right: 4vw;
+  bottom: 4vh;
+  border-radius: 12px;
+}
+.luma-tv .tv-recovery {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.luma-tv .tv-recovery button { padding: 12px 20px; border-radius: 12px; }
 .luma-tv dialog .settings-tabs { min-width: 0; }
 
 @media (max-width: 960px) {

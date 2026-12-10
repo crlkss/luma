@@ -1,3 +1,9 @@
+# Luma 1.0.14
+
+- Fire TV abre el perfil sin mostrar las novedades automáticamente. El resumen sigue disponible en Ajustes.
+- El diagnóstico local del selector de perfiles indica la última etapa de carga, fallos de WebView y motivos de cierre que Android proporciona. No se envía por red.
+- El catálogo prepara imágenes cerca del área visible. El mando amplía el título enfocado y abre su ficha antes de reproducir.
+
 # Luma 1.0.13
 
 - Compatibilidad con versiones anteriores de WebView en Fire TV y recuperación si su proceso de renderizado se cierra.

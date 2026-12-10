@@ -289,7 +289,7 @@ export default function Studio() {
   const socialReady=!television||socialProfile===profile;
   useEffect(()=>{
     if(!television||!profileChosen||!profileReady)return;
-    const timer=window.setTimeout(()=>setSocialProfile(profile),2500);
+    const timer=window.setTimeout(()=>setSocialProfile(profile),6000);
     return ()=>window.clearTimeout(timer);
   },[television,profileChosen,profileReady,profile]);
   const [openProfileGroup,setOpenProfileGroup]=useState(false);
@@ -393,6 +393,8 @@ export default function Studio() {
   async function loadState() {
     const version=++stateVersion.current;
     const rosterOnly=television&&!profileChosen;
+    const initialTvLoad=television&&!profileReady&&!rosterOnly;
+    if(initialTvLoad)tvDiagnostic("profile-loading");
     try {
       const d = await api(`state?profile=${encodeURIComponent(profile)}${rosterOnly?"&roster=1":""}`);
       if(version!==stateVersion.current)return;
@@ -432,12 +434,18 @@ export default function Studio() {
         notify((e as Error).message);
       }
     } finally {
-      if(television&&!rosterOnly&&version===stateVersion.current)setHydratedProfile(profile);
+      if(television&&!rosterOnly&&version===stateVersion.current){
+        setHydratedProfile(profile);
+        if(initialTvLoad)tvDiagnostic("profile-ready");
+      }
     }
   }
   useEffect(() => {
     void loadState();
   }, [profile,television&&profileChosen]);
+  useEffect(()=>{
+    if(television&&profilesLoaded&&!profileChosen)tvDiagnostic("profile-picker");
+  },[television,profilesLoaded,profileChosen]);
   useEffect(() => {
     if(!familyLinked||!socialReady||(television&&!profileChosen))return;
     let cancelled=false;
@@ -455,7 +463,7 @@ export default function Studio() {
       finally{pending=false;}
     };
     void sync();
-    const timer=setInterval(sync,12000);
+    const timer=setInterval(sync,television?45000:12000);
     window.addEventListener("focus",sync);
     window.addEventListener("online",sync);
     return ()=>{
@@ -499,6 +507,7 @@ export default function Studio() {
   const discoveryReady=discovery.tv.page>0&&discovery.movie.page>0;
   useEffect(()=>{
     if(!discoverHome||discoveryReady)return;
+    if(television)tvDiagnostic("catalog-loading");
     const abort=new AbortController();
     setDiscoveryError("");
     void Promise.all((["movie","tv"] as const).map(async type=>{
@@ -506,7 +515,10 @@ export default function Studio() {
       if(!response.ok)throw new Error("No se pudo actualizar el catálogo.");
       return await response.json() as Omit<DiscoveryPage,"page">;
     })).then(([movie,tv])=>{
-      if(!abort.signal.aborted)setDiscovery({movie:{...movie,page:1},tv:{...tv,page:1}});
+      if(!abort.signal.aborted){
+        setDiscovery({movie:{...movie,page:1},tv:{...tv,page:1}});
+        if(television)tvDiagnostic("catalog-ready");
+      }
     }).catch(error=>{if(!abort.signal.aborted)setDiscoveryError(error.message);});
     return()=>abort.abort();
   },[discoverHome,discoveryReady,discoveryRetry]);
@@ -725,17 +737,18 @@ export default function Studio() {
     episodeIntent.current=setTimeout(()=>warmDetail(item,episode),250);
   }
   useEffect(()=>{
-    if(playing||!selected||!details||selected.id!==details.id||selected.type!==details.type)return;
+    if(television||playing||!selected||!details||selected.id!==details.id||selected.type!==details.type)return;
     const candidate=selected.type==='tv'?episodes.find(episode=>episode.season_number===season&&episodeHasAired(episode)):undefined;
     if(selected.type==='tv'&&!candidate)return;
     const timer=window.setTimeout(()=>warmDetail(details,candidate),400);
     return()=>window.clearTimeout(timer);
-  },[selected,details,season,episodes,playing,profile]);
+  },[selected,details,season,episodes,playing,profile,television]);
 
   async function open(m: Media) {
     setPartyDraft(undefined);
     const poster=document.activeElement?.closest(".prisma-poster");
-    detailOpening.current=poster?.getBoundingClientRect();
+    detailOpening.current=television?undefined:poster?.getBoundingClientRect();
+    if(television)tvDiagnostic("title-detail");
     const version = ++detailVersion.current;
     setSelected(m);
     setDetails(m);
@@ -986,6 +999,7 @@ export default function Studio() {
   }
   const saved = new Set(watchlist.map((m) => mediaKey(m)));
   function selectProfile(id:string){
+    if(television)tvDiagnostic("profile-selected");
     if(id!==profile){stateVersion.current++;setProgress([]);setWatchlist([]);}
     setProfile(id);
     if(television&&id!==profile){setHydratedProfile(undefined);setSocialProfile(undefined);}
@@ -1064,7 +1078,9 @@ export default function Studio() {
   }
   function navigateHome(tab:HomeTab){
     if(!globalSearch&&!platform&&!homeCategory&&homeTab===tab)return;
-    navigateWithMotion(()=>{changeHomeTab(tab);changePlatform(null,true);});
+    const change=()=>{changeHomeTab(tab);changePlatform(null,true);};
+    if(television)change();
+    else navigateWithMotion(change);
   }
   const focusHomeSearch=()=>{
     setGlobalSearch(true);
@@ -1219,7 +1235,12 @@ export default function Studio() {
       notify("Entrada eliminada del historial.");
     }catch(error){notify((error as Error).message);}
   }
-  const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen, !setupGuide && !panel && !playing && !selected);
+  const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen && (!television||panel==="settings"),
+    !setupGuide && !panel && !playing && !selected, !television);
+  const showReleaseNotice=()=>{
+    if(television)tvDiagnostic("release-notes");
+    releaseNotice.setOpen(true);
+  };
   const lumaUpdate = useLumaUpdate();
   const nuve=television?providers.find(provider=>provider.id==="943f5671-9627-433f-87db-1f11b8bb4197"):undefined;
   async function renewMetadata(){
@@ -1229,12 +1250,13 @@ export default function Studio() {
     } catch(e){notify((e as Error).message);}
   }
   if(!profileChosen&&profilesLoaded)return <><WindowControls standalone/><ProfilePicker initial profiles={profiles} active={profile}
-    onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/></>;
+    onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
+    {television&&<button className="tv-profile-diagnostic" onClick={()=>tvDiagnostic("show")}>Diagnóstico de TV</button>}</>;
   if(!profilesLoaded&&!toast)return <main className="startup-loading"><WindowControls standalone/><span role="status" aria-label="Cargando"/></main>;
   return (
     <>
       <div className="prisma-app" data-view={globalSearch?"search":platform?"platform":homeCategory?"category":homeTab}>
-      <PrismaSounds/>
+      <PrismaSounds quietStart={television}/>
       {releaseNotice.open && releaseNotice.release && <LumaReleaseNotice release={releaseNotice.release} close={()=>releaseNotice.setOpen(false)}/>}
       <LumaUpdatePrompt update={lumaUpdate} visible={!releaseNotice.open && !setupGuide && !panel && !playing && !openingPlayback && !selected}/>
 
@@ -1371,8 +1393,8 @@ export default function Studio() {
             {homeTab==="home"?<>
               {lead&&<PrismaSpotlight media={lead} meta={leadMeta} overview={leadProgress?.media.playbackEpisode?.overview} autoRotate={!television}
                 suspended={!!(selected||panel||playing||openingPlayback)}
-                label={leadProgress?isFinished(leadProgress,"tv")?"Siguiente episodio":"Continuar":"Reproducir"}
-                onPlay={()=>leadProgress?playHistory(leadProgress):void resolve(lead)}
+                label={television&&lead.type==="tv"?"Ver serie":leadProgress?isFinished(leadProgress,"tv")?"Siguiente episodio":"Continuar":"Reproducir"}
+                onPlay={()=>television&&lead.type==="tv"?void open(lead):leadProgress?playHistory(leadProgress):void resolve(lead)}
                 onOpen={()=>void open(lead)} onSave={()=>void save(lead)} saved={saved.has(mediaKey(lead))}
                 position={{index:featuredIndex,total:featured.length,
                   nextMedia:featured[(featuredIndex+1)%featured.length],
@@ -1400,8 +1422,8 @@ export default function Studio() {
                     return <li key={mediaKey(media)}>
                       <article className="continue-card">
                         <ContinuePreview media={media} enabled={!television&&!(selected||panel||playing||openingPlayback)}>
-                        <button className="continue-cover" onClick={resume}
-                          aria-label={`${finished?"Siguiente episodio de":"Continuar"} ${media.title}`}>
+                        <button className="continue-cover" onClick={television?()=>void open(media):resume}
+                          aria-label={`${television?"Ver ficha de":finished?"Siguiente episodio de":"Continuar"} ${media.title}`}>
                           <Artwork src={media.backdrop||media.poster}/>
                           <CoverTitle media={media} enabled={!television}/>
                           <progress aria-label="Progreso" max={Math.max(1,record.duration)}
@@ -1434,13 +1456,13 @@ export default function Studio() {
                 </button>
               </section>}
               <ProvidersRow onOpen={enter}/>
-              {watchnotes?.profile===profile&&<RecommendationShelves key={profile} progress={progress}
-                notes={watchnotes.entries} watchlist={watchlist} onOpen={open}/>}
               {(["movie","tv"] as const).map(type=><PosterShelf key={type}
                 title={discovery[type].demo?`${catalogTypeLabels[type]} para explorar`:`${catalogTypeLabels[type]} populares`}
                 items={discovery[type].items} onOpen={open} onMore={()=>changeHomeTab(type)}
                 pagination={{more:discovery[type].page>0&&discovery[type].page<discovery[type].totalPages,
                   loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
+              {watchnotes?.profile===profile&&(!television||socialReady)&&<RecommendationShelves key={profile} progress={progress}
+                notes={watchnotes.entries} watchlist={watchlist} onOpen={open}/>}
               {discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={()=>setDiscoveryRetry(value=>value+1)}>Reintentar</button></p>}
               {discoveryReady&&<DiscoveryShelves onOpen={open} onBrowse={(category,shelf)=>{setHomeCategory({category,shelf});window.scrollTo({top:0});}}/>}
               <details className="spanish-streaming">
@@ -1475,8 +1497,8 @@ export default function Studio() {
                   const platformName=platforms.find(item=>item.id===platformId)?.name;
                   return <li className="history-card" key={mediaKey(record.media)}
                     style={{animationDelay:`${Math.min(index,7)*32}ms`}}>
-                    <button className="history-art" onClick={()=>playHistory(record)}
-                      aria-label={`${action} ${title}`}>
+                    <button className="history-art" onClick={()=>television?void open(record.media):playHistory(record)}
+                      aria-label={`${television?"Ver ficha de":action} ${title}`}>
                       <Artwork src={record.media.backdrop||record.media.poster}/>
                       <span className="history-play" aria-hidden="true"><Play size={20} fill="currentColor"/></span>
                     </button>
@@ -1690,12 +1712,13 @@ export default function Studio() {
           </div>
           {television?<details className="settings-add-source tv-settings-status">
             <summary>Estado de Luma y novedades</summary>
-            <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)} update={lumaUpdate}/>
+            <LumaReleaseSetting release={releaseNotice.release} show={showReleaseNotice} update={lumaUpdate}/>
             <div className="tv-system-status">
               <span>{status?.tmdb?"TMDB conectado":"Cinemeta · Sin cuenta"}</span>
               <span>{providers.filter(p=>p.enabled).length} fuentes activas</span>
             </div>
             <button type="button" className="secondary" onClick={renewMetadata}><RefreshCw size={16}/> Renovar metadatos</button>
+            <button type="button" className="secondary" onClick={()=>tvDiagnostic("show")}>Diagnóstico de TV</button>
           </details>:<>
           <h3>Estado de Luma</h3>
           <div className="settings-summary">
@@ -2009,7 +2032,7 @@ export default function Studio() {
           >
             <div className="detail-art">
               <Artwork src={details.backdrop||details.poster} eager />
-              <DetailPreview media={details}/>
+              {!television&&<DetailPreview media={details}/>}
               <div className="detail-art-shade"/>
               <h2>{detailTheme==="prisma"?<CoverTitle key={mediaKey(details)} media={details} enabled/>:details.title}</h2>
             </div>
@@ -2017,7 +2040,7 @@ export default function Studio() {
               <div className="detail-meta">
                 {details.year}{" "}
                 <span>{details.type === "tv" ? "Serie" : "Película"}</span>
-                <span>★ {details.rating.toFixed(1)}</span>
+                {Number.isFinite(details.rating)&&<span>★ {details.rating.toFixed(1)}</span>}
               </div>
               <p>{details.overview}</p>
               {(details.metadataSource==="tvdb"||episodes.some(episode=>episode.metadataSource==="tvdb"))&&
@@ -2194,4 +2217,8 @@ export default function Studio() {
 
 
 
+
+function tvDiagnostic(detail:string){
+  window.dispatchEvent(new CustomEvent("luma:tv-diagnostic",{detail}));
+}
 

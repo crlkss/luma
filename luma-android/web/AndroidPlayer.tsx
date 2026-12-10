@@ -13,6 +13,8 @@ export default function AndroidPlayer(props: Props) {
     const [pending,setPending] = useState(true);
 
     async function start() {
+        if(document.documentElement.classList.contains("luma-tv"))
+            window.dispatchEvent(new CustomEvent("luma:tv-diagnostic",{detail:"player-opening"}));
         retry.current = start;
         const current = latest.current;
         setPending(true);

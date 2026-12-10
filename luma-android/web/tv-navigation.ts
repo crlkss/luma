@@ -366,6 +366,19 @@ export function setupTvNavigation() {
             return;
         }
         const current={node:active,rect:active.getBoundingClientRect()};
+        const grid=active.closest<HTMLElement>(".prisma-poster-grid");
+        const gridCard=active.closest("li");
+        if(grid&&gridCard){
+            const cards=Array.from(grid.children);
+            const index=cards.indexOf(gridCard);
+            const closeCards=cards.slice(Math.max(0,index-16),index+17);
+            const nearby=closeCards.flatMap(card=>candidates(card));
+            const sameLine=horizontal?nearby.filter(({rect})=>
+                rect.top<current.rect.bottom&&rect.bottom>current.rect.top):nearby;
+            const target=next(sameLine,current,direction);
+            if(target){focus(target);return;}
+            if(horizontal)return;
+        }
         if(row&&shelf&&!horizontal){
             let neighbor=direction==="up"?shelf.previousElementSibling:shelf.nextElementSibling;
             while(neighbor?.matches(shelfSelector)){
@@ -387,6 +400,7 @@ export function setupTvNavigation() {
             if(first)nearby.add(first);
         }
         const target=next(candidates(area,node=>{
+            if(grid&&grid.contains(node))return false;
             const section=node.closest(shelfSelector);
             if(row&&section===shelf&&node.closest("header"))return false;
             return !section||nearby.has(section);

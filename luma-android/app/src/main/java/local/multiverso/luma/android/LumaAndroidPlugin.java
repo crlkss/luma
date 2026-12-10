@@ -18,6 +18,29 @@ public final class LumaAndroidPlugin extends Plugin {
         call.resolve(new JSObject().put("television",CapacitorActivity.isTelevision(getContext())));
     }
 
+    @PluginMethod public void tvDiagnostic(PluginCall call) {
+        if(!CapacitorActivity.isTelevision(getContext())){call.reject("Disponible en TV.");return;}
+        var report=new TvDiagnostics(getContext());
+        String action=call.getString("action","");
+        String value=call.getString("value","");
+        if(action.equals("stage"))report.stage(value);
+        if(action.equals("error"))report.webError(value,call.getString("frame",""));
+        if(action.equals("show")){
+            getActivity().runOnUiThread(()->{
+                if(!getActivity().isFinishing())new android.app.AlertDialog.Builder(getActivity())
+                    .setTitle("Diagnóstico de Luma TV").setMessage(report.report())
+                    .setNegativeButton("Cerrar",null)
+                    .setPositiveButton("Copiar",(dialog,which)->{
+                        var clipboard=(ClipboardManager)getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                        if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Luma TV",report.report()));
+                    }).show();
+                call.resolve();
+            });
+            return;
+        }
+        call.resolve();
+    }
+
     @PluginMethod public void tapFeedback(PluginCall call) {
         getActivity().runOnUiThread(()->{
             getActivity().getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);

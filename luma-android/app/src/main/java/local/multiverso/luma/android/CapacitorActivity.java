@@ -29,6 +29,7 @@ public final class CapacitorActivity extends BridgeActivity {
     @Override public void onCreate(Bundle state) {
         television=isTelevision(this);
         var appContext=getApplicationContext();
+        if(television)TvDiagnostics.install(appContext);
         java.util.concurrent.CompletableFuture.runAsync(()->{
             var services=Services.from(appContext);
             services.store.getReadableDatabase();
@@ -38,6 +39,7 @@ public final class CapacitorActivity extends BridgeActivity {
         if(television)bridgeBuilder.addWebViewListener(new WebViewListener(){
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail){
                 rendererLost=true;
+                new TvDiagnostics(appContext).rendererGone(detail.didCrash());
                 android.util.Log.w("LumaTV","WebView renderer lost; crashed="+detail.didCrash()
                     +", priority="+detail.rendererPriorityAtExit());
                 if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
@@ -68,9 +70,18 @@ public final class CapacitorActivity extends BridgeActivity {
         android.widget.Button retry=new android.widget.Button(this);
         retry.setText("Volver a abrir Luma");
         retry.setOnClickListener(view->recreate());
+        android.widget.Button report=new android.widget.Button(this);
+        report.setText("Ver diagnóstico");
+        report.setOnClickListener(view->new android.app.AlertDialog.Builder(this)
+            .setTitle("Diagnóstico de Luma TV").setMessage(new TvDiagnostics(this).report())
+            .setPositiveButton("Cerrar",null).show());
         android.widget.FrameLayout screen=new android.widget.FrameLayout(this);
         screen.setBackgroundColor(android.graphics.Color.BLACK);
-        screen.addView(retry,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
+        android.widget.LinearLayout actions=new android.widget.LinearLayout(this);
+        actions.setOrientation(android.widget.LinearLayout.VERTICAL);
+        actions.addView(retry);
+        actions.addView(report);
+        screen.addView(actions,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
         setContentView(screen);
         retry.requestFocus();
     }

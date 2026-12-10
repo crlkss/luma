@@ -9,6 +9,7 @@ import "virtual:desktop-css";
 import "./android.css";
 import "./tv.css";
 import {setupTvNavigation} from "./tv-navigation";
+import TvCrashBoundary, {startTvDiagnostics} from "./TvCrashBoundary";
 
 Object.assign(window,{lumaAndroidBack() {
     const dialog=[...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
@@ -97,8 +98,11 @@ if(location.hostname==="appassets.androidplatform.net"&&location.pathname==="/lu
     chat.postMessage(JSON.stringify({action:"ready"}));
 }else {
     void native.interfaceMode().catch(()=>({television:false})).then(({television})=>{
-        if(television)setupTvNavigation();
-        root.render(<Studio/>);
+        if(television){
+            startTvDiagnostics();
+            setupTvNavigation();
+        }
+        root.render(television?<TvCrashBoundary><Studio/></TvCrashBoundary>:<Studio/>);
     });
 }
 
