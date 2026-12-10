@@ -3,11 +3,13 @@ package local.multiverso.luma.android;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -34,7 +36,7 @@ final class LumaUpdates {
     private boolean returningFromSettings;
     private Call downloadCall;
     private Release pending;
-    private File installOnResume;
+    private Prepared installOnResume;
     private AlertDialog dialog;
 
     LumaUpdates(CapacitorActivity activity) {
@@ -47,7 +49,14 @@ final class LumaUpdates {
         if(returningFromSettings||installOnResume!=null){
             returningFromSettings=false;
             if(installOnResume!=null)install(installOnResume);
-        }else offer();
+        }else{
+            Release saved=activity.getPackageManager().canRequestPackageInstalls()?readHandoff():null;
+            if(saved!=null&&downloadCall==null){
+                pending=saved;
+                offeredVersion=saved.code;
+                download(saved);
+            }else offer();
+        }
         schedule(Math.max(3000, nextCheckAt - SystemClock.elapsedRealtime()));
     }
 
@@ -192,42 +201,48 @@ final class LumaUpdates {
                     else offeredVersion=0;
                     return;
                 }
-                installOnResume=ready;
-                if(foreground)install(ready);
+                installOnResume=new Prepared(release,ready);
+                if(foreground)install(installOnResume);
             });
         });
     }
 
-    private void install(File apk){
-        if(!apk.isFile()){
+    private void install(Prepared prepared){
+        if(!prepared.apk.isFile()){
             installOnResume=null;
-            if(pending!=null)download(pending);
+            download(prepared.release);
             return;
         }
         if(!activity.getPackageManager().canRequestPackageInstalls()){
             show(prompt().setTitle("Permitir que Luma instale la actualización")
                 .setMessage("En los ajustes de instalación, activa el permiso para Luma. Al regresar se abrirá el instalador.")
-                .setOnCancelListener(popup->installOnResume=null)
-                .setNegativeButton("Más tarde",(popup,which)->installOnResume=null)
-                .setPositiveButton("Abrir ajustes",(popup,which)->allowInstall(apk)));
+                .setOnCancelListener(popup->clearHandoff())
+                .setNegativeButton("Más tarde",(popup,which)->clearHandoff())
+                .setPositiveButton("Abrir ajustes",(popup,which)->allowInstall(prepared)));
             return;
         }
-        openInstaller(apk);
+        openInstaller(prepared.apk);
     }
 
-    private void allowInstall(File apk){
+    private void allowInstall(Prepared prepared){
+        Release release=prepared.release;
+        // Changing this permission can restart the app while settings is open.
+        // Persist the trusted release and revalidate the cached APK after returning.
+        handoff().edit().putLong("code",release.code).putString("name",release.name).putLong("size",release.size)
+            .putString("sha256",release.sha256==null?"":Base64.encodeToString(release.sha256,Base64.NO_WRAP)).commit();
         Intent settings=new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.fromParts("package",activity.getPackageName(),null));
         try {
             returningFromSettings=true;
             activity.startActivity(settings);
         }catch(ActivityNotFoundException|SecurityException unavailable){
             returningFromSettings=false;
-            openInstaller(apk);
+            openInstaller(prepared.apk);
         }
     }
 
     private void openInstaller(File apk){
-        installOnResume=null;
+        if(activity.getPackageManager().canRequestPackageInstalls())clearHandoff();
+        else installOnResume=null;
         Uri file=FileProvider.getUriForFile(activity,activity.getPackageName()+".updates",apk);
         var install=new Intent(Intent.ACTION_INSTALL_PACKAGE,file)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -241,6 +256,30 @@ final class LumaUpdates {
                 notify("No se pudo abrir el instalador. Revisa el permiso de Luma en Instalar apps desconocidas.");
             }
         }
+    }
+
+    private SharedPreferences handoff(){
+        return activity.getSharedPreferences("luma-update-install",android.content.Context.MODE_PRIVATE);
+    }
+
+    private Release readHandoff(){
+        SharedPreferences saved=handoff();
+        long code=saved.getLong("code",0);
+        if(code==0)return null;
+        if(code<=BuildConfig.VERSION_CODE){clearHandoff();return null;}
+        String hash=saved.getString("sha256","");
+        try{
+            return new Release(code,saved.getString("name",""),saved.getLong("size",0),
+                hash.isEmpty()?null:Base64.decode(hash,Base64.DEFAULT));
+        }catch(IllegalArgumentException invalid){
+            clearHandoff();
+            return null;
+        }
+    }
+
+    private void clearHandoff(){
+        installOnResume=null;
+        handoff().edit().clear().apply();
     }
 
     private AlertDialog.Builder prompt(){
@@ -268,4 +307,5 @@ final class LumaUpdates {
     }
 
     record Release(long code,String name,long size,byte[] sha256) {}
+    private record Prepared(Release release,File apk) {}
 }

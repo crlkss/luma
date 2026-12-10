@@ -177,7 +177,7 @@ export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close
   const subtitleRelease = /^1\.0\.2(?:-debug)?$/.test(release.version);
   const revisedNotice = /^1\.0\.1(?:-debug)?$/.test(release.version);
   const current = /^(?:1\.0\.0(?:-debug)?|.*(?:\.74\.14|android\.18)(?:-debug)?)$/.test(release.version);
-  const changes = /^1\.0\.20(?:-debug)?$/.test(release.version) ? [
+  const changes = /^1\.0\.2[01](?:-debug)?$/.test(release.version) ? [
     {icon:ArrowDownToLine,title:"Actualizaciones dentro de Luma",details:"Descarga la próxima versión en Ajustes y confirma la instalación en Android o Fire TV."},
   ] : television && /^1\.0\.14(?:-debug)?$/.test(release.version) ? [
     {icon:Sparkles,title:"Una portada por cada paso del mando",details:"La selección resalta y abre la ficha del título."},

@@ -1,3 +1,7 @@
+# Luma 1.0.21
+
+- El actualizador recupera la descarga y abre el instalador al regresar del permiso de Fire TV o Android, incluso si el sistema reinicia Luma.
+
 # Luma 1.0.20
 
 - Android y Fire TV descargan y verifican las actualizaciones dentro de Luma, con progreso visible, y las abren en el instalador del sistema.
