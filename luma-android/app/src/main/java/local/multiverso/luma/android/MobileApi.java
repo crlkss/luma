@@ -63,7 +63,7 @@ final class MobileApi {
                 yield new JSONObject().put("database",true).put("tmdb",tmdb).put("catalog",tmdb?"TMDB":"Cinemeta")
                     .put("region","MX").put("tvdbConfigured",status.optBoolean("tvdb"));
             }
-            case "state" -> state(query(uri,"profile","default"));
+            case "state" -> state(query(uri,"profile","default"), "1".equals(query(uri,"roster","")));
             case "discovery","catalog","search" -> catalog(route,uri);
             case "detail" -> detail(parts.get(2),parts.get(3),uri);
             case "season" -> {
@@ -308,16 +308,17 @@ final class MobileApi {
         }
     }
 
-    private JSONObject state(String requested) throws Exception {
+    private JSONObject state(String requested, boolean rosterOnly) throws Exception {
         JSONArray roster=profiles();
         JSONObject profile=roster.getJSONObject(0);
         for(int i=0;i<roster.length();i++)if(requested.equals(roster.getJSONObject(i).optString("id"))) profile=roster.getJSONObject(i);
         String id=profile.getString("id");
         boolean locked=profile.optBoolean("needsPin");
         String namespace=locked?"":profileNamespace(id);
-        return new JSONObject().put("profiles",roster).put("profileId",id).put("needsPin",locked)
-            .put("familyLinked",app.together.connected()).put("setupPending",app.store.get("setup-guide","welcome")==null)
-            .put("providers",providers.list()).put("library",app.store.list("library"))
+        JSONObject state=new JSONObject().put("profiles",roster).put("profileId",id).put("needsPin",locked)
+            .put("familyLinked",app.together.connected()).put("setupPending",app.store.get("setup-guide","welcome")==null);
+        if(rosterOnly)return state;
+        return state.put("providers",providers.list()).put("library",app.store.list("library"))
             .put("progress",locked?new JSONArray():app.store.list("progress:"+namespace))
             .put("watchlist",locked?new JSONArray():app.store.list("watchlist:"+namespace))
             .put("watchnotes",locked?new JSONArray():app.store.list("watchnotes:"+namespace));

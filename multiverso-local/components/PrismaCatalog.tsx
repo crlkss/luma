@@ -60,6 +60,7 @@ function prepareLogo(media:Media){
 
 export function PrismaSpotlight(props: SpotlightProps) {
   const {position,autoRotate=false,suspended=false}=props;
+  const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   const requestedKey=mediaKey(props.media);
   const requestedSrc=props.media.backdrop||props.media.poster;
   const requested=useRef(props);
@@ -125,13 +126,18 @@ export function PrismaSpotlight(props: SpotlightProps) {
     const reduced=()=>setReducedMotion(motion.matches);
     visibility();reduced();
     document.addEventListener("visibilitychange",visibility);
-    motion.addEventListener("change",reduced);
-    return()=>{document.removeEventListener("visibilitychange",visibility);motion.removeEventListener("change",reduced);};
+    if(motion.addEventListener)motion.addEventListener("change",reduced);
+    else motion.addListener(reduced);
+    return()=>{
+      document.removeEventListener("visibilitychange",visibility);
+      if(motion.removeEventListener)motion.removeEventListener("change",reduced);
+      else motion.removeListener(reduced);
+    };
   },[]);
 
   return <section className={`prisma-spotlight${pageVisible?"":" is-page-hidden"}`} aria-label={media.title}
     onPointerMove={event=>{
-      if(reducedMotion||suspended||event.pointerType==="touch"||parallaxFrame.current!==undefined)return;
+      if(television||reducedMotion||suspended||event.pointerType==="touch"||parallaxFrame.current!==undefined)return;
       const target=event.currentTarget;
       const {clientX,clientY}=event;
       parallaxFrame.current=requestAnimationFrame(()=>{
@@ -146,7 +152,7 @@ export function PrismaSpotlight(props: SpotlightProps) {
       });
     }}
     onPointerDownCapture={()=>setFocusInside(false)}
-    onKeyDownCapture={event=>{if(event.target instanceof HTMLElement && event.target.matches(":focus-visible"))setFocusInside(true);}}
+    onKeyDownCapture={()=>setFocusInside(true)}
     onPointerLeave={event=>{
       cancelAnimationFrame(parallaxFrame.current??0);
       parallaxFrame.current=undefined;
@@ -154,7 +160,7 @@ export function PrismaSpotlight(props: SpotlightProps) {
       visual?.style.removeProperty("--prisma-hero-parallax-x");
       visual?.style.removeProperty("--prisma-hero-parallax-y");
     }}
-    onFocusCapture={event=>setFocusInside(event.target.matches(":focus-visible"))}
+    onFocusCapture={()=>setFocusInside(true)}
       onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFocusInside(false);}}>
     <div className="prisma-spotlight-visual" aria-hidden="true">
       {[outgoing,scene].map((item,index)=>item?.src&&<div key={item.key}
@@ -207,8 +213,11 @@ export function PosterSkeleton({rail=false}:{rail?:boolean}) {
 }
 
 export function Poster({media, onOpen}: {media: Media; onOpen: (media: Media) => void}) {
+  const original=media.poster||media.backdrop;
+  const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
+  const art=television?original?.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)\//,"$1w342/"):original;
   return <button className="prisma-poster" onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}`}>
-    <Artwork src={media.poster||media.backdrop}/>
+    <Artwork src={art}/>
     <span className="prisma-poster-title">{media.title}</span>
     <span className="prisma-poster-overlay" aria-hidden="true">
       <span className="prisma-poster-open"><Info size={23}/></span>
@@ -284,6 +293,7 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
       advanceAfterPage.current=false;
       moveRail(1);
     }
+    if(typeof ResizeObserver==="undefined")return;
     const observer=new ResizeObserver(measure);
     observer.observe(rail.current);
     return()=>observer.disconnect();

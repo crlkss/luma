@@ -14,7 +14,7 @@ export default defineConfig({
     esbuild:{jsx:"automatic"},
     plugins:[{name:"luma-desktop-styles",enforce:"pre",resolveId(id,importer){if(id==="./Playback"&&importer?.replaceAll("\\","/").endsWith("/components/Studio.tsx"))return path.resolve("web/AndroidPlayer.tsx");if(id==="virtual:desktop-css")return "\0"+id;},
         load(id){if(id==="\0virtual:desktop-css")return css.map(file=>"import "+JSON.stringify(file.replaceAll("\\","/"))+";").join("\n");}}],
-    build:{outDir:process.env.LUMA_WEB_OUT,emptyOutDir:true,
+    build:{target:"chrome70",outDir:process.env.LUMA_WEB_OUT,emptyOutDir:true,
         commonjsOptions:{include:[/node_modules/,/\.cjs$/]}},
 });
 

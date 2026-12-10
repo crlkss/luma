@@ -1,3 +1,10 @@
+# Luma 1.0.13
+
+- Compatibilidad con versiones anteriores de WebView en Fire TV y recuperación si su proceso de renderizado se cierra.
+- La lista de perfiles, el catálogo y las notificaciones se cargan en etapas.
+- El mando pasa directamente de una tarjeta a otra y las portadas del catálogo usan imágenes más pequeñas en TV.
+- El reproductor de TV agrupa los controles por función y abre un panel lateral que solo dibuja las opciones visibles.
+
 # Luma 1.0.12
 
 - TV inicia con el modo de pantalla y la navegación del mando configurados antes de montar el catálogo, evitando un primer cambio de distribución.

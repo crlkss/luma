@@ -18,7 +18,7 @@ import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,revealDetail} from "./CatalogMotion";
 import {ContinuePreview,DetailPreview} from "./PrismaPreview";
 import {homeDiscoveryCategories,platformCollections} from "@/lib/home-discovery";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -282,6 +282,16 @@ export default function Studio() {
   const currentPlatform=useRef(platform);
   currentPlatform.current=platform;
   const [familyLinked,setFamilyLinked]=useState(false);
+  const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
+  const [hydratedProfile,setHydratedProfile]=useState<string>();
+  const [socialProfile,setSocialProfile]=useState<string>();
+  const profileReady=!television||hydratedProfile===profile;
+  const socialReady=!television||socialProfile===profile;
+  useEffect(()=>{
+    if(!television||!profileChosen||!profileReady)return;
+    const timer=window.setTimeout(()=>setSocialProfile(profile),2500);
+    return ()=>window.clearTimeout(timer);
+  },[television,profileChosen,profileReady,profile]);
   const [openProfileGroup,setOpenProfileGroup]=useState(false);
   const [partySync,setPartySync]=useState<"loading"|"ready"|"error">("loading");
   const partyRevision=useRef(0);
@@ -295,7 +305,7 @@ export default function Studio() {
   const creatingPartyRef=useRef(false);
   const activeParty=parties.find(room=>room.host===watchingParty);
   const ownCloudProfile=profiles.find(item=>item.id===profile&&item.cloud&&item.locked&&!item.needsPin);
-  const groupInbox=useGroupInbox(profile,!!ownCloudProfile&&profileChosen);
+  const groupInbox=useGroupInbox(profile,!!ownCloudProfile&&profileChosen&&socialReady);
   const roomInvites=parties.filter(room=>room.invited);
   const messageCount=groupInbox?.groups.reduce((count,group)=>count+groupUnread(profile,group),0)??0;
   const inviteCount=roomInvites.length+(groupInbox?.groups.filter(group=>!group.accepted).length??0);
@@ -329,10 +339,10 @@ export default function Studio() {
     setParties([]);setWatchingParty(undefined);setPartyDraft(undefined);setPartySync("loading");
   },[profile]);
   useEffect(()=>{
-    if(!familyLinked||!profileChosen||!ownCloudProfile)return;
+    if(!familyLinked||!profileChosen||!ownCloudProfile||!socialReady)return;
     let active=true,busy=false;
     const refresh=async()=>{
-      if(!active||busy||pendingPartyWrites.current)return;
+      if(!active||busy||document.hidden||pendingPartyWrites.current)return;
       busy=true;
       const revision=partyRevision.current;
       const current=()=>active&&partyProfile.current===profile&&revision===partyRevision.current;
@@ -352,7 +362,7 @@ export default function Studio() {
       window.removeEventListener("focus",visible);
       document.removeEventListener("visibilitychange",visible);
     };
-  },[familyLinked,profileChosen,!!ownCloudProfile,profile,watchingParty,panel==="party"]);
+  },[familyLinked,profileChosen,!!ownCloudProfile,profile,watchingParty,panel==="party",socialReady]);
   async function playParty(room:Party){
     const [, , s, ep]=room.playKey.split(":");
     setWatchingParty(room.host);
@@ -382,8 +392,9 @@ export default function Studio() {
   const notify = (s: string) => setToast(s);
   async function loadState() {
     const version=++stateVersion.current;
+    const rosterOnly=television&&!profileChosen;
     try {
-      const d = await api(`state?profile=${encodeURIComponent(profile)}`);
+      const d = await api(`state?profile=${encodeURIComponent(profile)}${rosterOnly?"&roster=1":""}`);
       if(version!==stateVersion.current)return;
       const usableProfiles=Array.isArray(d.profiles)?d.profiles.filter((item:any)=>item&&typeof item.id==="string"&&
         /^[\w-]{1,80}$/.test(item.id)&&typeof item.name==="string"&&item.name.trim().length>0):[];
@@ -395,10 +406,11 @@ export default function Studio() {
         try{localStorage.setItem("multiverso-profile",d.profileId);}catch{}
         if(d.needsPin)setProfileChosen(false);
       }
-      setProviders(Array.isArray(d.providers)?d.providers:[]);
       let setupSeen=false;
       try{setupSeen=localStorage.getItem("prisma:setup-seen")==="yes";}catch{}
       setupPending.current=!!d.setupPending&&!setupSeen;
+      if(rosterOnly)return;
+      setProviders(Array.isArray(d.providers)?d.providers:[]);
       const validMedia=(rows:unknown[])=>rows.filter((item):item is Media=>!!item&&typeof item==="object"&&
         Number.isFinite((item as Media).id)&&["movie","tv"].includes((item as Media).type)&&typeof (item as Media).title==="string");
       setLibrary(Array.isArray(d.library)?validMedia(d.library):[]);
@@ -415,19 +427,23 @@ export default function Studio() {
       setProgress([...new Map<string,Progress>(savedProgress.map((p:Progress)=>[`${p.platform||p.media.platform||"library"}:${p.key}`,p])).values()]
         .sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||""))));
     } catch (e) {
-      if(version===stateVersion.current)setProfilesLoaded(true);
-      notify((e as Error).message);
+      if(version===stateVersion.current){
+        setProfilesLoaded(true);
+        notify((e as Error).message);
+      }
+    } finally {
+      if(television&&!rosterOnly&&version===stateVersion.current)setHydratedProfile(profile);
     }
   }
   useEffect(() => {
     void loadState();
-  }, [profile]);
+  }, [profile,television&&profileChosen]);
   useEffect(() => {
-    if(!familyLinked)return;
+    if(!familyLinked||!socialReady||(television&&!profileChosen))return;
     let cancelled=false;
     let pending=false;
     const sync=async()=>{
-      if(pending||cancelled)return;
+      if(pending||cancelled||document.hidden)return;
       pending=true;
       try{
         const result=await familyRequest("refresh",{profileId:profileChosen?profile:undefined});
@@ -447,7 +463,7 @@ export default function Studio() {
       window.removeEventListener("focus",sync);
       window.removeEventListener("online",sync);
     };
-  },[familyLinked,profile,profileChosen]);
+  },[familyLinked,profile,profileChosen,socialReady]);
   useEffect(() => {
     setProfile(localStorage.getItem("multiverso-profile") || "default");
     setSoundEffects(localStorage.getItem("prisma:sound-effects")!=="off");
@@ -479,7 +495,7 @@ export default function Studio() {
     api("status").then(value=>{if(active)setStatus(value);}).catch(()=>{});
     return ()=>{active=false;};
   },[profileChosen]);
-  const discoverHome=profileChosen&&!platform;
+  const discoverHome=profileChosen&&profileReady&&!platform;
   const discoveryReady=discovery.tv.page>0&&discovery.movie.page>0;
   useEffect(()=>{
     if(!discoverHome||discoveryReady)return;
@@ -972,6 +988,7 @@ export default function Studio() {
   function selectProfile(id:string){
     if(id!==profile){stateVersion.current++;setProgress([]);setWatchlist([]);}
     setProfile(id);
+    if(television&&id!==profile){setHydratedProfile(undefined);setSocialProfile(undefined);}
     try{localStorage.setItem("multiverso-profile",id);}catch{}
     setProfileChosen(true);
     setPanel(null);
@@ -1081,7 +1098,7 @@ export default function Studio() {
     const first=episodes.find(item=>item.season_number===1&&item.episode_number===1);
     return resolve(media,1,1,false,undefined,first);
   }
-  const recentHistory=latestByTitle(progress);
+  const recentHistory=useMemo(()=>latestByTitle(progress),[progress]);
   const continueWatching=recentHistory.filter(record=>record.seconds>0&&
     (record.media.type==="tv"||!isFinished(record,"movie"))).slice(0,5);
   const featured=mergeCatalog([
@@ -1204,7 +1221,6 @@ export default function Studio() {
   }
   const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen, !setupGuide && !panel && !playing && !selected);
   const lumaUpdate = useLumaUpdate();
-  const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   const nuve=television?providers.find(provider=>provider.id==="943f5671-9627-433f-87db-1f11b8bb4197"):undefined;
   async function renewMetadata(){
     try {
@@ -1353,7 +1369,7 @@ export default function Studio() {
         <div className="minimal-home">
           <main className={homeTab==="home"?"prisma-cinema-main":`minimal-main${homeTab==="history"?" history-main":homeTab==="list"?" watchlist-main":""}`}>
             {homeTab==="home"?<>
-              {lead&&<PrismaSpotlight media={lead} meta={leadMeta} overview={leadProgress?.media.playbackEpisode?.overview} autoRotate
+              {lead&&<PrismaSpotlight media={lead} meta={leadMeta} overview={leadProgress?.media.playbackEpisode?.overview} autoRotate={!television}
                 suspended={!!(selected||panel||playing||openingPlayback)}
                 label={leadProgress?isFinished(leadProgress,"tv")?"Siguiente episodio":"Continuar":"Reproducir"}
                 onPlay={()=>leadProgress?playHistory(leadProgress):void resolve(lead)}
@@ -1383,11 +1399,11 @@ export default function Studio() {
                     const resume=()=>void playHistory(record);
                     return <li key={mediaKey(media)}>
                       <article className="continue-card">
-                        <ContinuePreview media={media} enabled={!(selected||panel||playing||openingPlayback)}>
+                        <ContinuePreview media={media} enabled={!television&&!(selected||panel||playing||openingPlayback)}>
                         <button className="continue-cover" onClick={resume}
                           aria-label={`${finished?"Siguiente episodio de":"Continuar"} ${media.title}`}>
                           <Artwork src={media.backdrop||media.poster}/>
-                          <CoverTitle media={media} enabled/>
+                          <CoverTitle media={media} enabled={!television}/>
                           <progress aria-label="Progreso" max={Math.max(1,record.duration)}
                             value={Math.min(record.seconds,Math.max(1,record.duration))}/>
                         </button>
@@ -1396,7 +1412,7 @@ export default function Studio() {
                           <strong title={media.title}>{media.title}</strong>
                           <small>{label}{finished?" · Visto":remaining?` · Quedan ${remaining} min`:""}</small>
                         </div>
-                        <div className="continue-actions">
+                        {!television&&<div className="continue-actions">
                           <button type="button" className="continue-play" onClick={resume} aria-label={`Continuar ${media.title}`}>
                             <Play size={14} fill="currentColor"/> {finished?"Siguiente":"Continuar"}
                           </button>
@@ -1405,7 +1421,7 @@ export default function Studio() {
                             aria-pressed={saved.has(mediaKey(media))} title={saved.has(mediaKey(media))?"Quitar de Mi lista":"Guardar en Mi lista"}>
                             {saved.has(mediaKey(media))?<Check size={16}/>:<Plus size={16}/>}
                           </button>
-                        </div>
+                        </div>}
                       </article>
                     </li>;
                   })}

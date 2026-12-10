@@ -2,13 +2,20 @@ package local.multiverso.luma.android;
 
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 public final class CapacitorActivity extends BridgeActivity {
     private final LumaUpdates updates = new LumaUpdates(this);
+    private static long lastTvRendererLoss=-60_000;
     private boolean television;
+    private boolean rendererLost;
 
     static boolean isTelevision(android.content.Context context) {
         var packageManager=context.getPackageManager();
@@ -28,10 +35,28 @@ public final class CapacitorActivity extends BridgeActivity {
             TorrentPlayback.purgeOld(appContext);
         });
         registerPlugin(LumaAndroidPlugin.class);
+        if(television)bridgeBuilder.addWebViewListener(new WebViewListener(){
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail){
+                rendererLost=true;
+                android.util.Log.w("LumaTV","WebView renderer lost; crashed="+detail.didCrash()
+                    +", priority="+detail.rendererPriorityAtExit());
+                if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
+                view.destroy();
+                if(!isFinishing()&&!isDestroyed()){
+                    long now=SystemClock.elapsedRealtime();
+                    boolean retry=now-lastTvRendererLoss>=60_000;
+                    lastTvRendererLoss=now;
+                    if(retry)getWindow().getDecorView().post(CapacitorActivity.this::recreate);
+                    else showRendererRecovery();
+                }
+                return true;
+            }
+        });
         super.onCreate(state);
-        if(television)getBridge().getWebView().requestFocus();
+        if(television&&getBridge()!=null)getBridge().getWebView().requestFocus();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
+                if(rendererLost||getBridge()==null){finish();return;}
                 getBridge().getWebView().evaluateJavascript("window.lumaAndroidBack?.()",value->{
                     if(television&&"\"exit\"".equals(value))finish();
                 });
@@ -39,15 +64,26 @@ public final class CapacitorActivity extends BridgeActivity {
         });
     }
 
+    private void showRendererRecovery(){
+        android.widget.Button retry=new android.widget.Button(this);
+        retry.setText("Volver a abrir Luma");
+        retry.setOnClickListener(view->recreate());
+        android.widget.FrameLayout screen=new android.widget.FrameLayout(this);
+        screen.setBackgroundColor(android.graphics.Color.BLACK);
+        screen.addView(retry,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
+        setContentView(screen);
+        retry.requestFocus();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if(!television||getBridge()==null)return super.dispatchKeyEvent(event);
+        if(!television||rendererLost||getBridge()==null)return super.dispatchKeyEvent(event);
         return TvRemote.dispatch(getBridge().getWebView(),event)||super.dispatchKeyEvent(event);
     }
 
     @Override public void onResume() {
         super.onResume();
         var appContext=getApplicationContext();
-        java.util.concurrent.CompletableFuture.runAsync(()->Services.from(appContext).syncIfDue());
+        if(!television)java.util.concurrent.CompletableFuture.runAsync(()->Services.from(appContext).syncIfDue());
         updates.resume();
     }
 

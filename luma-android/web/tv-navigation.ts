@@ -6,7 +6,8 @@ type Candidate={node:HTMLElement; rect:DOMRect};
 const controls="button:not(:disabled), a[href], input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex^='-'])";
 const rows=".prisma-shelf-window,.home-continue ul,.prisma-nav,.profile-choices";
 const initial="[data-tv-initial],.profile-unlock input,.profile-editor input,.profile-choices .profile-enter,.prisma-nav-links [aria-current=page],.android-player-back";
-const shelfSelector=".prisma-cinema-shelves > .prisma-shelf";
+const shelfSelector=".prisma-cinema-shelves > .prisma-shelf,.prisma-cinema-shelves > .home-continue,.prisma-platform-collections > .prisma-shelf";
+const rails=".prisma-poster-rail,.home-continue ul";
 
 function scope():ParentNode {
     return Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1)
@@ -348,15 +349,34 @@ export function setupTvNavigation() {
             return;
         }
         if(!area.contains(active)||!usable(active))return;
-        const current={node:active,rect:active.getBoundingClientRect()};
         const shelf=active.closest<HTMLElement>(shelfSelector);
         const horizontal=direction==="left"||direction==="right";
-        const row=active.closest<HTMLElement>(".prisma-poster-rail,.home-continue ul");
+        const row=active.closest<HTMLElement>(rails);
         if(horizontal&&row){
-            const target=next(candidates(row),current,direction);
-            if(target){focus(target);return;}
+            const card=active.closest("li");
+            let sibling=direction==="left"?card?.previousElementSibling:card?.nextElementSibling;
+            while(sibling){
+                const target=sibling.querySelector<HTMLElement>(".prisma-poster,.continue-cover");
+                if(target&&usable(target)){focus(target);return;}
+                sibling=direction==="left"?sibling.previousElementSibling:sibling.nextElementSibling;
+            }
+            // Collection links remain available at the start of the row.
+            const header=direction==="left"?shelf?.querySelector<HTMLElement>("header button"):null;
+            if(header&&usable(header))focus(header);
+            return;
         }
-        // Keep distant shelves deferred. The next key can advance again from the adjacent shelf.
+        const current={node:active,rect:active.getBoundingClientRect()};
+        if(row&&shelf&&!horizontal){
+            let neighbor=direction==="up"?shelf.previousElementSibling:shelf.nextElementSibling;
+            while(neighbor?.matches(shelfSelector)){
+                const rail=neighbor.querySelector<HTMLElement>(rails);
+                if(rail){
+                    const target=next(candidates(rail),current,direction);
+                    if(target){focus(target);return;}
+                }
+                neighbor=direction==="up"?neighbor.previousElementSibling:neighbor.nextElementSibling;
+            }
+        }
         const nearby=new Set<Element>();
         if(shelf){
             nearby.add(shelf);
@@ -368,6 +388,7 @@ export function setupTvNavigation() {
         }
         const target=next(candidates(area,node=>{
             const section=node.closest(shelfSelector);
+            if(row&&section===shelf&&node.closest("header"))return false;
             return !section||nearby.has(section);
         }),current,direction);
         if(target)focus(target);

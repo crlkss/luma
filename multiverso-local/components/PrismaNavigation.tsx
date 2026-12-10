@@ -39,7 +39,7 @@ export function LiquidSwitch<Value extends string>({as:Group="div",className,lab
   useLayoutEffect(() => {
     const menu = nav.current;
     if (!menu) return;
-    const selected = menu.querySelector<HTMLButtonElement>('button:is([aria-current="page"],[aria-pressed="true"])');
+    const selected = menu.querySelector<HTMLButtonElement>('button[aria-current="page"],button[aria-pressed="true"]');
     function position(animate: boolean) {
       if (!menu || !selected) return;
       menu.dataset.moving = String(animate);
@@ -53,7 +53,7 @@ export function LiquidSwitch<Value extends string>({as:Group="div",className,lab
     requested.current = null;
     position(animate);
     menu.dataset.ready = String(Boolean(selected));
-    if (!selected) return;
+    if (!selected || typeof ResizeObserver==="undefined" || document.documentElement.classList.contains("luma-tv")) return;
 
     // A resize should align the pill to the new geometry without replaying a click.
     const observer = new ResizeObserver(() => {

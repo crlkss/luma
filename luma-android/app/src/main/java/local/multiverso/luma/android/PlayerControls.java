@@ -188,6 +188,7 @@ final class PlayerControls {
 
     static Dialog menu(Activity activity, String title, List<Choice> options, View anchor, boolean top) {
         boolean television=activity.getIntent().getBooleanExtra("television",false);
+        if(television)return TvPlayerPanel.show(activity,title,options);
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = new LinearLayout(activity);

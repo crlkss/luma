@@ -45,6 +45,9 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links > button {
 }
 .luma-android.luma-tv .prisma-nav-links .prisma-nav-label { display: grid; font-size: 13px; font-weight: 650; }
 .luma-android.luma-tv .prisma-nav-links .prisma-nav-liquid i { border-radius: 10px; }
+.luma-tv .prisma-nav .prisma-nav-liquid { filter: none !important; }
+.luma-tv .prisma-spotlight-copy,
+.luma-tv .prisma-spotlight-scene { mix-blend-mode: normal; }
 .luma-android.luma-tv .prisma-nav .prisma-nav-links > button svg { width: 15px; height: 15px; }
 .luma-android.luma-tv .prisma-nav-tools { gap: clamp(1px, .4vw, 8px); }
 .luma-android.luma-tv .prisma-nav-tools button { width: 36px; height: 36px; }
@@ -63,7 +66,7 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .prisma-nav-links > button {
   outline-offset: 5px;
 }
 .luma-tv :is(.prisma-nav-links > button, .prisma-shelf button, .continue-card button, .profile-enter):focus:not(:active) {
-  filter: brightness(1.14);
+  filter: none;
 }
 
 .luma-tv .prisma-app .prisma-cinema-main > .prisma-spotlight {
@@ -282,7 +285,12 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   background: #f4f4f5;
   color: #151517;
 }
-.luma-tv .prisma-app .home-continue ul { padding-bottom: 78px; }
+.luma-tv .prisma-app .home-continue ul { padding-bottom: 12px; }
+.luma-tv .home-continue .continue-cover:focus-visible {
+  outline-offset: -3px;
+}
+.luma-tv .home-continue .continue-card { transition: none; }
+.luma-tv .prisma-poster .prisma-poster-overlay { display: none; }
 .luma-tv .prisma-app .home-continue .continue-card .continue-actions {
   height: 72px;
   gap: 6px;

@@ -40,7 +40,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private FrameLayout root;
     private LinearLayout actions, transport, toolbar, primaryControls, secondaryControls;
     private TextView skip, next, clock, gestureFeedback;
-    private PlayerControls.Icon lock, playButton, episodesButton, muteButton;
+    private PlayerControls.Icon lock, playButton, muteButton;
+    private View episodesButton;
     private SeekBar timeline;
     private View countdown;
     private Dialog activeMenu;
@@ -71,6 +72,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     };
     private JSONObject following;
     private JSONArray episodeList;
+    private java.util.Map<Long,Double> episodeProgress=java.util.Map.of();
     private ProgressBar loading;
     private TextView status;
     private JSONObject media,segments,room;
@@ -299,22 +301,31 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         clock.setSingleLine();clock.setEllipsize(android.text.TextUtils.TruncateAt.END);
         clock.setPadding(dp(4),0,dp(4),0);
         primaryControls.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
-        if(host.isEmpty())icon(secondaryControls,"speed","Velocidad",this::speeds);
-        if(season>=0){
-            episodesButton=icon(secondaryControls,"episodes","Episodios",()->chooseEpisode(season));
-            episodesButton.setEnabled(false);episodesButton.setAlpha(.4f);
+        if(television){
+            if(season>=0){
+                episodesButton=tvAction("Episodios",()->chooseEpisode(season));
+                episodesButton.setEnabled(false);episodesButton.setAlpha(.4f);
+            }
+            tvAction("Audio y subtítulos",this::tvTracks);
+            tvAction("Opciones",this::tvOptions);
+        }else{
+            if(host.isEmpty())icon(secondaryControls,"speed","Velocidad",this::speeds);
+            if(season>=0){
+                episodesButton=icon(secondaryControls,"episodes","Episodios",()->chooseEpisode(season));
+                episodesButton.setEnabled(false);episodesButton.setAlpha(.4f);
+            }
+            icon(secondaryControls,"tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
+            icon(secondaryControls,"subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
+            if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+                icon(secondaryControls,"pip","Ventana flotante",this::pip);
+            icon(secondaryControls,"expand","Pantalla y calidad",this::displayOptions);
         }
-        icon(secondaryControls,"tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
-        icon(secondaryControls,"subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
-        if(!television&&getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
-            icon(secondaryControls,"pip","Ventana flotante",this::pip);
-        icon(secondaryControls,"expand","Pantalla y calidad",this::displayOptions);
         toolbar.addView(primaryControls);
         toolbar.addView(secondaryControls);
         arrangeToolbar(false);
         transport.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
         root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
-            boolean wide=r-l>=dp(television?680:615);
+            boolean wide=r-l>=dp(television?570:615);
             if((toolbar.getOrientation()==LinearLayout.HORIZONTAL)!=wide)arrangeToolbar(wide);
         });
         JSONObject entry=media.optJSONObject("playbackEpisode");
@@ -374,6 +385,33 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         return button;
     }
 
+    private View tvAction(String label,Runnable action){
+        TextView button=PlayerControls.label(this,label,14,true);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(12),0,dp(12),0);
+        button.setSingleLine();
+        PlayerControls.pressable(button,0x382b2b2d,12);
+        button.setOnClickListener(view->action.run());
+        LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-2,dp(46));
+        layout.setMarginStart(dp(5));
+        secondaryControls.addView(button,layout);
+        return button;
+    }
+
+    private void tvTracks(){
+        menu("Audio y subtítulos",java.util.List.of(
+            new PlayerControls.Choice("Audio",false,()->tracks(C.TRACK_TYPE_AUDIO)),
+            new PlayerControls.Choice("Subtítulos",false,()->tracks(C.TRACK_TYPE_TEXT))));
+    }
+
+    private void tvOptions(){
+        var choices=new java.util.ArrayList<PlayerControls.Choice>();
+        choices.add(new PlayerControls.Choice("Pantalla y calidad",false,this::displayOptions));
+        if(host.isEmpty())choices.add(new PlayerControls.Choice("Velocidad",false,this::speeds));
+        choices.add(new PlayerControls.Choice("Conexión y fuentes",false,this::chooseSource));
+        menu("Opciones de reproducción",choices);
+    }
+
     private void togglePlayback(){if(player!=null){if(player.getPlayWhenReady())player.pause();else player.play();}}
 
     private void toggleMute(){
@@ -394,8 +432,14 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void updateClock(long position){
-        clock.setText(player.getDuration()>0?formatTime(position)+" / "+formatTime(player.getDuration()):formatTime(position));
+        long duration=player.getDuration();
+        if(position/1000==shownSecond&&duration/1000==shownDurationSecond)return;
+        shownSecond=position/1000;
+        shownDurationSecond=duration/1000;
+        clock.setText(duration>0?formatTime(position)+" / "+formatTime(duration):formatTime(position));
     }
+
+    private long shownSecond=Long.MIN_VALUE, shownDurationSecond=Long.MIN_VALUE;
 
     private static String formatTime(long time){
         long seconds=Math.max(0,time/1000);
@@ -467,10 +511,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                     if(key>current&&key<nearest){nearest=key;candidate=item;}
                 }
                 JSONObject found=candidate;
+                var watched=readEpisodeProgress();
                 runOnUiThread(()->{
                     if(isDestroyed())return;
                     if(host.isEmpty())following=found;
                     episodeList=episodes;
+                    episodeProgress=watched;
                     if(episodesButton!=null){
                         boolean available=host.isEmpty()&&episodes!=null&&episodes.length()>0;
                         episodesButton.setEnabled(available);
@@ -1286,28 +1332,33 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(items.size()<episodeList.length())
             choices.add(new PlayerControls.Choice(seasonName,"Cambiar temporada",false,this::chooseSeason));
         else choices.add(PlayerControls.Choice.info(seasonName));
-        var watched=new java.util.HashMap<Integer,Double>();
-        try{
-            JSONArray progress=app.store.list("progress:"+activeProfile);
-            String platform=media.optString("platform","library");
-            for(int i=0;i<progress.length();i++){
-                JSONObject item=progress.optJSONObject(i);
-                if(item==null||item.optInt("season",-1)!=selectedSeason||!platform.equals(item.optString("platform","library")))continue;
-                JSONObject title=item.optJSONObject("media");
-                double duration=item.optDouble("duration",0);
-                if(title!=null&&title.optLong("id")==media.optLong("id")&&duration>0)
-                    watched.put(item.optInt("episode"),Math.max(0,Math.min(1,item.optDouble("seconds",0)/duration)));
-            }
-        }catch(Exception ignored){}
         for(JSONObject item:items){
             int number=item.optInt("episode");
             boolean current=season==selectedSeason&&number==episode;
             choices.add(new PlayerControls.Choice(number+". "+item.optString("title","Episodio "+number),"",current,()->{
                 if(!current)returnToCatalog(new Intent().putExtra("nextMedia",media.toString())
                     .putExtra("nextSeason",selectedSeason).putExtra("nextEpisode",number));
-            },watched.getOrDefault(number,0d)));
+            },episodeProgress.getOrDefault((long)selectedSeason*100000+number,0d)));
         }
         menu("Episodios",choices);
+    }
+
+    private java.util.Map<Long,Double> readEpisodeProgress(){
+        var watched=new java.util.HashMap<Long,Double>();
+        JSONArray progress=app.store.list("progress:"+activeProfile);
+        String platform=media.optString("platform","library");
+        long titleId=media.optLong("id");
+        for(int i=0;i<progress.length();i++){
+            JSONObject item=progress.optJSONObject(i);
+            if(item==null||!platform.equals(item.optString("platform","library")))continue;
+            JSONObject title=item.optJSONObject("media");
+            double duration=item.optDouble("duration",0);
+            if(title!=null&&title.optLong("id")==titleId&&duration>0){
+                long episodeKey=item.optLong("season",-1)*100000+item.optLong("episode");
+                watched.putIfAbsent(episodeKey,Math.max(0,Math.min(1,item.optDouble("seconds",0)/duration)));
+            }
+        }
+        return watched;
     }
 
     private void chooseSource(){

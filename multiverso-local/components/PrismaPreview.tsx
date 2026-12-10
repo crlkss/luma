@@ -81,12 +81,14 @@ export default function PrismaPreview({media,active,delay,detail=false}:{
       finish();
     }
     document.addEventListener("visibilitychange",suspend);
-    preference.addEventListener("change",suspend);
+    if(preference.addEventListener)preference.addEventListener("change",suspend);
+    else preference.addListener(suspend);
     return()=>{
       controller.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange",suspend);
-      preference.removeEventListener("change",suspend);
+      if(preference.removeEventListener)preference.removeEventListener("change",suspend);
+      else preference.removeListener(suspend);
     };
   },[active,delay,media.id,media.type,media.imdb]);
   useEffect(()=>{

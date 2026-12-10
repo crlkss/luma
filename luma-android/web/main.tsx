@@ -1,3 +1,4 @@
+import "./fire-webview";
 import { createRoot } from "react-dom/client";
 import { native } from "./native";
 import Studio from "@/components/Studio";
