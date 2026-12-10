@@ -1,3 +1,9 @@
+# Luma 1.0.18
+
+- El fondo del inicio de TV se funde con las primeras filas. El título del destacado baja y ocupa menos espacio.
+- El mando recorre «Explorar por plataforma» y abre cada catálogo con OK.
+- El reproductor de TV usa iconos más compactos y muestra el tiempo transcurrido y lo que falta. Los accesos para saltar o continuar quedan abajo a la derecha.
+
 # Luma 1.0.17
 
 - Inicio más inmersivo en TV, con la imagen de fondo a pantalla ancha, iconos grandes y un selector de destacados a todo lo ancho.

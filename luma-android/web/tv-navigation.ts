@@ -4,10 +4,11 @@ type Direction="left"|"right"|"up"|"down"|"select";
 type Candidate={node:HTMLElement; rect:DOMRect};
 
 const controls="button:not(:disabled), a[href], input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex^='-'])";
-const rows=".prisma-shelf-window,.home-continue ul,.prisma-nav,.profile-choices";
 const initial="[data-tv-initial],.profile-unlock input,.profile-editor input,.profile-choices .profile-enter,.prisma-nav-links [aria-current=page],.android-player-back";
 const shelfSelector=".prisma-cinema-shelves > .prisma-shelf,.prisma-cinema-shelves > .home-continue,.prisma-platform-collections > .prisma-shelf";
-const rails=".prisma-poster-rail,.home-continue ul";
+const rails=".prisma-poster-rail,.home-continue ul,.prisma-providers";
+const rows=".prisma-shelf-window,.home-continue ul,.prisma-providers,.prisma-nav,.profile-choices";
+const railCard=".prisma-poster,.continue-cover,.prisma-providers li > button";
 
 function scope():ParentNode {
     return Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1)
@@ -357,7 +358,7 @@ export function setupTvNavigation() {
             const card=active.closest("li");
             let sibling=direction==="left"?card?.previousElementSibling:card?.nextElementSibling;
             while(sibling){
-                const target=sibling.querySelector<HTMLElement>(".prisma-poster,.continue-cover");
+                const target=sibling.querySelector<HTMLElement>(railCard);
                 if(target&&usable(target)){focus(target,smooth);return;}
                 sibling=direction==="left"?sibling.previousElementSibling:sibling.nextElementSibling;
             }

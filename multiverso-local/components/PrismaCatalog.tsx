@@ -16,7 +16,7 @@ export function ProviderLogo({provider}: {provider: Platform}) {
 }
 
 export function ProvidersRow({onOpen}: {onOpen: (provider: Platform) => void}) {
-  return <section className="prisma-shelf" aria-labelledby="prisma-providers-title">
+  return <section className="prisma-shelf prisma-platform-shelf" aria-labelledby="prisma-providers-title">
     <h2 id="prisma-providers-title">Explorar por plataforma</h2>
     <ul className="prisma-providers">
       {platforms.map(platform=><li key={platform.id}>
@@ -165,7 +165,7 @@ export function PrismaSpotlight(props: SpotlightProps) {
     <div className="prisma-spotlight-visual" aria-hidden="true">
       {[outgoing,scene].map((item,index)=>item?.src&&<div key={item.key}
         className={"prisma-spotlight-scene"+(outgoing?(index===0?" is-outgoing":" is-transitioning"):"")}
-        style={autoRotate?{"--prisma-hero-image":"url("+JSON.stringify(item.src)+")"} as CSSProperties:undefined}>
+        style={autoRotate||television?{"--prisma-hero-image":"url("+JSON.stringify(item.src)+")"} as CSSProperties:undefined}>
         <Artwork src={item.src} className={item.poster?"prisma-hero-art uses-poster":"prisma-hero-art"} eager/>
       </div>)}
     </div>

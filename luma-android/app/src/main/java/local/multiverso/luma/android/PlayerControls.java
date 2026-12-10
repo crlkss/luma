@@ -72,14 +72,6 @@ final class PlayerControls {
         return view;
     }
 
-    static void leadingIcon(TextView button,String name,int size){
-        var icon=new Symbol(name);
-        int edge=dp(button.getContext(),size);
-        icon.setBounds(0,0,edge,edge);
-        button.setCompoundDrawablesRelative(icon,null,null,null);
-        button.setCompoundDrawablePadding(dp(button.getContext(),8));
-    }
-
     static TextView pill(Context context, String text, Runnable action) {
         boolean television=context instanceof Activity activity&&activity.getIntent().getBooleanExtra("television",false);
         TextView button = label(context, text, television?19:14, true);

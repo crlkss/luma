@@ -191,6 +191,11 @@ public class DeviceSmokeTest {
                         findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady());
                     assertTrue("La barra debe dejar espacio debajo de los subtítulos",
                         visibleSubtitleLayer(screen).getPaddingBottom()>0);
+                    var matches=new java.util.ArrayList<android.view.View>();
+                    screen.findViewById(android.R.id.content).findViewsWithText(matches,"−",android.view.View.FIND_VIEWS_WITH_TEXT);
+                    assertTrue("El extremo derecho debe mostrar el tiempo restante",
+                        matches.stream().anyMatch(view->view instanceof android.widget.TextView label
+                            && label.getText().toString().matches("−[0-9]+:[0-9]{2}")));
                 });
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
                 player.onActivity(screen->assertTrue(
@@ -201,8 +206,8 @@ public class DeviceSmokeTest {
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
                 player.onActivity(screen->assertTrue("Derecha debe enfocar el acceso directo a Audio",
-                    screen.getCurrentFocus() instanceof android.widget.TextView chip && "Audio".contentEquals(chip.getText())
-                        && chip.getCompoundDrawablesRelative()[0]!=null));
+                    screen.getCurrentFocus() instanceof android.widget.ImageButton icon
+                        && "Audio".contentEquals(icon.getContentDescription())));
             }
         }finally{
             media.delete();
