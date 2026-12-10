@@ -1,7 +1,7 @@
 package local.multiverso.luma.android;
 
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.io.UnsupportedEncodingException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import okhttp3.HttpUrl;
@@ -93,7 +93,12 @@ final class Catalog {
     }
 
     static String encode(String value) {
-        return URLEncoder.encode(value,StandardCharsets.UTF_8).replace("+","%20");
+        try {
+            // Android 11 on Fire OS does not have the Charset overload.
+            return URLEncoder.encode(value,"UTF-8").replace("+","%20");
+        } catch (UnsupportedEncodingException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
     static String artwork(String value) {

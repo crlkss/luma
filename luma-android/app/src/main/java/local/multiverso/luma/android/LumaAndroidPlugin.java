@@ -112,6 +112,7 @@ public final class LumaAndroidPlugin extends Plugin {
         call.resolve(result);
     }
 
+    @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
     @PluginMethod public void play(PluginCall call) {
         long elapsed=call.getData().optLong("searchElapsedMs",-1);
         long playRequestedAt=elapsed>=0&&elapsed<120_000?android.os.SystemClock.elapsedRealtime()-elapsed:-1;

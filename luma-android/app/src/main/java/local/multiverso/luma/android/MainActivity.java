@@ -421,6 +421,7 @@ public final class MainActivity extends Activity {
         waiting.setOnCancelListener(dialog->work.cancel(true));
     }
 
+    @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
     private void play(JSONObject media,int season,int episode,double seconds,String url,JSONArray rows,String room) {
         Intent intent=new Intent(this,PlayerActivity.class).setData(Uri.parse(url));
         intent.putExtra("media",media.toString()).putExtra("season",season).putExtra("episode",episode)

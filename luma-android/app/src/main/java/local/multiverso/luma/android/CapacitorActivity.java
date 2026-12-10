@@ -26,6 +26,7 @@ public final class CapacitorActivity extends BridgeActivity {
             || packageManager.hasSystemFeature("android.hardware.type.television");
     }
 
+    @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
     @Override public void onCreate(Bundle state) {
         television=isTelevision(this);
         var appContext=getApplicationContext();

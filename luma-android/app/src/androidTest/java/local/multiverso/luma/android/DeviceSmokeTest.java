@@ -11,6 +11,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 
 public class DeviceSmokeTest {
+    @Test public void catalogEncodesQueriesOnOlderAndroid() {
+        assertEquals("Canci%C3%B3n%20%26%20%2B%20%2F%3F",Catalog.encode("Canción & + /?"));
+        assertEquals("tt1748166",Catalog.encode("tt1748166"));
+    }
+
     @Test public void coldSeriesFirstFrame() throws Exception {
         var args=InstrumentationRegistry.getArguments();
         if(!"true".equals(args.getString("liveMedia")))return;
@@ -185,6 +190,13 @@ public class DeviceSmokeTest {
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
                 player.onActivity(screen->assertTrue(
                     findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP);
+                player.onActivity(screen->assertTrue("Arriba debe enfocar la línea de tiempo",
+                    screen.getCurrentFocus() instanceof android.widget.SeekBar));
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
+                player.onActivity(screen->assertTrue("Derecha debe enfocar el acceso directo a Audio",
+                    screen.getCurrentFocus() instanceof android.widget.TextView chip && "Audio".contentEquals(chip.getText())));
             }
         }finally{
             media.delete();

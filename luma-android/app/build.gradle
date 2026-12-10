@@ -18,8 +18,8 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         minSdk 26
         targetSdk 35
-        versionCode 1000105
-        versionName '1.0.14'
+        versionCode 1000106
+        versionName '1.0.15'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeed)
     }

@@ -997,7 +997,7 @@ export default function Studio() {
       setBusy(false);
     }
   }
-  const saved = new Set(watchlist.map((m) => mediaKey(m)));
+  const saved = useMemo(()=>new Set(watchlist.map(mediaKey)),[watchlist]);
   function selectProfile(id:string){
     if(television)tvDiagnostic("profile-selected");
     if(id!==profile){stateVersion.current++;setProgress([]);setWatchlist([]);}

@@ -22,7 +22,7 @@ final class TvPlayerPanel {
         panel.setBackground(PlayerControls.shape(activity,0xff151517,20));
 
         TextView heading=PlayerControls.label(activity,title,23,true);
-        heading.setAccessibilityHeading(true);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(heading,true);
         panel.addView(heading);
         TextView hint=PlayerControls.label(activity,"Atrás para cerrar",13,false);
         hint.setTextColor(0xffaeaeaf);

@@ -313,9 +313,8 @@ export function setupTvNavigation() {
         }
     },true);
     let scheduled=0;
-    function restore(){
+    function restore(area=scope()){
         scheduled=0;
-        const area=scope();
         const active=document.activeElement;
         if(activeControlIsInScope(area)&&active instanceof HTMLElement&&usable(active))return;
         const preferred=Array.from(area.querySelectorAll<HTMLElement>(initial)).find(usable);
@@ -325,7 +324,7 @@ export function setupTvNavigation() {
     function schedule(){
         // Catalog rows update often. Avoid scheduling a layout/visibility pass
         // when the remote already has a valid focus target.
-        if(!scheduled&&!activeControlIsInScope(scope()))scheduled=requestAnimationFrame(restore);
+        if(!scheduled&&!activeControlIsInScope(scope()))scheduled=requestAnimationFrame(()=>restore());
     }
     new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,
         attributeFilter:["open","inert","hidden","aria-hidden"]});
@@ -333,8 +332,8 @@ export function setupTvNavigation() {
     window.addEventListener("focus",schedule);
 
     Object.assign(window,{lumaTvKey(direction:Direction) {
-        restore();
         const area=scope();
+        if(!activeControlIsInScope(area))restore(area);
         const active=document.activeElement;
         if(!(active instanceof HTMLElement))return;
         if(direction==="select"){
@@ -369,9 +368,12 @@ export function setupTvNavigation() {
         const grid=active.closest<HTMLElement>(".prisma-poster-grid");
         const gridCard=active.closest("li");
         if(grid&&gridCard){
-            const cards=Array.from(grid.children);
-            const index=cards.indexOf(gridCard);
-            const closeCards=cards.slice(Math.max(0,index-16),index+17);
+            const closeCards:Element[]=[gridCard];
+            let before=gridCard.previousElementSibling,after=gridCard.nextElementSibling;
+            for(let step=0;step<16&&(before||after);step++){
+                if(before){closeCards.push(before);before=before.previousElementSibling;}
+                if(after){closeCards.push(after);after=after.nextElementSibling;}
+            }
             const nearby=closeCards.flatMap(card=>candidates(card));
             const sameLine=horizontal?nearby.filter(({rect})=>
                 rect.top<current.rect.bottom&&rect.bottom>current.rect.top):nearby;

@@ -84,6 +84,7 @@ final class PlayerControls {
         return button;
     }
 
+    @android.annotation.SuppressLint("AppCompatCustomView") // PlayerActivity uses the platform Material theme.
     static final class Icon extends ImageButton {
         private final Paint unreadPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.animation.ValueAnimator badgeMotion=android.animation.ValueAnimator.ofFloat(.62f,1f);
@@ -201,7 +202,7 @@ final class PlayerControls {
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = label(activity, title, television?18:16, true);
-        heading.setAccessibilityHeading(true);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(heading,true);
         heading.setPadding(dp(activity, 9), 0, 0, 0);
         header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         var close=new Icon(activity, "close", "Cerrar", dialog::dismiss);

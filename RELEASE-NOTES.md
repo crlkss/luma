@@ -1,3 +1,10 @@
+# Luma 1.0.15
+
+- Corrige el cierre del catálogo en Fire OS 8 (Android 11) al codificar búsquedas.
+- El reproductor de TV tiene una barra inferior con título, episodio, tiempo y accesos directos para el mando.
+- Izquierda y derecha desplazan la posición diez segundos, con un único salto al soltar la tecla. El botón central pausa o reanuda cuando los controles están ocultos.
+- La navegación de cuadrículas calcula el foco sobre tarjetas cercanas.
+
 # Luma 1.0.14
 
 - Fire TV abre el perfil sin mostrar las novedades automáticamente. El resumen sigue disponible en Ajustes.
