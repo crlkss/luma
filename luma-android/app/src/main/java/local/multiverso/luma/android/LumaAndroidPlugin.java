@@ -49,6 +49,14 @@ public final class LumaAndroidPlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod public void remoteFeedback(PluginCall call) {
+        if(!(getActivity() instanceof CapacitorActivity activity)){call.resolve();return;}
+        activity.runOnUiThread(()->{
+            activity.playTvFeedback(Boolean.TRUE.equals(call.getBoolean("confirm")));
+            call.resolve();
+        });
+    }
+
     @PluginMethod public void tapFeedback(PluginCall call) {
         getActivity().runOnUiThread(()->{
             getActivity().getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);

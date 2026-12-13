@@ -16,6 +16,7 @@ public final class CapacitorActivity extends BridgeActivity {
     private final TvRemote remote = new TvRemote();
     private static long lastTvRendererLoss=-60_000;
     private boolean television;
+    private TvFeedback tvFeedback;
     private boolean rendererLost;
 
     static boolean isTelevision(android.content.Context context) {
@@ -57,7 +58,10 @@ public final class CapacitorActivity extends BridgeActivity {
             }
         });
         super.onCreate(state);
-        if(television&&getBridge()!=null)getBridge().getWebView().requestFocus();
+        if(television){
+            tvFeedback=new TvFeedback(this);
+            if(getBridge()!=null)getBridge().getWebView().requestFocus();
+        }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if(rendererLost||getBridge()==null){finish();return;}
@@ -104,6 +108,10 @@ public final class CapacitorActivity extends BridgeActivity {
         updates.requestCheck();
     }
 
+    void playTvFeedback(boolean confirm) {
+        if(tvFeedback!=null&&hasWindowFocus())tvFeedback.play(confirm);
+    }
+
     @Override public void onPause() {
         updates.pause();
         super.onPause();
@@ -111,6 +119,7 @@ public final class CapacitorActivity extends BridgeActivity {
 
     @Override public void onDestroy() {
         updates.close();
+        if(tvFeedback!=null){tvFeedback.release();tvFeedback=null;}
         super.onDestroy();
     }
 }

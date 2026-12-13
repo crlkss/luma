@@ -307,6 +307,13 @@ function openKeyboard(input:HTMLInputElement|HTMLTextAreaElement){
 export function setupTvNavigation() {
     document.documentElement.classList.add("luma-tv");
     document.dispatchEvent(new Event("luma-tv-mode"));
+    const railFocus=new WeakMap<HTMLElement,HTMLElement>();
+    document.addEventListener("focusin",event=>{
+        const node=event.target;
+        if(!(node instanceof HTMLElement)||!node.matches(railCard))return;
+        const rail=node.closest<HTMLElement>(rails);
+        if(rail)railFocus.set(rail,node);
+    });
     document.addEventListener("click",event=>{
         const target=event.target instanceof Element?event.target.closest("input,textarea"):null;
         if(textEntry(target)){
@@ -333,24 +340,48 @@ export function setupTvNavigation() {
     window.addEventListener("focus",schedule);
 
     const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
+    let pressed:HTMLElement|undefined;
+    let pressTimer=0;
+    function feedback(confirm:boolean){
+        try{if(localStorage.getItem("prisma:sound-effects")==="off")return;}catch{}
+        void native.remoteFeedback({confirm}).catch(()=>{});
+    }
+    function confirmControl(node:HTMLElement){
+        feedback(true);
+        if(reducedMotion.matches)return;
+        clearTimeout(pressTimer);
+        pressed?.removeAttribute("data-tv-pressed");
+        const target=node.closest<HTMLElement>(".continue-card")??node;
+        pressed=target;
+        target.setAttribute("data-tv-pressed","");
+        pressTimer=window.setTimeout(()=>{
+            target.removeAttribute("data-tv-pressed");
+            pressed=undefined;
+        },145);
+    }
     Object.assign(window,{lumaTvKey(direction:Direction,repeat=false) {
         const area=scope();
         if(!activeControlIsInScope(area))restore(area);
         const active=document.activeElement;
         if(!(active instanceof HTMLElement))return;
         if(direction==="select"){
+            if(!active.matches(controls)||!usable(active))return;
+            confirmControl(active);
             if(active instanceof HTMLSelectElement){chooseOption(active);return;}
-            if(active instanceof HTMLTextAreaElement ||
-                active instanceof HTMLInputElement && ["text","password","search","number","email","url","tel"].includes(active.type)){
-                if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement)openKeyboard(active);
+            if(textEntry(active)){
+                openKeyboard(active);
                 return "edit";
             }
-            if(active.matches(controls))active.click();
+            active.click();
             schedule();
             return;
         }
         if(!area.contains(active)||!usable(active))return;
         const smooth=!repeat&&!reducedMotion.matches&&area===document;
+        const move=(target:HTMLElement)=>{
+            focus(target,smooth);
+            if(!repeat&&document.activeElement===target&&target!==active)feedback(false);
+        };
         const shelf=active.closest<HTMLElement>(shelfSelector);
         const horizontal=direction==="left"||direction==="right";
         const row=active.closest<HTMLElement>(rails);
@@ -359,12 +390,12 @@ export function setupTvNavigation() {
             let sibling=direction==="left"?card?.previousElementSibling:card?.nextElementSibling;
             while(sibling){
                 const target=sibling.querySelector<HTMLElement>(railCard);
-                if(target&&usable(target)){focus(target,smooth);return;}
+                if(target&&usable(target)){move(target);return;}
                 sibling=direction==="left"?sibling.previousElementSibling:sibling.nextElementSibling;
             }
             // Collection links remain available at the start of the row.
             const header=direction==="left"?shelf?.querySelector<HTMLElement>("header button"):null;
-            if(header&&usable(header))focus(header,smooth);
+            if(header&&usable(header))move(header);
             return;
         }
         const current={node:active,rect:active.getBoundingClientRect()};
@@ -381,7 +412,7 @@ export function setupTvNavigation() {
             const sameLine=horizontal?nearby.filter(({rect})=>
                 rect.top<current.rect.bottom&&rect.bottom>current.rect.top):nearby;
             const target=next(sameLine,current,direction);
-            if(target){focus(target,smooth);return;}
+            if(target){move(target);return;}
             if(horizontal)return;
         }
         if(row&&shelf&&!horizontal){
@@ -389,8 +420,13 @@ export function setupTvNavigation() {
             while(neighbor?.matches(shelfSelector)){
                 const rail=neighbor.querySelector<HTMLElement>(rails);
                 if(rail){
+                    const remembered=railFocus.get(rail);
+                    if(remembered&&rail.contains(remembered)&&usable(remembered)){
+                        const candidate={node:remembered,rect:remembered.getBoundingClientRect()};
+                        if(next([candidate],current,direction)){move(remembered);return;}
+                    }
                     const target=next(candidates(rail),current,direction);
-                    if(target){focus(target,smooth);return;}
+                    if(target){move(target);return;}
                 }
                 neighbor=direction==="up"?neighbor.previousElementSibling:neighbor.nextElementSibling;
             }
@@ -410,6 +446,6 @@ export function setupTvNavigation() {
             if(row&&section===shelf&&node.closest("header"))return false;
             return !section||nearby.has(section);
         }),current,direction);
-        if(target)focus(target,smooth);
+        if(target)move(target);
     }});
 }

@@ -1428,7 +1428,7 @@ export default function Studio() {
                         <button className="continue-cover" onClick={television?()=>void open(media):resume}
                           aria-label={`${television?"Ver ficha de":finished?"Siguiente episodio de":"Continuar"} ${media.title}`}>
                           <Artwork src={media.backdrop||media.poster}/>
-                          <CoverTitle media={media} enabled={!television}/>
+                          {!television&&<CoverTitle media={media} enabled/>}
                           <progress aria-label="Progreso" max={Math.max(1,record.duration)}
                             value={Math.min(record.seconds,Math.max(1,record.duration))}/>
                         </button>
@@ -1700,7 +1700,7 @@ export default function Studio() {
               options={[{label:"Luma",value:"prisma"},...platforms.map(item=>({label:item.name,value:item.id}))]}/>
           </section>
           <label className="prisma-sound-setting">
-            <span><strong>Sonidos de interfaz</strong><small>Toques, mensajes e invitaciones.</small></span>
+            <span><strong>Sonidos de interfaz</strong><small>{television?"Navegación con el mando, mensajes e invitaciones.":"Toques, mensajes e invitaciones."}</small></span>
             <input type="checkbox" checked={soundEffects} onChange={event=>{
               const enabled=event.currentTarget.checked;
               setSoundEffects(enabled);

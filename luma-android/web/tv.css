@@ -7,6 +7,8 @@ html.luma-android.luma-tv .prisma-app {
   --prisma-nav-height: clamp(62px, 11svh, 96px);
   --prisma-gutter: clamp(24px, 4.5vw, 104px);
   --tv-poster: clamp(110px, 12.8vw, 272px);
+  --tv-card-radius: clamp(14px, 1.25vw, 23px);
+  --tv-focus-motion: 165ms cubic-bezier(.2,.8,.24,1);
   padding-bottom: 30px;
 }
 
@@ -455,15 +457,20 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   scroll-padding-inline: 12px;
 }
 .luma-tv .prisma-poster-rail li { flex-basis: var(--tv-poster); }
-.luma-tv .prisma-poster {
-  border-radius: 14px;
+.luma-tv .prisma-app .prisma-poster,
+.luma-tv .prisma-app .home-continue .continue-card {
+  border-radius: var(--tv-card-radius);
+  overflow: hidden;
   transform: none;
-  transition: transform 160ms cubic-bezier(.2,.8,.25,1);
+  transition: transform var(--tv-focus-motion);
 }
-.luma-tv .prisma-poster:focus,
-.luma-tv .continue-card:focus-within {
+.luma-tv .prisma-app .home-continue .continue-card:is(:hover,:focus-within) {
+  border-radius: var(--tv-card-radius);
+}
+.luma-tv .prisma-app .prisma-poster:focus,
+.luma-tv .prisma-app .home-continue .continue-card:focus-within {
   z-index: 3;
-  transform: scale(1.055);
+  transform: scale(1.045);
   box-shadow: none;
 }
 .luma-tv .prisma-poster::after,
@@ -472,15 +479,25 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   position: absolute;
   z-index: 4;
   inset: 0;
-  border: 2px solid transparent;
+  border: clamp(2px, .24vw, 4px) solid #f8f8fa;
   border-radius: inherit;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 95ms ease;
 }
 .luma-tv .prisma-poster:focus::after,
-.luma-tv .home-continue .continue-card:focus-within::after { border-color: #fff; }
+.luma-tv .home-continue .continue-card:focus-within::after { opacity: 1; }
 .luma-tv .prisma-poster:focus .prisma-poster-title,
 .luma-tv .prisma-poster:hover .prisma-poster-title { opacity: 1; }
-.luma-tv .prisma-poster:active { transform: scale(1.015); }
+.luma-tv .prisma-app .prisma-poster[data-tv-pressed],
+.luma-tv .prisma-app .home-continue .continue-card[data-tv-pressed] {
+  transform: scale(1.01);
+  transition-duration: 75ms;
+}
+.luma-tv button[data-tv-pressed]:not(.prisma-poster) {
+  scale: .965;
+  transition-duration: 75ms;
+}
 .luma-tv .prisma-shelf-window::before,
 .luma-tv .prisma-shelf-window::after { display: none; }
 .luma-tv .prisma-poster-title { font-size: clamp(12px, 1.06vw, 19px); }
@@ -507,9 +524,53 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   color: #151517;
   box-shadow: none;
 }
-.luma-tv .prisma-app .home-continue ul { padding: 12px 6px; }
-.luma-tv .home-continue .continue-cover:focus { box-shadow: none; }
-.luma-tv .home-continue .continue-card { transition: transform 160ms cubic-bezier(.2,.8,.25,1); }
+.luma-tv .prisma-app .home-continue ul {
+  padding: 14px 10px 17px;
+  gap: clamp(12px, 1.25vw, 22px);
+}
+.luma-tv .prisma-app .home-continue li button.continue-cover,
+.luma-tv .prisma-app .home-continue li .continue-visual button.continue-cover {
+  border-radius: calc(var(--tv-card-radius) - 1px) calc(var(--tv-card-radius) - 1px) 0 0;
+}
+.luma-tv .prisma-app .home-continue li button.continue-cover:focus {
+  outline: none !important;
+  box-shadow: none;
+}
+.luma-tv .prisma-app .home-continue .continue-cover progress {
+  inset: auto 12px 9px;
+  width: calc(100% - 24px);
+  height: 4px;
+}
+.luma-tv .prisma-app .home-continue .continue-caption {
+  grid-template-columns: minmax(0,1fr) auto;
+  padding: clamp(9px, 1vw, 16px);
+  gap: 4px 10px;
+}
+.luma-tv .prisma-app .home-continue .continue-caption strong {
+  font-size: clamp(14px, 1.33vw, 22px);
+}
+.luma-tv .prisma-app .home-continue .continue-caption small {
+  grid-column: 1;
+  font-size: clamp(11px, .99vw, 16px);
+  font-variant-numeric: tabular-nums;
+}
+.luma-tv .home-continue .continue-caption::after {
+  content: "";
+  grid-area: 1 / 2 / 3;
+  place-self: center;
+  width: .5em;
+  height: .5em;
+  margin-inline-end: 3px;
+  border-top: 2px solid #f6f6f8;
+  border-right: 2px solid #f6f6f8;
+  transform: translateX(-4px) rotate(45deg);
+  opacity: 0;
+  transition: opacity 130ms ease, transform var(--tv-focus-motion);
+}
+.luma-tv .home-continue .continue-card:focus-within .continue-caption::after {
+  opacity: 1;
+  transform: rotate(45deg);
+}
 .luma-tv .prisma-poster .prisma-poster-overlay { display: none; }
 .luma-tv .prisma-app .home-continue .continue-card .continue-actions {
   height: 72px;
@@ -535,14 +596,30 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
 }
 .luma-tv dialog.modal.detail-shell::backdrop { background: #0005; }
 .luma-tv dialog.modal.detail-shell[open]:not(.menu-leaving) {
-  animation: tv-detail-open 180ms cubic-bezier(.2,.8,.25,1) both;
+  animation: tv-detail-open 200ms cubic-bezier(.2,.8,.25,1) both;
 }
 @keyframes tv-detail-open {
-  from { transform: translateY(9px) scale(.975); }
-  to { transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+.luma-tv dialog.modal.detail-shell .episode {
+  border-radius: var(--tv-card-radius);
+  transition: background-color 135ms ease;
+}
+.luma-tv dialog.modal.detail-shell .episode:focus { background: #ffffff14; }
+.luma-tv dialog.modal.prisma-settings-modal .settings-tabs button:focus {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px #f8f8fa;
 }
 @media (prefers-reduced-motion: reduce) {
-  .luma-tv .prisma-poster,.luma-tv .home-continue .continue-card { transition: none; }
+  .luma-tv .prisma-app .prisma-poster:is(:focus,[data-tv-pressed]),
+  .luma-tv .prisma-app .home-continue .continue-card:is(:focus-within,[data-tv-pressed]) { transform: none; }
+  .luma-tv .prisma-app .prisma-poster,
+  .luma-tv .prisma-app .home-continue .continue-card,
+  .luma-tv .prisma-poster::after,
+  .luma-tv .home-continue .continue-card::after,
+  .luma-tv .home-continue .continue-caption::after,
+  .luma-tv dialog.modal.detail-shell .episode { transition: none; }
   .luma-tv .prisma-providers button { transition: none; }
   .luma-tv dialog.modal.detail-shell[open]:not(.menu-leaving) { animation: none; }
   html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button,

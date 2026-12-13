@@ -1,3 +1,8 @@
+# Luma 1.0.22
+
+- El foco de «Continuar viendo» rodea la tarjeta completa con esquinas redondeadas. Las portadas y los episodios responden con transiciones breves.
+- El mando recuerda la última tarjeta de cada fila. Hay un clic suave al mover el foco y otro al confirmar, controlados desde Sonidos de interfaz.
+
 # Luma 1.0.21
 
 - El actualizador recupera la descarga y abre el instalador al regresar del permiso de Fire TV o Android, incluso si el sistema reinicia Luma.
