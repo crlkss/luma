@@ -32,13 +32,20 @@ function compatibilityHint(source:Source) {
     !mse.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.B0"');
   return unsupported?-1:0;
 }
-function subtitleList(value:unknown):Source["subtitles"] {
+function subtitleList(value:unknown):NonNullable<Source["subtitles"]> {
   if(!Array.isArray(value))return [];
-  return value.slice(0,30).flatMap(item=>{
+  return value.slice(0,240).flatMap(item=>{
     const url=httpsUrl(item?.url);
-    return url?[{url:url.href,lang:String(item.lang||"und"),label:String(item.label||item.lang||"Subtítulo")}]:[];
+    return url?[{url:url.href,lang:String(item.lang||"und").slice(0,20),
+      label:String(item.label||item.movieReleaseName||item.subtitleFileName||"").slice(0,140)}]:[];
   });
 }
+export const openSubtitles:WebProvider={
+  id:"luma-opensubtitles-v3",name:"OpenSubtitles",url:"https://opensubtitles-v3.strem.io/manifest.json",
+  kind:"stremio",addonPlatform:"stremio",enabled:true,priority:5,builtin:true,
+  addonResources:["subtitles"],addonTypes:["movie","series"],addonPrefixes:["tt"],
+  setupNote:"Subtítulos en varios idiomas.",
+};
 export function manifestUrl(value:unknown) {
   const url=typeof value==="string"?httpsUrl(value.trim().replace(/^stremio:\/\//i,"https://")):undefined;
   if(!url)throw Error("Pega un enlace HTTPS o stremio:// del complemento.");
@@ -59,13 +66,13 @@ function declaredResources(value:unknown):AddonResource[] {
     return item&&typeof item.name==="string"?[{name:item.name,types:stringList(item.types),idPrefixes:stringList(item.idPrefixes)}]:[];
   });
 }
-function streamType(config:WebProvider,id:string,types:string[]){
-  if(!config.addonResources)return types[0];
+function addonType(config:WebProvider,id:string,types:string[],wanted="stream"){
+  if(!config.addonResources)return wanted==="stream"?types[0]:undefined;
   const allowed=(type:string,resource:AddonResource)=>{
     const name=typeof resource==="string"?resource:resource.name;
     const resourceTypes=typeof resource==="string"?config.addonTypes:resource.types??config.addonTypes;
     const prefixes=typeof resource==="string"?config.addonPrefixes:resource.idPrefixes??config.addonPrefixes;
-    return name==="stream"&&(!resourceTypes?.length||resourceTypes.includes(type))
+    return name===wanted&&(!resourceTypes?.length||resourceTypes.includes(type))
       &&(!prefixes?.length||prefixes.some(prefix=>id.startsWith(prefix)));
   };
   return types.find(type=>config.addonResources!.some(resource=>allowed(type,resource)));
@@ -126,11 +133,11 @@ export function browserSources(fetcher:typeof fetch) {
       const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
       const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined);
       const matroska=/\.(mkv|webm)$/i.test(address.pathname)||/\.(mkv|webm)$/i.test(filename||"");
-      const webPlayback=matroska?"matroska":nuve&&format!=="hls"&&format!=="dash"?"probe-matroska":undefined;
-      // Strictly preserve the provider URL. Signed Nuve URLs can hide the original container.
-      if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
+      const multiAudio=/\b(?:dual|multi[ -]?audio|multi)\b/i.test(name+" "+(filename||""));
+      const webPlayback=matroska?"matroska":(nuve||multiAudio)&&format!=="hls"&&format!=="dash"?"probe-matroska":undefined;
+      if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const quality=Number(name.match(/\b(480|720|1080|1440|2160)p\b/i)?.[1])||(/\b4K\b/i.test(name)?2160:undefined);
       return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:config.name,
         providerId:config.id,priority:config.priority,quality,filename,webPlayback,subtitles:subtitleList(stream.subtitles),
@@ -156,7 +163,7 @@ export function browserSources(fetcher:typeof fetch) {
           const url=httpsUrl(item.url),kind=url&&sourceKind(url);
           return url&&kind?[{id:item.id,name:item.name,url:url.href,kind,provider:config.name,
             priority:config.priority+(url.pathname.endsWith(".mp4")?0.1:0),quality:item.quality,sizeBytes:item.sizeBytes,
-            languages:item.languages,subtitles:subtitleList(item.subtitles),availability:"direct"}]:[];
+            languages:item.languages,subtitles:subtitleList(item.subtitles),availability:"direct"} satisfies Source]:[];
         }));
       } else if (config.kind==="direct"&&config.mediaKey===key) {
         const url=httpsUrl(config.url);
@@ -186,13 +193,13 @@ export function browserSources(fetcher:typeof fetch) {
       earlyTimer=setTimeout(()=>{
         offered=true;
         if(!signal.aborted)onEarly(ranked());
-      },400);
+      },160);
     };
     if(imdb&&/^tt\d{7,10}$/.test(imdb)){
       const videoId=imdb+suffix;
       const matches=providers.flatMap(config=>{
         if(!config.enabled||config.kind!=="stremio"||!config.url)return [];
-        const resourceType=streamType(config,videoId,type==="tv"?["series","anime"]:["movie"]);
+        const resourceType=addonType(config,videoId,type==="tv"?["series","anime"]:["movie"]);
         return resourceType?[{config,resourceType}]:[];
       });
       scheduleEarly();
@@ -219,5 +226,29 @@ export function browserSources(fetcher:typeof fetch) {
     }
     return {sources:ranked(),errors,done:true};
   }
-  return {addon,inspect,resolve};
+  async function subtitles(imdb:string,season:string|null,episode:string|null,providers:WebProvider[],signal:AbortSignal,
+    onTracks?:(items:NonNullable<Source["subtitles"]>)=>void){
+    if(!/^tt\d{7,10}$/.test(imdb)||(season!==null||episode!==null)&&
+       (!/^\d{1,4}$/.test(season||"")||!/^\d{1,5}$/.test(episode||"")))return [];
+    const id=season===null?imdb:`${imdb}:${season}:${episode}`;
+    const types=season===null?["movie"]:["series","anime"];
+    const seen=new Set<string>();
+    const work=providers.flatMap(config=>{
+      const type=config.enabled&&config.kind==="stremio"&&config.url&&addonType(config,id,types,"subtitles");
+      if(!type||seen.has(config.url))return [];
+      seen.add(config.url);
+      return [addon(config,"subtitles",type,id,signal).then(reply=>{
+        const items=subtitleList(reply?.subtitles);
+        if(items.length&&!signal.aborted)onTracks?.(items);
+        return items;
+      })];
+    });
+    const replies=await Promise.allSettled(work);
+    if(signal.aborted)throw signal.reason;
+    const items=replies.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]);
+    if(!items.length&&replies.length&&replies.every(reply=>reply.status==="rejected"))
+      throw Error("Los proveedores de subtítulos no respondieron.");
+    return [...new Map(items.map(item=>[item.url,item])).values()];
+  }
+  return {addon,inspect,resolve,subtitles};
 }

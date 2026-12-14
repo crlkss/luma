@@ -73,6 +73,25 @@ export function installBrowserApi() {
           case "title-logo": return Response.json(await catalog.logo(type,Number(index),params,signal));
           case "recommendations": return Response.json({items:await catalog.related(type,Number(index),params,signal)});
           case "opensubtitles": return Response.json({items:[]});
+          case "web-subtitle-tracks": {
+            const subtitleArgs=[params.get("imdb")||"",params.get("season"),params.get("episode"),store.providers,signal] as const;
+            if(!request.headers.get("accept")?.includes("application/x-ndjson"))
+              return Response.json({items:await sources.subtitles(...subtitleArgs)});
+            const encoder=new TextEncoder();
+            let closed=false;
+            const body=new ReadableStream({
+              start(controller){
+                const send=(message:object)=>{
+                  if(!closed&&!signal.aborted)controller.enqueue(encoder.encode(JSON.stringify(message)+"\n"));
+                };
+                void sources.subtitles(...subtitleArgs,items=>send({items})).catch(error=>{
+                  send({error:error.message});
+                }).finally(()=>{if(!closed)controller.close();});
+              },
+              cancel(){closed=true;},
+            });
+            return new Response(body,{headers:{"Content-Type":"application/x-ndjson"}});
+          }
           case "plex-library": return Response.json({connected:false});
           case "provider-health": return Response.json({health:[],metrics:[]});
           default:return error("Esta función requiere Luma instalado en Android o PC.",404);

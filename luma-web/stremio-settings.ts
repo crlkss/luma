@@ -1,6 +1,6 @@
 import {stremioPresets} from "@/lib/stremio-presets";
 import type {ProviderConfig} from "@/lib/types";
-import {libraryProvider} from "./browser-sources";
+import {libraryProvider,openSubtitles} from "./browser-sources";
 
 export type AddonResource = string|{name:string;types?:string[];idPrefixes?:string[]};
 export type WebProvider = ProviderConfig & {addonResources?:AddonResource[];addonTypes?:string[];addonPrefixes?:string[]};
@@ -26,7 +26,7 @@ export const webProviderDefaults:WebProvider[]=[
       ...(name==="AnimeLatam"?{url:"",configureUrl:undefined}:{}),
       setupNote:knownManifestNotes[name]??item.setupNote};
   }),
-  libraryProvider,
+  openSubtitles,libraryProvider,
 ];
 
 export function mergeWebProviders(stored:WebProvider[]):WebProvider[]{

@@ -1,4 +1,4 @@
-import type {ComponentProps} from "react";
+import {useEffect,type ComponentProps} from "react";
 import Player from "@/components/Player";
 import type {MediaAdapter} from "@/components/media-adapter";
 
@@ -9,5 +9,7 @@ const adapt:MediaAdapter=async input=>{
 };
 
 export default function WebPlayback(props:ComponentProps<typeof Player>){
+  const needsAdapter=props.sources.some(source=>!!source.webPlayback);
+  useEffect(()=>{if(needsAdapter)void import("./remux-matroska").catch(()=>{});},[needsAdapter]);
   return <Player {...props} mediaAdapter={adapt}/>;
 }

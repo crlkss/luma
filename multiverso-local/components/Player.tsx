@@ -13,7 +13,9 @@ import {findSpanishSubtitle,isSpanishSubtitle,spanishTrack} from "./automatic-su
 import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import {subtitleVtt} from "@/lib/subtitles";
 import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
-import type {MediaAdapter} from "./media-adapter";
+import type {MediaAdapter,MediaAudioTrack} from "./media-adapter";
+import WebSubtitleMenu,{PlaybackChoice,playbackTrackLabel,type WebSubtitle} from "./WebPlayerTracks";
+import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
 import {usePartyPlayback,type PartyPlayback} from "./WatchParty";
 export default function Player({
   media,
@@ -50,7 +52,7 @@ export default function Player({
   const [activePlayer,setActivePlayer]=useState<any>(null),[subtitleError,setSubtitleError]=useState("");
   const [externalSubs,setExternalSubs]=useState<{url:string;lang:string;label:string}[]>([]);
   const seriesTracks=useRef(readSeriesTracks(profile,playKey));
-  const subtitleChoice=useRef("auto");
+  const subtitleChoice=useRef(seriesTracks.current.subtitle?.kind==="off"?"off":"auto");
   function remember(patch:Parameters<typeof saveSeriesTracks>[2]){
     seriesTracks.current={...seriesTracks.current,...patch};
     saveSeriesTracks(profile,playKey,patch);
@@ -63,11 +65,28 @@ export default function Player({
   function applySubtitlePreference(list:any[]){
     if(subtitleChoice.current!=="auto")return;
     const preference=seriesTracks.current.subtitle;
-    const saved=preference?.kind==="track"&&isSpanishSubtitle(preference.track.language)?preferredTrack(list,preference.track):undefined;
+    const saved=preference?.kind==="track"?preferredTrack(list,preference.track):undefined;
     const chosen=saved||spanishTrack(list,spanishPreference);
-    if(chosen)for(const track of list)track.mode=track===chosen?"showing":"disabled";
+    if(chosen)for(const track of list){
+      const mode=track===chosen?"showing":"disabled";
+      if(track.mode!==mode)track.mode=mode;
+    }
   }
-  const loadedSubs=useRef(new WeakMap<object,Set<string>>());
+  const loadedSubs=useRef(new WeakMap<object,Map<string,TextTrack>>());
+  const pendingLegacySubs=useRef(new WeakMap<object,Set<string>>());
+  const [webSubtitles,setWebSubtitles]=useState<WebSubtitle[]>([]);
+  const [webSubtitleStatus,setWebSubtitleStatus]=useState("");
+  const [webSubtitlePending,setWebSubtitlePending]=useState(false);
+  const [webSubtitleChoice,setWebSubtitleChoice]=useState(subtitleChoice.current);
+  const webSubQuery=useRef<AbortController|null>(null);
+  const webSubReady=useRef(false);
+  const webSubChoice=useRef<AbortController|null>(null);
+  const selectedWebSubtitle=useRef<WebSubtitle|null>(null);
+  const [adaptedAudio,setAdaptedAudio]=useState<MediaAudioTrack[]>([]);
+  const [adaptedAudioId,setAdaptedAudioId]=useState<number>();
+  const [audioNotice,setAudioNotice]=useState("");
+  const [nativeAudio,setNativeAudio]=useState<{id:number;language:string;label:string;enabled:boolean}[]>([]);
+  const explicitAudio=useRef<{source:string;id:number}|null>(null);
   const [loadInfo,setLoadInfo]=useState<{percent:number|null;speed:number;peers:number;cached:number}>({percent:null,speed:0,peers:0,cached:0});
   const [switchNotice,setSwitchNotice]=useState("");
   const exhausted=useRef(false);
@@ -223,7 +242,8 @@ export default function Player({
   useEffect(() => {
     const mediaRequest=new AbortController();
     let cancelled=false,instance:any;let waitingTimer:ReturnType<typeof setTimeout>|undefined;let resumeApplied=false;let lastMediaTime=-1;
-    setError("");setLoading(true);setTracks([]);setText([]);setQuality("auto");
+    setError("");setLoading(true);setTracks([]);setText([]);setQuality("auto");setNativeAudio([]);
+    setAdaptedAudio([]);setAdaptedAudioId(undefined);setAudioNotice("");
     if(!source)return;
     if(source.kind==="torrent"&&!localUrl){setLoading(false);return;}
     async function init(){
@@ -247,6 +267,12 @@ export default function Player({
           setTracks(reps.map((r:any,i:number)=>({id:i,height:r.height,representation:r})));
           setText(Array.from(instance.textTracks() as any).filter((t:any)=>["subtitles","captions"].includes(t.kind)).map((t:any,i:number)=>({id:i,label:t.label,language:t.language,track:t})));
         };
+        const refreshAudio=()=>{
+          if(cancelled)return;
+          setNativeAudio(Array.from(instance.audioTracks()).map((track:any,id)=>({
+            id,language:track.language||"",label:track.label||"",enabled:track.enabled,
+          })));
+        };
         instance.on("loadedmetadata",()=>{
           if(lumaWeb&&nuveNotice(source,instance.duration())){
             instance.pause();setLoading(false);fallbackRef.current(nuveNoticeMessage);return;
@@ -256,7 +282,11 @@ export default function Player({
             // again here interrupts its first synchronized audio/video segment.
             if(path!=="/api/playback/manifest"&&resumeRef.current>0)instance.currentTime(resumeRef.current);
           }
-          refresh();applySubtitlePreference(Array.from(instance.textTracks() as any).filter((track:any)=>["subtitles","captions"].includes(track.kind)));applyAudioPreference();
+          refresh();
+          const subtitleTracks=Array.from(instance.textTracks() as any).filter((track:any)=>["subtitles","captions"].includes(track.kind));
+          if(subtitleChoice.current==="off")for(const track of subtitleTracks as TextTrack[])track.mode="disabled";
+          else applySubtitlePreference(subtitleTracks);
+          applyAudioPreference();refreshAudio();
           if(playbackPreferences.current.play)instance.play()?.catch((failure:unknown)=>{
             if(!cancelled&&lumaWeb&&failure instanceof DOMException&&failure.name==="NotAllowedError")
               setSwitchNotice("Pulsa Reproducir para iniciar el video.");
@@ -269,24 +299,43 @@ export default function Player({
         instance.textTracks().addEventListener("change",refresh);
         instance.textTracks().addEventListener("addtrack",()=>{
           refresh();
+          if(subtitleChoice.current==="off"){
+            for(const track of Array.from(instance.textTracks()) as TextTrack[])
+              if(["subtitles","captions"].includes(track.kind))track.mode="disabled";
+            return;
+          }
           applySubtitlePreference(Array.from(instance.textTracks() as any).filter((track:any)=>["subtitles","captions"].includes(track.kind)));
         });
+        instance.textTracks().addEventListener("removetrack",refresh);
+        const audioLanguages=resolveTrackSettings(readTrackSettings(profile).audio,media.originalLanguage);
         function applyAudioPreference(){
           const list:any[]=Array.from(instance.audioTracks());
           const preferred=seriesTracks.current.audio;
-          const chosen=(preferred&&preferredTrack(list,preferred))||list.find(track=>/^(es|spa)(-|$)/i.test(track.language))||
-            list.find(track=>/^(en|eng)(-|$)/i.test(track.language));
+          const chosen=(preferred&&preferredTrack(list,preferred))||audioLanguages
+            .map(language=>list.find(track=>trackLanguagePriority(language,trackLanguage(track.language,track.label))>0)).find(Boolean);
           if(chosen)for(const track of list)track.enabled=track===chosen;
         }
-        instance.audioTracks().addEventListener("addtrack",applyAudioPreference);
-        const audioLanguages=resolveTrackSettings(readTrackSettings(profile).audio,media.originalLanguage);
+        instance.audioTracks().addEventListener("addtrack",()=>{applyAudioPreference();refreshAudio();});
+        instance.audioTracks().addEventListener("removetrack",refreshAudio);
+        instance.audioTracks().addEventListener("change",refreshAudio);
         const playbackElement=instance.tech(true)?.el();
         const adapted=!localUrl&&source.webPlayback?await mediaAdapter?.({
           source,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
+          audioPreference:seriesTracks.current.audio,
+          audioTrack:explicitAudio.current?.source===source.id?explicitAudio.current.id:undefined,
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
         }):undefined;
         if(cancelled||instance.isDisposed())return;
+        if(adapted?.audio){
+          setAdaptedAudio(adapted.audio);setAdaptedAudioId(adapted.audioTrack);
+          if(explicitAudio.current?.source===source.id){
+            const chosen=adapted.audio.find(track=>track.id===explicitAudio.current?.id&&track.id===adapted.audioTrack);
+            if(chosen)remember({audio:trackPreference(chosen)});
+            else setAudioNotice("No se pudo abrir esa pista de audio. Se mantuvo una pista compatible.");
+          }
+        }
         instance.src(adapted?{src:adapted.url,type:adapted.type}:{src,type});
+        if(lumaWeb&&playbackPreferences.current.play&&resumeRef.current<=0)instance.play()?.catch(()=>{});
         // With preload disabled VHS applies EXT-X-START before requesting media.
         if(path==="/api/playback/manifest"&&playbackPreferences.current.play)instance.play()?.catch(()=>{setLoading(false);setSwitchNotice("Pulsa reproducir para cargar el tramo elegido.");});
         // Subtitle fetches never block the first frame.
@@ -301,35 +350,138 @@ export default function Player({
     return()=>{cancelled=true;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);void save();if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
   },[source?.id,localUrl,restartVersion]);
   useEffect(()=>{
-    if(!activePlayer||activePlayer.isDisposed())return;
+    if(lumaWeb||!activePlayer||activePlayer.isDisposed())return;
     for(const sub of [...(source?.subtitles||[]),...externalSubs])void addSubtitle(sub.url,sub.lang,sub.label,activePlayer).catch(e=>{if(!activePlayer.isDisposed())setSubtitleError((e as Error).message);});
   },[activePlayer,source?.subtitles,externalSubs]);
-  async function addSubtitle(url:string,lang="es",label="Español",instance=player.current,select=false){
+  function displaySubtitle(instance:any,chosen?:TextTrack){
+    for(const track of Array.from(instance.textTracks()) as TextTrack[]){
+      if(["subtitles","captions"].includes(track.kind))track.mode=track===chosen?"showing":"disabled";
+    }
+    setText(previous=>[...previous]);
+  }
+  async function addSubtitle(url:string,lang="es",label="Español",instance=player.current,select=false,signal?:AbortSignal){
     if(!instance||instance.isDisposed())return;
-    let seen=loadedSubs.current.get(instance);if(!seen){seen=new Set();loadedSubs.current.set(instance,seen);}if(seen.has(url))return;seen.add(url);
+    let seen=loadedSubs.current.get(instance);if(!seen){seen=new Map();loadedSubs.current.set(instance,seen);}
+    const previous=seen.get(url);
+    if(previous){if(select&&!signal?.aborted)displaySubtitle(instance,previous);return;}
+    let pending=pendingLegacySubs.current.get(instance);
+    if(!lumaWeb){
+      if(!pending){pending=new Set();pendingLegacySubs.current.set(instance,pending);}
+      if(pending.has(url))return;
+      pending.add(url);
+    }
     try{
       let src=url;
       if(!url.startsWith("blob:")){
-        const response=await fetch("/api/subtitles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url}),signal:AbortSignal.timeout(20000)});
+        const timeout=AbortSignal.timeout(12000);
+        const response=await fetch("/api/subtitles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url}),signal:signal?AbortSignal.any([signal,timeout]):timeout});
         if(!response.ok){const result=await response.json();throw new Error(result.error||"No se pudo descargar el subtítulo");}
         if(instance.isDisposed())return;
         src=URL.createObjectURL(new Blob([await response.text()],{type:"text/vtt"}));objectUrls.current.push(src);
       }
-      if(instance.isDisposed())return;
-      const remote=instance.addRemoteTextTrack({kind:"subtitles",src,srclang:lang,label,default:false},false);
-      remote.addEventListener("error",()=>{if(!instance.isDisposed())setSubtitleError(`No se pudo leer la pista ${label}. Puedes añadir un archivo de subtítulos.`);});
+      if(instance.isDisposed()||signal?.aborted)return;
+      const remote=instance.addRemoteTextTrack({kind:"subtitles",src,srclang:lang,label,default:lumaWeb&&select},false);
+      seen.set(url,remote.track);
+      remote.addEventListener("error",()=>{seen.delete(url);if(!instance.isDisposed()&&!signal?.aborted)setSubtitleError(`No se pudo leer la pista ${label}. Puedes añadir un archivo de subtítulos.`);});
       if(select){
-        for(const track of Array.from(instance.textTracks()) as TextTrack[]){
-          if(["subtitles","captions"].includes(track.kind))track.mode=track===remote.track?"showing":"disabled";
-        }
+        displaySubtitle(instance,remote.track);
       }else remote.addEventListener("load",()=>{
         if(!instance.isDisposed())applySubtitlePreference(Array.from(instance.textTracks() as any).filter((track:any)=>["subtitles","captions"].includes(track.kind)));
       });
-    }catch(e){seen.delete(url);throw e;}
+    }catch(e){seen.delete(url);throw e;}finally{pending?.delete(url);}
   }
   const spanishAvailable=!!spanishTrack(text.map(item=>item.track),spanishPreference);
+  function loadWebSubtitleList(){
+    if(webSubReady.current||webSubQuery.current||!media.imdb)return;
+    const run=new AbortController();
+    webSubQuery.current=run;
+    const [, ,season,episode]=playKey.split(":");
+    const query=new URLSearchParams({imdb:media.imdb});
+    if(season&&episode){query.set("season",season);query.set("episode",episode);}
+    setWebSubtitlePending(true);setWebSubtitleStatus("");
+    void fetch("/api/web-subtitle-tracks?"+query,{signal:run.signal,headers:{Accept:"application/x-ndjson"}}).then(async response=>{
+      if(!response.ok||!response.body)throw Error("No llegaron los subtítulos.");
+      const reader=response.body.getReader();
+      const decoder=new TextDecoder();
+      let pending="";
+      try {
+        while(!run.signal.aborted){
+          const {value,done}=await reader.read();
+          if(done)break;
+          pending+=decoder.decode(value,{stream:true});
+          const lines=pending.split("\n");
+          pending=lines.pop()||"";
+          for(const line of lines){
+            if(!line)continue;
+            const result=JSON.parse(line) as {items?:WebSubtitle[];error?:string};
+            if(result.error)throw Error(result.error);
+            if(result.items?.length)setWebSubtitles(previous=>[...new Map(
+              [...previous,...result.items!].map(item=>[item.url,item])).values()]);
+          }
+        }
+      }finally{await reader.cancel().catch(()=>{});}
+      if(!run.signal.aborted)webSubReady.current=true;
+    }).catch(error=>{
+      if(!run.signal.aborted)setWebSubtitleStatus((error as Error).message);
+    }).finally(()=>{
+      if(webSubQuery.current===run){webSubQuery.current=null;setWebSubtitlePending(false);}
+    });
+  }
+  function selectWebSubtitle(item:WebSubtitle,automatic=false){
+    const instance=player.current;
+    if(!instance||instance.isDisposed())return;
+    webSubChoice.current?.abort();
+    const request=new AbortController();
+    webSubChoice.current=request;
+    if(!automatic)subtitleChoice.current="manual";
+    setSubtitleError("");
+    void addSubtitle(item.url,item.lang,playbackTrackLabel(item.lang,item.label,"Subtítulo"),instance,true,request.signal)
+      .then(()=>{
+        if(request.signal.aborted||instance.isDisposed())return;
+        if(!automatic){
+          selectedWebSubtitle.current=item;
+          setWebSubtitleChoice(item.url);
+          remember({subtitle:{kind:"track",track:trackPreference({language:item.lang,label:item.label})}});
+        }
+      }).catch(error=>{
+        if(!request.signal.aborted&&!instance.isDisposed())setSubtitleError((error as Error).message);
+      });
+  }
+  function setWebSubtitleMode(mode:"auto"|"off"){
+    const instance=player.current;
+    webSubChoice.current?.abort();selectedWebSubtitle.current=null;
+    subtitleChoice.current=mode;
+    setWebSubtitleChoice(mode);setSubtitleError("");
+    remember({subtitle:mode==="off"?{kind:"off"}:undefined});
+    if(instance&&!instance.isDisposed()){
+      if(mode==="off")displaySubtitle(instance);
+      else applySubtitlePreference(Array.from(instance.textTracks()).filter((track:any)=>["subtitles","captions"].includes(track.kind)));
+    }
+  }
+  const requestsFromSource=source?.subtitles;
   useEffect(()=>{
-    if(!activePlayer||activePlayer.isDisposed()||loading||spanishAvailable||subtitleChoice.current!=="auto")return;
+    if(!lumaWeb||!activePlayer||activePlayer.isDisposed()||loading)return;
+    if(subtitleChoice.current==="auto"&&!spanishAvailable&&media.imdb&&!requestsFromSource?.some(
+      item=>trackLanguagePriority(spanishPreference,trackLanguage(item.lang,item.label))>0))loadWebSubtitleList();
+  },[lumaWeb,activePlayer,loading,spanishAvailable,media.imdb,requestsFromSource,spanishPreference,webSubtitleChoice]);
+  useEffect(()=>{
+    if(!lumaWeb||!activePlayer||activePlayer.isDisposed()||loading)return;
+    if(selectedWebSubtitle.current){
+      const previous=selectedWebSubtitle.current;
+      const abort=new AbortController();
+      void addSubtitle(previous.url,previous.lang,previous.label||playbackTrackLabel(previous.lang,"","Subtítulo"),
+        activePlayer,true,abort.signal).catch(()=>{});
+      return ()=>abort.abort();
+    }
+    if(subtitleChoice.current!=="auto"||spanishAvailable)return;
+    const options=[...(requestsFromSource||[]),...webSubtitles];
+    const preferred=savedSubtitle?.kind==="track"&&preferredTrack(options,savedSubtitle.track);
+    const candidate=preferred||options.find(item=>trackLanguagePriority(spanishPreference,trackLanguage(item.lang,item.label))>0);
+    if(candidate)selectWebSubtitle(candidate,true);
+  },[lumaWeb,activePlayer,loading,spanishAvailable,requestsFromSource,webSubtitles,webSubtitleChoice,spanishPreference]);
+  useEffect(()=>()=>{webSubQuery.current?.abort();webSubChoice.current?.abort();},[]);
+  useEffect(()=>{
+    if(lumaWeb||!activePlayer||activePlayer.isDisposed()||loading||spanishAvailable||subtitleChoice.current!=="auto")return;
     const run=new AbortController();
     subtitleLookup.current=run;
     const savedId=savedSubtitle?.kind==="opensubtitles"&&savedSubtitle.episodeKey===playKey?savedSubtitle.id:undefined;
@@ -449,6 +601,66 @@ export default function Player({
     }
   }
   useLoadingBack(loading,()=>onClose());
+  function chooseSource(index:number){
+    if(!sources[index]||selected===index)return;
+    resumeRef.current=video.current?.currentTime||resumeRef.current;
+    if(switchTimer.current){clearTimeout(switchTimer.current);switchTimer.current=null;}
+    setSwitchNotice("");setSelected(index);setLocalUrl("");
+  }
+  function setWebAudio(track:MediaAudioTrack){
+    if(adaptedAudioId===track.id||!source)return;
+    explicitAudio.current={source:source.id,id:track.id};
+    resynchronize();
+  }
+  const listedSubtitles=[...new Map([...(requestsFromSource||[]),...webSubtitles].map(item=>[item.url,item])).values()];
+  const injectedTracks=new Set(activePlayer?loadedSubs.current.get(activePlayer)?.values():undefined);
+  const webPanels=lumaWeb?{
+    onSubtitlesOpen:loadWebSubtitleList,
+    audio:<>
+      {adaptedAudio.map((track,index)=><PlaybackChoice key={track.id} selected={track.id===adaptedAudioId}
+        label={playbackTrackLabel(track.language,track.label,`Pista ${index+1}`)} detail={track.codec.toUpperCase()}
+        onClick={()=>setWebAudio(track)}/>)}
+      {!adaptedAudio.length&&nativeAudio.map(track=><PlaybackChoice key={track.id} selected={track.enabled}
+        label={playbackTrackLabel(track.language,track.label,`Pista ${track.id+1}`)} onClick={()=>{
+          const list=player.current?.audioTracks();
+          if(!list?.[track.id])return;
+          remember({audio:trackPreference(track)});
+          for(const [id,item] of Array.from(list).entries())(item as {enabled:boolean}).enabled=id===track.id;
+        }}/>)}
+      {!adaptedAudio.length&&!nativeAudio.length&&<p>{loading?"Cargando pistas…":"El navegador solo tiene disponible el audio de esta edición."}</p>}
+      {audioNotice&&<p role="status">{audioNotice}</p>}
+    </>,
+    subtitles:<WebSubtitleMenu embedded={text.filter(track=>!injectedTracks.has(track.track))} remote={listedSubtitles} selected={webSubtitleChoice}
+      loading={webSubtitlePending} error={subtitleError} lookupError={webSubtitleStatus}
+      onSelect={id=>{
+        const track=text.find(item=>item.id===id);
+        if(!track||!player.current)return;
+        webSubChoice.current?.abort();selectedWebSubtitle.current=null;
+        subtitleChoice.current="manual";setWebSubtitleChoice("native");setSubtitleError("");
+        remember({subtitle:{kind:"track",track:trackPreference(track)}});
+        displaySubtitle(player.current,track.track);
+      }} onRemote={selectWebSubtitle} onAuto={()=>setWebSubtitleMode("auto")} onOff={()=>setWebSubtitleMode("off")} onRetry={loadWebSubtitleList}
+      onFile={file=>void file.text().then(value=>{
+        const url=URL.createObjectURL(new Blob([subtitleVtt(value)],{type:"text/vtt"}));objectUrls.current.push(url);
+        selectWebSubtitle({url,lang:"und",label:file.name});
+      }).catch(error=>setSubtitleError((error as Error).message))}/>,
+    sources:<>
+      {tracks.some(track=>track.height)&&<label className="web-quality-select">Calidad
+        <select value={quality} onChange={event=>{
+          const value=event.target.value;setQuality(value);
+          for(const track of tracks)track.representation?.enabled(value==="auto"||track.id===Number(value));
+        }}>
+          <option value="auto">Automática</option>
+          {tracks.filter((track,i,all)=>track.height&&all.findIndex(item=>item.height===track.height)===i)
+            .sort((a,b)=>b.height-a.height).map(track=><option key={track.id} value={track.id}>{track.height}p</option>)}
+        </select>
+      </label>}
+      {sources.map((item,index)=><PlaybackChoice key={item.id} label={item.provider} selected={selected===index}
+        detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:""].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>)}
+      {sourcesPending&&<p role="status">Buscando más fuentes…</p>}
+      {!!error&&<button className="native-track" type="button" onClick={resynchronize}>Reintentar esta fuente</button>}
+    </>,
+  }:undefined;
   return (
     <dialog
       ref={dialog}
@@ -459,7 +671,7 @@ export default function Player({
       aria-label={`Reproducir ${media.title}`}
     >
       <div className="video-wrap">
-        <div ref={host} className="videojs-host" data-vjs-player/>
+        <div ref={host} className="videojs-host"/>
         {loading&&<PlaybackLoading/>}
         {error && (
           <div className="player-error">
@@ -469,7 +681,7 @@ export default function Player({
         )}
       </div>
       {!loading&&switchNotice&&<div className="switch-notice" role="status">{switchNotice}</div>}
-      <PlayerChrome playKey={playKey} media={media} loading={loading} episodePanel={onSelectEpisode&&playKey.split(":")[3]?<EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={async episode=>{void save();await onSelectEpisode(episode);}}/>:undefined} onNextEpisode={nextEpisode?async()=>{void save();await nextEpisode.play();}:undefined} onSeek={seekTo} player={activePlayer} title={media.title} overview={media.overview} episodeDetails={media.playbackEpisode} episodePosition={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]} · Episodio ${playKey.split(":")[3]}`:undefined} seasonLabel={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]}`:undefined} onClose={()=>{if(loading)onClose();else void save().then(onClose);}}>
+      <PlayerChrome webPanels={webPanels} playKey={playKey} media={media} loading={loading} episodePanel={onSelectEpisode&&playKey.split(":")[3]?<EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={async episode=>{void save();await onSelectEpisode(episode);}}/>:undefined} onNextEpisode={nextEpisode?async()=>{void save();await nextEpisode.play();}:undefined} onSeek={seekTo} player={activePlayer} title={media.title} overview={media.overview} episodeDetails={media.playbackEpisode} episodePosition={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]} · Episodio ${playKey.split(":")[3]}`:undefined} seasonLabel={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]}`:undefined} onClose={()=>{if(loading)onClose();else void save().then(onClose);}}>
       <div className="player-controls">
         <button className="resync-button" onClick={resynchronize}>Resincronizar audio y vídeo</button>
         <p>Recarga desde la posición actual si aparece un desfase tras adelantar o cambiar el audio.</p>
