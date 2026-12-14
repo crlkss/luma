@@ -82,6 +82,7 @@ export type ProviderConfig = {
   name: string;
   kind: "stremio" | "nuvio-plugin" | "direct" | "prowlarr" | "catalog-http" | "realdebrid" | "alldebrid";
   addonPlatform?: "stremio" | "nuvio";
+  addonCatalogs?: boolean;
   enabled: boolean;
   url: string;
   priority: number;
@@ -96,7 +97,7 @@ export type WatchNote = {key:string; note:string; rating:number|null};
 export type Profile = {
   loginName?: string;
   id: string; name: string; color: string; avatar?: string;
-  cloud?: boolean; locked?: boolean; needsPin?: boolean;
+  cloud?: boolean; locked?: boolean; needsPin?: boolean; remembered?:boolean;
 };
 export type Progress = {
   key: string;

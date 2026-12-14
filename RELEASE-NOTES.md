@@ -1,3 +1,9 @@
+# Luma 1.0.23
+
+- El reproductor empieza con una fuente HTTPS apta mientras siguen llegando las alternativas de películas y episodios.
+- En TV, las barras de avance y de portadas solo indican el progreso. El mando pasa directamente entre los controles y las tarjetas.
+- «Recordar PIN en esta TV» permite entrar desde la tarjeta del perfil. Puedes desactivarlo al editar ese perfil.
+
 # Luma 1.0.22
 
 - El foco de «Continuar viendo» rodea la tarjeta completa con esquinas redondeadas. Las portadas y los episodios responden con transiciones breves.

@@ -60,7 +60,7 @@ const archives = [
   {name:"Blender Video", summary:"Animación de los creadores, alojada en PeerTube", url:"https://video.blender.org/"},
 ];
 
-export default function LumaLibrarySetting({progress}: {progress: readonly Progress[]}) {
+export default function LumaLibrarySetting({progress,web=false}: {progress: readonly Progress[];web?:boolean}) {
   const total = coverage.movies.total + coverage.series.total;
   const covered = coverage.movies.covered + coverage.series.covered;
   const date = dateFormat.format(new Date(`${coverage.date}T00:00:00Z`));
@@ -81,7 +81,7 @@ export default function LumaLibrarySetting({progress}: {progress: readonly Progr
       Las demás fuentes se consultan al reproducir.</p>
     <h3>Metadatos de reproducción</h3>
     <p className="muted">{number.format(observed)} películas o episodios con datos técnicos en este perfil. Si tu perfil está sincronizado, los datos se guardan con tu progreso.</p>
-    <PlexSetting/>
+    {!web&&<PlexSetting/>}
     <h3>Archivos y redes comunitarias</h3>
     <div className="library-archives">
       {archives.map(archive=><a key={archive.name} href={archive.url} target="_blank" rel="noopener noreferrer">

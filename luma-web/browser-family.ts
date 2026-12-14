@@ -1,0 +1,182 @@
+import type {Media,Profile,Progress,WatchNote} from "@/lib/types";
+
+const server="https://simmoxdguvnigzulgpbf.supabase.co";
+const publicKey="sb_publishable_bzm0bq9HzD9hIUbseKdmTQ_0MtnKUBV";
+const endpoint=server+"/rest/v1/rpc/prisma_family_sync";
+type DocumentSet={progress:Record<string,Progress>;watchlist:Record<string,Media>;watchnotes:Record<string,WatchNote>};
+export type DocumentKind=keyof DocumentSet;
+type Change={kind:DocumentKind;id:string;data:string|null;authoredAt:number};
+type RemoteChange=Omit<Change,"authoredAt">&{revision:number};
+type Account={selected:string;token:string;code?:string};
+const newDocuments=():DocumentSet=>({progress:{},watchlist:{},watchnotes:{}});
+const keys:DocumentKind[]=["progress","watchlist","watchnotes"];
+
+export function browserFamily(fetcher:typeof fetch) {
+  let code=sessionStorage.getItem("luma:web:group")||"";
+  let members:Profile[]=[];
+  let active:Account|undefined;
+  let lastSync=0;
+  let revision=0;
+  let data=newDocuments();
+  let sync:Promise<void>|undefined;
+  let timer:number|undefined;
+  const pending=new Map<string,Map<string,Change>>();
+  const requestKey=(row:Pick<Change,"kind"|"id">)=>row.kind+":"+row.id;
+
+  async function rpc(values:object,signal?:AbortSignal) {
+    const controller=new AbortController();
+    const cancel=()=>controller.abort(signal?.reason);
+    if(signal?.aborted)cancel();
+    signal?.addEventListener("abort",cancel,{once:true});
+    const timeout=setTimeout(()=>controller.abort(),8500);
+    try{
+      const response=await fetcher(endpoint,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
+        headers:{apikey:publicKey,"Content-Type":"application/json"},body:JSON.stringify({request:values}),signal:controller.signal});
+      if(!response.ok)throw Error("No se pudo conectar con la sincronización de Luma.");
+      const result=await response.json();
+      if(result.error)throw Error(result.error);
+      return result;
+    } finally {
+      clearTimeout(timeout);signal?.removeEventListener("abort",cancel);
+    }
+  }
+  function setCode(value:string) {
+    if(!/^[a-f0-9]{48}$/i.test(value))throw Error("La invitación del grupo no es válida.");
+    if(code&&code!==value)throw Error("Este grupo es distinto del que está abierto en esta sesión.");
+    code=value;
+    sessionStorage.setItem("luma:web:group",code);
+  }
+  async function roster(signal?:AbortSignal) {
+    if(!code)return;
+    const response=await rpc({action:"roster",code},signal);
+    members=(Array.isArray(response.profiles)?response.profiles:[]).flatMap((item:any)=>{
+      const profile={...item.profile,...item,cloud:true};
+      delete profile.profile;
+      return typeof profile.id==="string"&&typeof profile.name==="string"?[profile]:[];
+    });
+  }
+  function require(id:string) {
+    if(!active||active.selected!==id)throw Error("Abre primero este perfil con su PIN.");
+    return active;
+  }
+  function authenticate(values:Account){
+    if(!values.selected||!values.token)throw Error("No se pudo abrir el perfil.");
+    if(values.code)setCode(values.code);
+    active=values;
+    revision=0;lastSync=0;data=newDocuments();
+  }
+  const authorized=(account:Account,values:object,action:string,signal?:AbortSignal)=>
+    rpc({...values,action,code,profileId:account.selected,token:account.token},signal);
+  function recordSet(id:string) {
+    require(id);
+    return data;
+  }
+  async function refreshDocuments(signal?:AbortSignal) {
+    if(sync)await sync;
+    const account=active;
+    if(!account)return;
+    const outbox=pending.get(account.selected);
+    if(Date.now()-lastSync<5000&&!outbox?.size)return;
+    const task=(async()=>{
+      for(let page=0;page<5;page++){
+        const sent=[...(outbox?.values()||[])].slice(0,60);
+        const reply=await authorized(account,{cursor:revision,changes:sent},"sync",signal);
+        if(account!==active)return;
+        for(const change of sent)if(outbox?.get(requestKey(change))===change)outbox.delete(requestKey(change));
+        const received:RemoteChange[]=Array.isArray(reply.changes)?reply.changes:[];
+        for(const row of received){
+          if(!keys.includes(row.kind)||outbox?.has(requestKey(row)))continue;
+          if(row.data===null)delete data[row.kind][row.id];
+          else try{Object.assign(data[row.kind],{[row.id]:JSON.parse(row.data)});}catch{}
+        }
+        if(received.length)revision=received[received.length-1].revision;
+        if(received.length<200&&!outbox?.size){lastSync=Date.now();return;}
+      }
+    })();
+    sync=task;
+    try{await task;}finally{if(sync===task)sync=undefined;}
+  }
+  function scheduleSync(){
+    if(timer!==undefined)clearTimeout(timer);
+    timer=window.setTimeout(()=>{
+      timer=undefined;
+      void refreshDocuments().catch(()=>{});
+    },500);
+  }
+  window.addEventListener("online", scheduleSync);
+  const profiles=(local:Profile[])=>[...members.map(item=>({...item,
+    needsPin:active?.selected!==item.id,locked:!!item.locked||!!item.loginName,
+  })),...local];
+  return {
+    profiles,isCloud:(id:string)=>active?.selected===id||members.some(item=>item.id===id),
+    connected:()=>!!code,records:recordSet,
+    queue(id:string,kind:DocumentKind,key:string,value:unknown) {
+      require(id);
+      const row={kind,id:key,data:value===null?null:JSON.stringify(value),authoredAt:Date.now()};
+      let outbox=pending.get(id);
+      if(!outbox)pending.set(id,outbox=new Map());
+      outbox.set(requestKey(row),row);
+      scheduleSync();
+    },
+    async edit(profile:Profile,signal?:AbortSignal) {
+      await authorized(require(profile.id),{profile},"edit",signal);
+      await roster(signal);
+    },
+    async request(input:Record<string,any>, local:Profile[], signal:AbortSignal) {
+      const {action,...values}=input;
+      let selected:string|undefined;
+      switch(action){
+        case "status": if(code&&!members.length)await roster(signal);break;
+        case "refresh": await refreshDocuments(signal);if(code&&!members.length)await roster(signal);break;
+        case "create": setCode((await rpc({action:"create"},signal)).code);await roster(signal);break;
+        case "join": {
+          let invited=String(values.code||"").trim();
+          if(invited.startsWith("prisma1.")){
+            const decoded=JSON.parse(atob(invited.slice(8).replaceAll("-","+").replaceAll("_","/")));
+            if(decoded.url?.replace(/\/$/,"")!==server)throw Error("La invitación pertenece a otro servidor.");
+            invited=decoded.code;
+          }
+          if(!/^[a-f0-9]{48}$/i.test(invited))throw Error("Revisa el código de invitación.");
+          await rpc({action:"roster",code:invited},signal);
+          setCode(invited);await roster(signal);break;
+        }
+        case "share": {
+          if(!code) throw Error("Crea un grupo o únete a uno.");
+          return {code:"prisma1."+btoa(JSON.stringify({url:server,key:publicKey,code})).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")};
+        }
+        case "login": case "unlock": {
+          if(sync)await sync.catch(()=>{});
+          const reply=await rpc(action==="login"?{action,handle:values.handle,pin:values.pin}:
+            {action,code,profileId:values.profileId,pin:values.pin},signal);
+          selected=reply.selected||values.profileId;
+          authenticate({...reply,selected});await roster(signal);await refreshDocuments(signal);break;
+        }
+        case "add": {
+          const existing=local.find(item=>item.id===values.localId);
+          const profile=existing||{name:values.name,color:values.color,avatar:values.avatar};
+          if(!profile.name?.trim()||!/^[a-z0-9_-]{3,32}$/.test(values.handle)||!/^\d{4}$/.test(values.pin))
+            throw Error("Escribe un nombre, un usuario válido y un PIN de cuatro dígitos.");
+          if(sync)await sync.catch(()=>{});
+          const profileId=crypto.randomUUID();
+          const reply=await rpc({action:code?"add":"register",code:code||null,profileId,
+            profile:{name:profile.name,color:profile.color,avatar:profile.avatar},handle:values.handle,pin:values.pin},signal);
+          selected=reply.selected||profileId;
+          authenticate({...reply,selected});await roster(signal);await refreshDocuments(signal);break;
+        }
+        case "pin": case "claim": {
+          const account=require(values.profileId);
+          const profile=members.find(item=>item.id===values.profileId);
+          if(!profile)throw Error("No se encontró tu perfil.");
+          const reply=await authorized(account,{profile,pin:values.pin,handle:values.handle},"edit",signal);
+          if(reply.token)account.token=reply.token;
+          selected=account.selected;await roster(signal);break;
+        }
+        default: {
+          if(!/^(party|social)-[a-z-]+$/.test(action))throw Error("Función desconocida.");
+          return {...await authorized(require(values.profileId),values,action,signal),configured:true,connected:true};
+        }
+      }
+      return {connected:!!code,configured:true,selected,profiles:profiles(local),lastSync:lastSync||undefined};
+    }
+  };
+}

@@ -102,9 +102,10 @@ public final class LumaAndroidPlugin extends Plugin {
             try {
                 Uri uri=Uri.parse(call.getString("path",""));
                 JSONObject body=raw.isBlank()?new JSONObject():new JSONObject(raw);
-                if(method.equals("POST")&&"/api/resolve".equals(uri.getPath())&&"tv".equals(body.optString("type"))&&
-                    body.optInt("episode")>0&&body.optInt("season",-1)>=0){
-                    api().startEpisode(body,rows->reply(call,200,"application/x-ndjson",
+                if(method.equals("POST")&&"/api/resolve".equals(uri.getPath())&&
+                    ("movie".equals(body.optString("type"))||"tv".equals(body.optString("type"))&&
+                    body.optInt("episode")>0&&body.optInt("season",-1)>=0)){
+                    api().startPlayback(body,rows->reply(call,200,"application/x-ndjson",
                         new JSONObject().put("done",true).put("sources",rows).put("errors",new JSONArray())+"\n"));
                     return;
                 }

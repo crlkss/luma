@@ -1,0 +1,61 @@
+import {createHash} from "node:crypto";
+import fs from "node:fs";
+import {fileURLToPath} from "node:url";
+import path from "node:path";
+import {defineConfig} from "../luma-android/node_modules/vite/dist/node/index.js";
+import {catalogSnapshot} from "./catalog-snapshot.mjs";
+
+const root = fileURLToPath(new URL(".", import.meta.url));
+const shared = path.resolve(root, "../multiverso-local");
+const android = path.resolve(root, "../luma-android/web");
+const sharedStyles = [...fs.readFileSync(path.join(shared, "app/layout.tsx"), "utf8")
+  .matchAll(/^import "(\.\/[^"]+\.css)";/gm)].map(([,file]) => path.join(shared, "app", file));
+const base = process.env.LUMA_WEB_BASE || "/luma/";
+
+export default defineConfig({
+  root, base,
+  publicDir: path.join(shared, "public"),
+  resolve: {alias: {"@": shared,react:path.join(shared,"node_modules/react"),"react-dom":path.join(shared,"node_modules/react-dom")}, dedupe: ["react", "react-dom"]},
+  esbuild: {jsx: "automatic"},
+  css: {postcss: {plugins: []}},
+  define: {"process.env.NEXT_PUBLIC_LUMA_GIPHY_KEY": "undefined"},
+  server: {fs: {allow: [path.resolve(root,"..")]}},
+  plugins: [{
+    name: "luma-shared-interface",
+    enforce: "pre",
+    resolveId(id, importer) {
+      if (id === "virtual:luma-mobile-styles") return "\0"+id;
+      if (id === "./Playback" && importer?.replaceAll("\\", "/").endsWith("/components/Studio.tsx"))
+        return path.join(shared, "components/Player.tsx");
+    },
+    load(id) {
+      if (id === "\0virtual:luma-mobile-styles")
+        return [path.join(shared,"node_modules/video.js/dist/video-js.css"),...sharedStyles,path.join(android,"android.css")].map(file => "import "+JSON.stringify(file)+";").join("\n");
+    },
+    transform(code, id) {
+      if (id.includes("/android.css") || id.includes("\\android.css"))
+        return code.replaceAll(".luma-android", ".luma-web");
+      if (base === "/" || !id.replaceAll("\\","/").includes("/components/")) return;
+      // Shared Android assets use paths rooted at the app. Scope them to the PWA on Pages.
+      return code.replace(/(["`])\/(?=references\/|home-logos\/|prisma-mark\.svg)/g, "$1"+base);
+    },
+  },{
+    name: "luma-installable-shell",
+    apply: "build",
+    async generateBundle(_options,bundle) {
+      const snapshot = await catalogSnapshot();
+      this.emitFile({type:"asset",fileName:"catalog-snapshot.json",source:JSON.stringify(snapshot)});
+      for (const file of ["manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png"])
+        this.emitFile({type:"asset",fileName:file,source:fs.readFileSync(path.join(root,file))});
+      this.emitFile({type:"asset",fileName:".nojekyll",source:""});
+      const files = Object.keys(bundle).filter(name => !name.endsWith(".map")&&!name.startsWith(".")).sort();
+      const shell = ["./",...files,"prisma-mark.svg"];
+      const worker = fs.readFileSync(path.join(root,"service-worker.js"),"utf8");
+      const version = createHash("sha256").update(worker).update(JSON.stringify(files))
+        .update(String(bundle["index.html"]?.source||"")).update(JSON.stringify(snapshot)).digest("hex").slice(0,16);
+      this.emitFile({type:"asset",fileName:"sw.js",source:worker
+        .replace("__SHELL_VERSION__",JSON.stringify(version)).replace("__SHELL_FILES__",JSON.stringify(shell))});
+    },
+  }],
+  build: {target:"safari16", commonjsOptions:{include:[/node_modules/,/\.cjs$/]}},
+});

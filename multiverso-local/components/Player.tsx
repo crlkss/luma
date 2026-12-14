@@ -20,6 +20,7 @@ export default function Player({
   playKey,
   resume,
   onClose,
+  sourcesPending,
   onProgress,
   episodeProgress,
   nextEpisode,
@@ -66,6 +67,9 @@ export default function Player({
   const [loadInfo,setLoadInfo]=useState<{percent:number|null;speed:number;peers:number;cached:number}>({percent:null,speed:0,peers:0,cached:0});
   const [switchNotice,setSwitchNotice]=useState("");
   const exhausted=useRef(false);
+  const awaitingSource=useRef("");
+  const pendingSources=useRef(sourcesPending);pendingSources.current=sourcesPending;
+  const lumaWeb=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-web");
   const attempted=useRef(new Set<string>()),switchTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const sourcesRef=useRef(sources);sourcesRef.current=sources;
   const sourceRef=useRef<Source|undefined>(undefined);
@@ -139,12 +143,19 @@ export default function Player({
     if(switchTimer.current||exhausted.current)return;
     const current=sourceRef.current;if(current)attempted.current.add(current.id);
     const next=sourcesRef.current.findIndex(candidate=>!attempted.current.has(candidate.id));
+    if(next<0&&pendingSources.current){
+      awaitingSource.current=reason;setSwitchNotice("Buscando otra fuente…");return;
+    }
     if(next<0){exhausted.current=true;setSwitchNotice("");setLoading(false);setError(`${reason}. Se agotaron las fuentes disponibles. Puedes elegir otra manualmente en las opciones.`);return;}
+    awaitingSource.current="";
     resumeRef.current=video.current?.currentTime||resumeRef.current;void save();
     setSwitchNotice(`${reason}. Cambiando a la siguiente fuente (${next+1}/${sourcesRef.current.length})…`);
-    switchTimer.current=setTimeout(()=>{switchTimer.current=null;setLocalUrl("");setSelected(next);},1600);
+    switchTimer.current=setTimeout(()=>{switchTimer.current=null;setLocalUrl("");setSelected(next);},lumaWeb?220:1600);
   }
   fallbackRef.current=nextSource;
+  useEffect(()=>{
+    if(awaitingSource.current)fallbackRef.current(awaitingSource.current);
+  },[sources,sourcesPending]);
   useEffect(()=>()=>{if(switchTimer.current)clearTimeout(switchTimer.current);},[]);
   useEffect(()=>{
     if(!source)return;
@@ -156,7 +167,11 @@ export default function Player({
       const state=playback.current,now=Date.now(),v=video.current;
       if(v&&v.currentTime>state.lastTime+.1){state.started=true;state.lastTime=v.currentTime;state.lastAdvance=now;setSwitchNotice("");}
       const stalled=state.started&&v&&!v.paused&&!v.ended&&now-state.lastAdvance>30000;
-      const startup=!state.started&&!(v&&v.readyState>=3)&&(now-state.since>90000||(now-state.since>45000&&now-state.lastData>20000));
+      const elapsed=now-state.since;
+      const alternative=sourcesRef.current.some(candidate=>!attempted.current.has(candidate.id));
+      const startup=!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
+        ?elapsed>(alternative?6500:18000)
+        :elapsed>90000||(elapsed>45000&&now-state.lastData>20000));
       if(stalled||startup){fallbackRef.current(stalled?"La reproducción dejó de recibir datos":"Esta fuente no consiguió iniciar");return;}
       if(source.kind!=="torrent"||!job.current||busy)return;
       busy=true;
@@ -206,12 +221,15 @@ export default function Player({
       try{
         const videojs=(await loadVideoJS()).default;
         if(cancelled||!host.current)return;
-        const element=document.createElement("video");element.className="video-js vjs-big-play-centered";element.setAttribute("playsinline","");element.crossOrigin="anonymous";
+        const element=document.createElement("video");element.className="video-js vjs-big-play-centered";element.setAttribute("playsinline","");
+        if(!document.documentElement.classList.contains("luma-web"))element.crossOrigin="anonymous";
         host.current.appendChild(element);video.current=element;
         const src=localUrl||source.url;
         const path=new URL(src,location.href).pathname.toLowerCase();
-        const type=path==="/api/playback/manifest"||path.endsWith(".m3u8")?"application/x-mpegURL":path.endsWith(".mpd")?"application/dash+xml":path.endsWith(".webm")?"video/webm":"video/mp4";
-        instance=videojs(element,{controls:false,autoplay:false,preload:path==="/api/playback/manifest"?"none":"auto",fluid:false,responsive:true,playbackRates:[.75,1,1.25,1.5,2],html5:{nativeTextTracks:false,nativeAudioTracks:false,vhs:{overrideNative:true,enableLowInitialPlaylist:true,limitRenditionByPlayerDimensions:true}}});
+        const nativeHls=source.kind==="hls"&&!!element.canPlayType("application/vnd.apple.mpegurl")
+          &&document.documentElement.classList.contains("luma-web");
+        const type=path==="/api/playback/manifest"||(source.kind==="hls"||path.endsWith(".m3u8"))?"application/x-mpegURL":(source.kind==="dash"||path.endsWith(".mpd"))?"application/dash+xml":(path.endsWith(".webm")||source.filename?.toLowerCase().endsWith(".webm"))?"video/webm":"video/mp4";
+        instance=videojs(element,{controls:false,autoplay:false,preload:path==="/api/playback/manifest"?"none":"auto",fluid:false,responsive:true,playbackRates:[.75,1,1.25,1.5,2],html5:{nativeTextTracks:nativeHls,nativeAudioTracks:nativeHls,vhs:{overrideNative:!nativeHls,enableLowInitialPlaylist:true,limitRenditionByPlayerDimensions:true}}});
         player.current=instance;setActivePlayer(instance);setSubtitleError("");
         instance.volume(playbackPreferences.current.volume);instance.muted(playbackPreferences.current.muted);instance.playbackRate(playbackPreferences.current.rate);
         const refresh=()=>{

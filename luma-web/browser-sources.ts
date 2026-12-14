@@ -1,0 +1,196 @@
+import index from "../multiverso-local/media-library/index.json";
+import type {Media, ProviderConfig, Source} from "@/lib/types";
+import {compareSources} from "@/lib/source-ranking";
+import type {AddonResource,WebProvider} from "./stremio-settings";
+
+export const libraryProvider:ProviderConfig = {
+  id:"luma-open-library",name:"Luma · Cine abierto",url:"",kind:"catalog-http",
+  enabled:true,priority:6,builtin:true,setupNote:"Obras con licencia abierta.",
+};
+
+export function httpsUrl(input:unknown) {
+  try {
+    if (typeof input!=="string"||input.length>4500) return undefined;
+    const url = new URL(input);
+    if (url.protocol==="https:"&&!url.username&&!url.password) return url;
+  } catch {}
+}
+
+function sourceKind(url:URL):Source["kind"]|undefined {
+  if (/\.m3u8$/i.test(url.pathname)) return "hls";
+  if (/\.mpd$/i.test(url.pathname)) return "dash";
+  if (/\.(mp4|m4v|mov|webm)$/i.test(url.pathname)) return "http";
+}
+function subtitleList(value:unknown):Source["subtitles"] {
+  if(!Array.isArray(value))return [];
+  return value.slice(0,30).flatMap(item=>{
+    const url=httpsUrl(item?.url);
+    return url?[{url:url.href,lang:String(item.lang||"und"),label:String(item.label||item.lang||"Subtítulo")}]:[];
+  });
+}
+export function manifestUrl(value:unknown) {
+  const url=typeof value==="string"?httpsUrl(value.trim().replace(/^stremio:\/\//i,"https://")):undefined;
+  if(!url)throw Error("Pega un enlace HTTPS o stremio:// del complemento.");
+  if(!url.pathname.endsWith("/manifest.json"))url.pathname=url.pathname.replace(/\/$/,"")+"/manifest.json";
+  url.hash="";
+  return url;
+}
+
+const stringList=(value:unknown):string[]|undefined=>Array.isArray(value)?value.filter(item=>typeof item==="string"):undefined;
+function declaredResources(value:unknown):AddonResource[] {
+  if(!Array.isArray(value))throw Error("El servidor no devolvió un manifiesto Stremio válido.");
+  return value.flatMap((item):AddonResource[]=>{
+    if(typeof item==="string")return [item];
+    return item&&typeof item.name==="string"?[{name:item.name,types:stringList(item.types),idPrefixes:stringList(item.idPrefixes)}]:[];
+  });
+}
+function streamType(config:WebProvider,id:string,types:string[]){
+  if(!config.addonResources)return types[0];
+  const allowed=(type:string,resource:AddonResource)=>{
+    const name=typeof resource==="string"?resource:resource.name;
+    const resourceTypes=typeof resource==="string"?config.addonTypes:resource.types??config.addonTypes;
+    const prefixes=typeof resource==="string"?config.addonPrefixes:resource.idPrefixes??config.addonPrefixes;
+    return name==="stream"&&(!resourceTypes?.length||resourceTypes.includes(type))
+      &&(!prefixes?.length||prefixes.some(prefix=>id.startsWith(prefix)));
+  };
+  return types.find(type=>config.addonResources!.some(resource=>allowed(type,resource)));
+}
+
+export function browserSources(fetcher:typeof fetch) {
+  async function request(url:URL,signal:AbortSignal) {
+    const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),6500);
+    const cancel=()=>controller.abort(signal.reason);
+    if(signal.aborted)cancel();
+    signal.addEventListener("abort",cancel,{once:true});
+    try {
+      let response:Response;
+      try {response=await fetcher(url,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer"});}
+      catch{
+        if(signal.aborted)throw signal.reason;
+        throw Error(controller.signal.aborted?"El complemento agotó el tiempo de espera.":"El navegador no pudo acceder al servidor. Revisa el enlace y si admite CORS.");
+      }
+      if(!response.ok)throw Error(response.status===401||response.status===403?
+        "El complemento requiere un enlace personal válido.":`El servidor del complemento respondió ${response.status}.`);
+      try{return {data:await response.json(),url:response.url};}
+      catch{throw Error("El complemento no devolvió una respuesta JSON válida.");}
+    } finally {
+      clearTimeout(timeout);signal.removeEventListener("abort",cancel);
+    }
+  }
+  async function inspect(value:unknown,signal:AbortSignal) {
+    const address=manifestUrl(value);
+    const {data,url}=await request(address,signal);
+    const resources=declaredResources(data?.resources);
+    if(typeof data?.name!=="string"||!data.name.trim()||!resources.length)
+      throw Error("El servidor no devolvió un manifiesto Stremio válido.");
+    if(data.behaviorHints?.configurationRequired)
+      throw Error("Abre la configuración del complemento y copia el enlace que genera para tu cuenta.");
+    const final=httpsUrl(url);
+    return {url:final?.pathname.endsWith("/manifest.json")?final.href:address.href,manifest:data,
+      name:data.name.trim().slice(0,80),addonResources:resources,addonTypes:stringList(data.types),
+      addonPrefixes:stringList(data.idPrefixes),addonCatalogs:Array.isArray(data.catalogs)&&data.catalogs.length>0};
+  }
+  async function addon(config:WebProvider,resource:string,type:string,id:string,signal:AbortSignal,extra?:Record<string,string>) {
+    if(resource==="manifest")return (await request(manifestUrl(config.url),signal)).data;
+    if(!["catalog","meta","stream","subtitles"].includes(resource)||!type||typeof id!=="string"||!id)
+      throw Error("Recurso del complemento no válido.");
+    const url=manifestUrl(config.url);
+    const args=Object.entries(extra||{}).map(([key,value])=>encodeURIComponent(key)+"="+encodeURIComponent(value));
+    url.pathname=url.pathname.replace(/manifest\.json$/,[
+      resource,encodeURIComponent(type),encodeURIComponent(id).replaceAll("%3A",":"),
+      ...(args.length?[args.join("&")]:[]),
+    ].join("/")+".json");
+    const {data}=await request(url,signal);
+    if(resource!=="stream")return data;
+    const entries=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
+    const sources=entries.flatMap((stream:any,index:number)=>{
+      const address=httpsUrl(stream?.url);
+      if(!address || stream.behaviorHints?.proxyHeaders) return [];
+      const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
+      const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined);
+      // Stremio also marks browser-playable HLS and other non-MP4 formats with this flag.
+      if(stream.behaviorHints?.notWebReady && !format)return [];
+      const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
+        .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
+      const quality=Number(name.match(/(480|720|1080|1440|2160)p/i)?.[1])||(/4K/i.test(name)?2160:undefined);
+      return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:config.name,
+        providerId:config.id,priority:config.priority,quality,filename,subtitles:subtitleList(stream.subtitles),
+        availability:"direct"} satisfies Source];
+    });
+    const message=entries.length&&!sources.length
+      ? entries.every((stream:any)=>stream?.infoHash)?"Devolvió torrents. Este complemento necesita enlaces HTTPS de video para la web.":
+        "Este complemento devolvió enlaces externos o fuentes que requieren un reproductor nativo."
+      :"";
+    return {sources,message,externalOnly:entries.some((entry:any)=>!!entry?.externalUrl)&&!sources.length};
+  }
+  async function resolve(query:{key:string;imdb?:string;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
+    providers:WebProvider[], library:Media[],signal:AbortSignal,onEarly?:(sources:Source[])=>void) {
+    const {key,imdb,type,season,episode}=query;
+    const suffix=type==="tv"?`:${season}:${episode}`:"";
+    const licenseMatch=library.find(item=>item.type===type&&item.imdb&&item.imdb===imdb);
+    const licensedByKey:Record<string,{id:string;name:string;url:string;quality:number;sizeBytes?:number;languages?:string[];subtitles?:Source["subtitles"]}[]>=index.titles;
+    const combined:Source[]=[];
+    for(const config of providers.filter(item=>item.enabled)){
+      if(config.id===libraryProvider.id) {
+        const licensed = licensedByKey[key]||licensedByKey[`${type}:${licenseMatch?.id}${suffix}`]||[];
+        combined.push(...licensed.flatMap(item=>{
+          const url=httpsUrl(item.url),kind=url&&sourceKind(url);
+          return url&&kind?[{id:item.id,name:item.name,url:url.href,kind,provider:config.name,
+            priority:config.priority+(url.pathname.endsWith(".mp4")?0.1:0),quality:item.quality,sizeBytes:item.sizeBytes,
+            languages:item.languages,subtitles:subtitleList(item.subtitles),availability:"direct"}]:[];
+        }));
+      } else if (config.kind==="direct"&&config.mediaKey===key) {
+        const url=httpsUrl(config.url);
+        if(url)combined.push({id:config.id,name:config.name,url:url.href,kind:sourceKind(url)||"http",
+          provider:config.name,priority:config.priority,subtitles:config.subtitles});
+      }
+    }
+    function ranked(){
+      const playable=[...combined].sort((a,b)=>{
+        if(a.provider===libraryProvider.name&&b.provider===libraryProvider.name&&a.quality===b.quality)
+          return b.priority-a.priority;
+        return compareSources(a,b,type,query.maxQuality,query.preferredLanguage);
+      });
+      const unique=new Map<string,Source>();
+      for(const source of playable)if(!unique.has(source.url))unique.set(source.url,source);
+      return [...unique.values()];
+    }
+    const errors:{provider:string;message:string}[]=[];
+    let earlyTimer:ReturnType<typeof setTimeout>|undefined;
+    let offered=false;
+    const scheduleEarly=()=>{
+      if(!onEarly||offered||earlyTimer||!combined.length)return;
+      earlyTimer=setTimeout(()=>{
+        offered=true;
+        if(!signal.aborted)onEarly(ranked());
+      },400);
+    };
+    if(imdb&&/^tt\d{7,10}$/.test(imdb)){
+      const videoId=imdb+suffix;
+      const matches=providers.flatMap(config=>{
+        if(!config.enabled||config.kind!=="stremio"||!config.url)return [];
+        const resourceType=streamType(config,videoId,type==="tv"?["series","anime"]:["movie"]);
+        return resourceType?[{config,resourceType}]:[];
+      });
+      scheduleEarly();
+      try {
+        await Promise.all(matches.map(async({config,resourceType})=>{
+          const provider=config.name;
+          try{
+            const result=await addon(config,"stream",resourceType,videoId,signal);
+            combined.push(...result.sources);
+            if(result.message)errors.push({provider,message:result.message});
+            scheduleEarly();
+          }catch(reason){
+            if(!signal.aborted)errors.push({provider,message:reason instanceof Error?reason.message:"No se pudo consultar el complemento."});
+          }
+        }));
+        if(signal.aborted)throw signal.reason;
+      } finally {
+        if(earlyTimer)clearTimeout(earlyTimer);
+      }
+    }
+    return {sources:ranked(),errors,done:true};
+  }
+  return {addon,inspect,resolve};
+}

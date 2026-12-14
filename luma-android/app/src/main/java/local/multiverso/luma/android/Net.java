@@ -55,13 +55,17 @@ final class Net {
         return read(client,new Request.Builder().url(https(url)).build(),timeout,3_000_000L);
     }
 
+    static final class RpcError extends IOException {
+        RpcError(String message){super(message);}
+    }
+
     JSONObject rpc(String endpoint, String publicKey, JSONObject payload) throws Exception {
         JSONObject wrapper = new JSONObject().put("request", payload);
         Request request = new Request.Builder().url(https(endpoint))
             .header("apikey", publicKey)
             .post(RequestBody.create(wrapper.toString(), MediaType.get("application/json"))).build();
         JSONObject result = new JSONObject(read(request,6500));
-        if (result.has("error")) throw new IOException(result.optString("error"));
+        if (result.has("error")) throw new RpcError(result.optString("error"));
         return result;
     }
 

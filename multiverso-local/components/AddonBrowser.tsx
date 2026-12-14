@@ -2,12 +2,15 @@
 import { useRef, useState } from "react";
 import { ProviderConfig, Media, Source } from "@/lib/types";
 import { Artwork } from "./Primitives";
+import {normalizeCinemeta} from "@/lib/cinemeta-format";
 import {cineHackStreamNotice,isCineHackManifest} from "@/lib/cinehack";
 export default function AddonBrowser({
   provider,
   onPlay,
+  openInLuma,
 }: {
   provider: ProviderConfig;
+  openInLuma?: (media: Media) => void;
   onPlay: (media: Media, sources: Source[], key: string, preferred?:string) => void;
 }) {
   const cineHack=isCineHackManifest(provider.url);
@@ -100,7 +103,7 @@ export default function AddonBrowser({
       return;
     }
     if (!d.sources?.length)
-      throw new Error("El complemento no devolvió una fuente compatible");
+      throw new Error(d.message||"El complemento no devolvió una fuente compatible");
     onPlay(media, d.sources,key);
   }
   return (
@@ -114,6 +117,7 @@ export default function AddonBrowser({
       </button>
       {manifest && (
         <>
+          {openInLuma&&!manifest.catalogs?.length&&<p className="muted">Este complemento se consulta al buscar fuentes.</p>}
           <div className="addon-catalogs">
             {(manifest.catalogs || []).map((c: any) => (
               <button
@@ -151,7 +155,10 @@ export default function AddonBrowser({
                 onClick={() =>
                   run(async () => {
                     setSelection(undefined);
-                    const d = await request("meta", m.type, m.id);
+                    const type=m.type||catalog?.type;
+                    const movie=openInLuma&&normalizeCinemeta(m,type==="series"?"tv":"movie");
+                    if(movie){openInLuma(movie);return;}
+                    const d = await request("meta", type, m.id);
                     setMeta({ ...m, ...d.meta });
                   })
                 }

@@ -1,0 +1,28 @@
+.luma-web {
+  background: #090909;
+  color-scheme: dark;
+}
+.luma-web .prisma-app .prisma-nav {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.luma-web .profile-picker-initial {
+  padding-top: max(24px, env(safe-area-inset-top, 0px));
+  padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+}
+.luma-web .web-capabilities {
+  color: var(--muted, #b5b5bd);
+  margin: 12px 0 18px;
+  line-height: 1.5;
+}
+@media (pointer: coarse) and (max-width: 720px) {
+  .luma-web input:not([type="range"]):not([type="checkbox"]), .luma-web textarea, .luma-web select {
+    font-size: max(16px, 1em);
+  }
+  .luma-web .cinema-chrome .cinema-buttons {
+    flex-wrap: wrap;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .luma-web .cinema-chrome .cinema-volume {
+    display: none;
+  }
+}

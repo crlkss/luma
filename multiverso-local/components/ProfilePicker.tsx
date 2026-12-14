@@ -36,6 +36,8 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
  const [manage,setManage]=useState(false);
  const [unlock,setUnlock]=useState<{profile:Profile;edit:boolean}|null>(null);
  const [pin,setPin]=useState("");
+ const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
+ const [remember,setRemember]=useState(false);
  const [changingPin,setChangingPin]=useState(false);
  const [account,setAccount]=useState<{profile?:Profile;edit?:boolean}|null>(null);
  const [handle,setHandle]=useState("");
@@ -77,20 +79,32 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
    </>;
  }
  function afterUnlock(profile:Profile,edit=false){
-   if(!profile.loginName){setAccount({profile,edit});setHandle("");return;}
+   if(!profile.loginName&&!profile.remembered){setAccount({profile,edit});setHandle("");return;}
    if(edit)setEditing(profile);else onSelect(profile.id);
  }
 
- function choose(profile:Profile,edit:boolean,tile:HTMLButtonElement){
-   setMessage("");setFamily(false);setPin("");setChangingPin(false);
-   if(profile.needsPin){
-     selectedTile.current=tile;
-     avatarOrigin.current=tile.querySelector(".profile-avatar")?.getBoundingClientRect()??null;
-     setPinCaret(0);
-     setUnlock({profile,edit});
-     return;
+ function requestPin(profile:Profile,edit:boolean,tile:HTMLButtonElement){
+   selectedTile.current=tile;
+   avatarOrigin.current=tile.querySelector(".profile-avatar")?.getBoundingClientRect()??null;
+   setPinCaret(0);
+   setUnlock({profile,edit});
+ }
+
+ async function choose(profile:Profile,edit:boolean,tile:HTMLButtonElement){
+   if(busy)return;
+   setMessage("");setFamily(false);setPin("");setChangingPin(false);setRemember(false);
+   if(!profile.needsPin){afterUnlock(profile,edit);return;}
+   if(television&&profile.remembered){
+     setBusy(true);
+     try{
+       const result=await familyRequest("resume-profile",{profileId:profile.id});
+       afterUnlock(result.profiles?.find(item=>item.id===profile.id)??profile,edit);
+       onChanged();
+       return;
+     }catch(error){setMessage((error as Error).message);}
+     finally{setBusy(false);}
    }
-   afterUnlock(profile,edit);
+   requestPin(profile,edit,tile);
  }
 
  function cancelUnlock(){
@@ -104,8 +118,8 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
    if(!unlock||busy||pin.length<4)return;
    setBusy(true);setMessage("");
    try{
-     await familyRequest("unlock",{profileId:unlock.profile.id,pin});
-     afterUnlock(unlock.profile,unlock.edit);
+     const result=await familyRequest("unlock",{profileId:unlock.profile.id,pin,remember:television&&remember});
+     afterUnlock(result.profiles?.find(item=>item.id===unlock.profile.id)??unlock.profile,unlock.edit);
      setUnlock(null);setPin("");onChanged();
    }catch(error){
      setMessage((error as Error).message);
@@ -128,7 +142,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
    {account?<form className="profile-editor family-form" onSubmit={event=>{event.preventDefault();void submit(async()=>{
      const result=account.profile
        ? await familyRequest(account.profile.cloud?"claim":"add",{profileId:account.profile.id,localId:account.profile.id,handle,pin})
-       : await familyRequest("login",{handle,pin});
+       : await familyRequest("login",{handle,pin,remember:television&&remember});
      const id=result.selected;
      if(!id)throw new Error("No se pudo abrir el perfil.");
      onChanged();onSelect(id);setAccount(null);setPin("");setHandle("");
@@ -136,6 +150,8 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
      <h2>{account.profile?"Sincronizar perfil":"Iniciar sesión"}</h2>
      {account.profile&&<p>Para sincronizar tu cuenta, te pedimos un número de 4 dígitos. Esta será tu clave para iniciar sesión en cualquier dispositivo.</p>}
      {accountFields()}
+     {television&&!account.profile&&<label className="profile-remember"><input type="checkbox" checked={remember}
+       onChange={event=>setRemember(event.currentTarget.checked)}/> Recordar PIN en esta TV</label>}
      <div className="family-actions">
        <button className="family-primary" disabled={busy}>{busy?"Conectando…":account.profile?"Guardar y entrar":"Entrar"}</button>
        {account.profile&&<button type="button" disabled={busy} onClick={()=>{
@@ -152,7 +168,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
      {initial&&<h1>{manage?"Editar perfiles":"¿Quién está viendo?"}</h1>}
      <div className="profile-picker-content" data-managing={manage}>
      <div className="profile-tools" aria-label="Opciones de perfiles">
-       <button className="profile-tool" type="button" onClick={()=>{setAccount({});setHandle("");setPin("");setMessage("");}}><LogIn size={16}/> Iniciar sesión</button>
+       <button className="profile-tool" type="button" onClick={()=>{setAccount({});setHandle("");setPin("");setMessage("");setRemember(false);}}><LogIn size={16}/> Iniciar sesión</button>
        <button className="profile-tool" type="button" aria-pressed={manage} onClick={()=>setManage(value=>!value)}>
          {manage?<Check size={16}/>:<Pencil size={15}/>} {manage?"Listo":"Editar"}
        </button>
@@ -160,11 +176,11 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
      </div>
      <div className="profile-choices" aria-label="Perfiles disponibles">
      {profiles.map(profile=><div className="profile-choice" key={profile.id} data-morphing={unlock?.profile.id===profile.id}>
-       <button className="profile-enter" aria-label={manage?`Editar ${profile.name}`:profile.name} onClick={event=>choose(profile,manage,event.currentTarget)}>
+       <button className="profile-enter" aria-label={manage?`Editar ${profile.name}`:profile.name} onClick={event=>void choose(profile,manage,event.currentTarget)}>
          <ProfileAvatar profile={profile}/><span>{profile.name}</span>
        </button>
-       {(manage||profile.locked||(!initial&&active===profile.id))&&<span className="family-profile-mark" title={manage?"Editar":profile.locked?"Protegido con PIN":"Perfil activo"}>
-         {manage?<Pencil size={13}/>:profile.locked?<LockKeyhole size={13}/>:<Check size={14}/>}
+       {(manage||(profile.locked&&!profile.remembered)||(!initial&&active===profile.id))&&<span className="family-profile-mark" title={manage?"Editar":profile.locked&&!profile.remembered?"Protegido con PIN":"Perfil activo"}>
+         {manage?<Pencil size={13}/>:profile.locked&&!profile.remembered?<LockKeyhole size={13}/>:<Check size={14}/>}
        </span>}
        {!profile.cloud&&profiles.some(item=>item.cloud)&&<span className="profile-local-label">En este equipo</span>}
      </div>)}
@@ -203,6 +219,8 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
          </span>
        </label>
        {message&&<p className="profile-unlock-error" role="alert">{message}</p>}
+       {television&&<label className="profile-remember"><input type="checkbox" disabled={busy} checked={remember}
+         onChange={event=>setRemember(event.currentTarget.checked)}/> Recordar PIN en esta TV</label>}
        <div className="profile-unlock-actions">
          <button type="submit" disabled={busy||pin.length<4}>{busy?"Comprobando…":"Abrir perfil"}</button>
          <button type="button" className="profile-unlock-back" disabled={busy} onClick={cancelUnlock}><ArrowLeft size={15}/> Volver</button>
@@ -234,6 +252,9 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
      {isNew&&<><p>Para sincronizar tu cuenta, te pedimos un número de 4 dígitos. Esta será tu clave para iniciar sesión en cualquier dispositivo.</p>{accountFields()}</>}
      {editing.cloud&&!confirm&&<div className="family-pin-edit">
        <button type="button" disabled={busy} onClick={()=>{setChangingPin(value=>!value);setPin("");}}><LockKeyhole size={15}/> {editing.locked?"Cambiar PIN":"Poner PIN"}</button>
+       {television&&editing.remembered&&<button type="button" disabled={busy} onClick={()=>void submit(async()=>{
+         await familyRequest("forget-profile",{profileId:editing.id});onChanged();
+       })}>Dejar de recordar el PIN</button>}
        {changingPin&&<label>{"PIN nuevo"}
          <input type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required value={pin}
            onChange={event=>setPin(event.target.value.replace(/\D/g,""))}/>

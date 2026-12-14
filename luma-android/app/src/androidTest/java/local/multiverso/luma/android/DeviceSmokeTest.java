@@ -32,7 +32,7 @@ public class DeviceSmokeTest {
         long start=SystemClock.elapsedRealtime();
         app.io.execute(()->{
             try{
-                if(early)api.startEpisode(request,first::complete);
+                if(early)api.startPlayback(request,first::complete);
                 else first.complete(api.handle("POST",android.net.Uri.parse("/api/resolve"),request) instanceof org.json.JSONObject result
                     ?result.getJSONArray("sources"):new org.json.JSONArray());
             }catch(Exception error){first.completeExceptionally(error);}
@@ -201,9 +201,12 @@ public class DeviceSmokeTest {
                 player.onActivity(screen->assertTrue(
                     findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP);
-                player.onActivity(screen->assertTrue("Arriba debe enfocar la línea de tiempo",
-                    screen.getCurrentFocus() instanceof android.widget.SeekBar));
-                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+                player.onActivity(screen->{
+                    var timeline=findControl(screen.findViewById(android.R.id.content),"Posición de reproducción");
+                    assertTrue(timeline instanceof android.widget.ProgressBar && !(timeline instanceof android.widget.SeekBar));
+                    assertFalse(timeline.isFocusable());
+                    assertFalse(timeline.hasFocus());
+                });
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
                 player.onActivity(screen->assertTrue("Derecha debe enfocar el acceso directo a Audio",
                     screen.getCurrentFocus() instanceof android.widget.ImageButton icon

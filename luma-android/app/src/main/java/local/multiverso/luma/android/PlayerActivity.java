@@ -43,7 +43,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private LinearLayout tvHeading;
     private PlayerControls.Icon lock, playButton, muteButton;
     private View episodesButton;
-    private SeekBar timeline;
+    private ProgressBar timeline;
     private View countdown;
     private Dialog activeMenu;
     private Dialog roomChatDialog;
@@ -288,30 +288,26 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         timeline.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x88ffffff));
         timeline.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x45ffffff));
-        if(television){
-            timeline.setId(View.generateViewId());
-            timeline.setOnFocusChangeListener((view,focused)->{
-                if(focused)scheduleHide();
-            });
-        }else timeline.setThumb(PlayerControls.shape(this,Color.TRANSPARENT,0));
-        timeline.setSplitTrack(false);
         timeline.setPadding(dp(television?13:8),0,dp(television?13:8),0);
-        timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            @Override public void onStartTrackingTouch(SeekBar bar){scrubbing=true;handler.removeCallbacks(hideControls);}
-            @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
-                if(!user||player==null||player.getDuration()<=0)return;
-                if(television)bar.invalidate();
-                long position=player.getDuration()*value/1000;
-                updateClock(position);
-                if(!scrubbing&&player.isCurrentMediaItemSeekable())player.seekTo(position);
-            }
-            @Override public void onStopTrackingTouch(SeekBar bar){
-                scrubbing=false;
-                if(player!=null&&player.isCurrentMediaItemSeekable()&&player.getDuration()>0)
-                    player.seekTo(player.getDuration()*bar.getProgress()/1000);
-                scheduleHide();
-            }
-        });
+        if(timeline instanceof SeekBar seekBar){
+            seekBar.setThumb(PlayerControls.shape(this,Color.TRANSPARENT,0));
+            seekBar.setSplitTrack(false);
+            seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                @Override public void onStartTrackingTouch(SeekBar bar){scrubbing=true;handler.removeCallbacks(hideControls);}
+                @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
+                    if(!user||player==null||player.getDuration()<=0)return;
+                    long position=player.getDuration()*value/1000;
+                    updateClock(position);
+                    if(!scrubbing&&player.isCurrentMediaItemSeekable())player.seekTo(position);
+                }
+                @Override public void onStopTrackingTouch(SeekBar bar){
+                    scrubbing=false;
+                    if(player!=null&&player.getDuration()>0&&player.isCurrentMediaItemSeekable())
+                        player.seekTo(player.getDuration()*bar.getProgress()/1000);
+                    scheduleHide();
+                }
+            });
+        }
         transport.addView(timeline,new LinearLayout.LayoutParams(-1,dp(television?32:30)));
         toolbar=new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
@@ -323,8 +319,6 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             icon(primaryControls,"pause","Pausar",this::togglePlayback);
         if(television){
             playButton.setId(View.generateViewId());
-            playButton.setNextFocusUpId(timeline.getId());
-            timeline.setNextFocusDownId(playButton.getId());
             PlayerControls.pressable(playButton,0x48242426,23);
         }else{
             icon(primaryControls,"rewind","Retroceder 10 segundos",()->seekBy(-10000));
@@ -475,7 +469,6 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private PlayerControls.Icon tvIcon(LinearLayout row,String icon,String label,Runnable action){
         var button=new PlayerControls.Icon(this,icon,label,action);
-        button.setNextFocusUpId(timeline.getId());
         var layout=new LinearLayout.LayoutParams(dp(46),dp(46));
         if(row==secondaryControls)layout.setMarginStart(dp(4));
         row.addView(button,layout);
@@ -562,27 +555,26 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                     return captureTvKey(key);
                 }
                 case KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if((!controlsVisible&&!shortcutFocused)||timeline.hasFocus()){
+                    if((!controlsVisible&&!shortcutFocused)||tvCapturedKey==key){
                         previewTvSeek(key==KeyEvent.KEYCODE_DPAD_LEFT?-tvSeekStep(event):tvSeekStep(event));
                         return captureTvKey(key);
                     }
                 }
                 case KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN -> {
                     View shortcut=skip.isShown()?skip:next.isShown()?next:null;
-                    if(key==KeyEvent.KEYCODE_DPAD_UP&&shortcut!=null&&!shortcutFocused&&
-                        (!controlsVisible||timeline.hasFocus())){
+                    if(key==KeyEvent.KEYCODE_DPAD_UP&&shortcut!=null&&!shortcutFocused){
                         shortcut.requestFocus();
                         scheduleHide();
                         return captureTvKey(key);
                     }
                     if(!controlsVisible){
-                        revealTvControls(key==KeyEvent.KEYCODE_DPAD_UP?timeline:playButton);
+                        revealTvControls(playButton);
                         return captureTvKey(key);
                     }
                 }
                 case KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER -> {
                     if(event.getRepeatCount()>0)return true;
-                    if((!controlsVisible&&!shortcutFocused)||timeline.hasFocus()){
+                    if(!controlsVisible&&!shortcutFocused){
                         if(tvSeekPosition!=C.TIME_UNSET)finishTvSeek();
                         else togglePlayback();
                         revealTvControls(playButton);
@@ -615,7 +607,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             revealTvControls(playButton);
             return;
         }
-        revealTvControls(timeline);
+        if(!controlsVisible)revealTvControls(playButton);
         if(tvSeekPosition==C.TIME_UNSET)tvSeekOrigin=player.getCurrentPosition();
         long base=tvSeekPosition==C.TIME_UNSET?tvSeekOrigin:tvSeekPosition;
         tvSeekPosition=Math.max(0,Math.min(player.getDuration(),base+by));
@@ -833,7 +825,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             loading.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);player.prepare();
             if(autoplay){
                 boolean fallback=hasAlternative();
-                handler.postDelayed(startupTimeout,current==null?(fallback?7500:11000):(fallback?15000:25000));
+                handler.postDelayed(startupTimeout,current==null?(fallback?(television?5500:7500):11000):(fallback?15000:25000));
             }
         }catch(Exception invalid){recover(position,autoplay);}
     }
@@ -988,7 +980,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             if(controlsVisible&&!scrubbing&&tvSeekPosition==C.TIME_UNSET){
                 long duration=player.getDuration();
                 long position=player.getCurrentPosition();
-                timeline.setEnabled(player.isCurrentMediaItemSeekable()&&duration>0);
+                if(!television)timeline.setEnabled(player.isCurrentMediaItemSeekable()&&duration>0);
                 timeline.setProgress(duration>0?(int)(1000*position/duration):0);
                 timeline.setSecondaryProgress(duration>0?(int)(1000*player.getBufferedPosition()/duration):0);
                 updateClock(position);

@@ -3,18 +3,18 @@ package local.multiverso.luma.android;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.widget.SeekBar;
+import android.widget.ProgressBar;
 
-/** TV ruler with native seek accessibility and a shape that reads from the sofa. */
+/** Read-only elapsed and buffered progress for the TV transport. */
 @android.annotation.SuppressLint("AppCompatCustomView")
-final class TvTimeline extends SeekBar {
+final class TvTimeline extends ProgressBar {
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
 
     TvTimeline(Context context){
-        super(context);
+        super(context,null,android.R.attr.progressBarStyleHorizontal);
         density=getResources().getDisplayMetrics().density;
-        setThumb(null);
+        setFocusable(false);
         setBackground(null);
     }
 
@@ -23,22 +23,14 @@ final class TvTimeline extends SeekBar {
         float right=getWidth()-getPaddingRight();
         if(right<=left)return;
         float center=getHeight()/2f;
-        boolean focused=hasFocus()&&isEnabled();
-        float half=density*(focused?3.5f:2.5f);
+        float half=density*2.5f;
         float maximum=Math.max(1,getMax());
         float played=left+(right-left)*getProgress()/maximum;
         float cached=left+(right-left)*Math.max(getProgress(),getSecondaryProgress())/maximum;
         segment(canvas,left,right,center,half,0x4cffffff);
         segment(canvas,left,cached,center,half,0x75ffffff);
         segment(canvas,left,played,center,half,0xfffafafa);
-        if(isEnabled()){
-            if(focused){
-                ink.setColor(0x35ffffff);
-                canvas.drawCircle(played,center,11*density,ink);
-            }
-            ink.setColor(0xffffffff);
-            canvas.drawCircle(played,center,(focused?6.5f:4.5f)*density,ink);
-        }
+
     }
 
     private void segment(Canvas canvas,float left,float right,float center,float half,int color){

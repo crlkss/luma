@@ -256,21 +256,29 @@ final class MobileProviders {
                 found.put(source);
             }
         }
-        if(early!=null && offerEpisode(found,body,leadingPriority,early))early=null;
+        if(early!=null && offerDirect(found,body,leadingPriority,true,early))early=null;
         if (!tasks.isEmpty()) {
             var complete=new ExecutorCompletionService<JSONArray>(providers);
             var pending=new ArrayList<Future<JSONArray>>();
             for(var task:tasks)pending.add(complete.submit(task));
             long deadline=android.os.SystemClock.elapsedRealtime()+5500;
+            long fastStart=early!=null&&hasDirect(found)?android.os.SystemClock.elapsedRealtime()+450:Long.MAX_VALUE;
             Set<String> playableOrigins=new HashSet<>();
             Set<String> preferredOrigins=new HashSet<>();
             for(int i=0;i<found.length();i++)playableOrigins.add(found.getJSONObject(i).optString("providerId"));
             try{
-                for(int checked=0;checked<tasks.size();checked++){
-                    long remaining=deadline-android.os.SystemClock.elapsedRealtime();
+                int checked=0;
+                while(checked<tasks.size()){
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(early!=null&&now>=fastStart){
+                        fastStart=Long.MAX_VALUE;
+                        if(offerDirect(found,body,leadingPriority,false,early))early=null;
+                    }
+                    long remaining=Math.min(deadline,early==null?Long.MAX_VALUE:fastStart)-now;
                     if(remaining<=0)break;
                     Future<JSONArray> job=complete.poll(remaining,TimeUnit.MILLISECONDS);
-                    if(job==null)break;
+                    if(job==null)continue;
+                    checked++;
                     try {
                         JSONArray candidates=job.get();
                         for(int i=0;i<candidates.length();i++){
@@ -281,7 +289,11 @@ final class MobileProviders {
                                 if(hasPreferredAudio(source, preferredLanguage)) preferredOrigins.add(source.optString("providerId"));
                             }
                         }
-                        if(early!=null && offerEpisode(candidates,body,leadingPriority,early))early=null;
+                        if(early!=null){
+                            if(offerDirect(candidates,body,leadingPriority,true,early))early=null;
+                            else if(fastStart==Long.MAX_VALUE&&hasDirect(candidates))
+                                fastStart=android.os.SystemClock.elapsedRealtime()+450;
+                        }
                         if(preferredOrigins.size()>=2)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+600);
                         else if(playableOrigins.size()>=3)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+1000);
                     }catch(ExecutionException|CancellationException ignored){}
@@ -293,16 +305,25 @@ final class MobileProviders {
         return rank(found,body);
     }
 
-    private boolean offerEpisode(JSONArray rows,JSONObject body,int leadingPriority,EarlySources early) throws Exception {
+    private static boolean hasDirect(JSONArray options){
+        for(int i=0;i<options.length();i++){
+            JSONObject item=options.optJSONObject(i);
+            if(item!=null&&!"torrent".equals(item.optString("kind"))&&item.optString("url").startsWith("https://"))return true;
+        }
+        return false;
+    }
+
+    private boolean offerDirect(JSONArray rows,JSONObject body,int leadingPriority,boolean preferred,EarlySources early) throws Exception {
         String language=body.optString("preferredLanguage");
         var eligible=new JSONArray();
         for(int i=0;i<rows.length();i++){
             JSONObject row=rows.getJSONObject(i);
             int quality=row.optInt("quality");
-            if("torrent".equals(row.optString("kind"))||quality<720||quality>body.optInt("maxQuality",1080)||
-                row.optInt("priority")<leadingPriority||!row.optString("url").startsWith("https://")||
-                (!language.isBlank()&&!hasPreferredAudio(row,language)))continue;
-            if(row.has("filename") && new JSONArray("["+app.core().call("wrong-episode",row.optString("filename"),
+            if("torrent".equals(row.optString("kind"))||!row.optString("url").startsWith("https://")||
+                quality>body.optInt("maxQuality",1080)||quality>0&&quality<720)continue;
+            if(preferred&&(quality==0||row.optInt("priority")<leadingPriority||
+                !language.isBlank()&&!hasPreferredAudio(row,language)))continue;
+            if(body.optInt("episode")>0&&row.has("filename") && new JSONArray("["+app.core().call("wrong-episode",row.optString("filename"),
                 body.optInt("season"),body.optInt("episode"))+"]").optBoolean(0))continue;
             PlaybackHealth.read(app.store,row);
             JSONObject health=row.optJSONObject("playbackHealth");

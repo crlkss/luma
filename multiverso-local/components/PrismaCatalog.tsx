@@ -193,15 +193,19 @@ export function PrismaSpotlight(props: SpotlightProps) {
       })}
     </div>
     {position&&position.total>1&&<div className="prisma-spotlight-progress" role="group" aria-label="Portadas destacadas">
-      {Array.from({length:position.total},(_,index)=><button key={index} type="button"
-        aria-label={`Ver portada ${index+1} de ${position.total}`} aria-current={index===displayedIndex?"true":undefined}
-        className={index===displayedIndex?"is-current":index<(displayedIndex??0)?"is-past":""}
-        onClick={()=>position.select(index)}>
-        <span className="prisma-spotlight-marker">
-          {index===displayedIndex&&autoRotate&&!reducedMotion&&<i className={paused||!pageVisible?"is-paused":""}
+      {Array.from({length:position.total},(_,index)=>{
+        const current=index===displayedIndex;
+        const className=current?"is-current":index<(displayedIndex??0)?"is-past":"";
+        const marker=<span className="prisma-spotlight-marker">
+          {current&&autoRotate&&!reducedMotion&&<i className={paused||!pageVisible?"is-paused":""}
             onAnimationEnd={()=>{if(!waiting)position.next();}}/>}
-        </span>
-      </button>)}
+        </span>;
+        const label=`Portada ${index+1} de ${position.total}`;
+        return television?<span key={index} className={`prisma-spotlight-status ${className}`}
+          aria-label={label} aria-current={current||undefined}>{marker}</span>:
+          <button key={index} type="button" aria-label={`Ver ${label.toLowerCase()}`} aria-current={current||undefined}
+            className={className} onClick={()=>position.select(index)}>{marker}</button>;
+      })}
     </div>}
   </section>;
 }

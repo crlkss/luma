@@ -68,3 +68,7 @@ Con esos componentes disponibles, ejecuta `npm run desktop:package`.
 Las versiones de Windows sin certificado muestran el aviso de actualización
 y abren GitHub para su instalación manual. Las compilaciones con instalación
 automática requieren el canal firmado descrito en la guía.
+
+## Luma Web
+
+La [edición web de Luma](https://crlkss.github.io/luma/) comparte la interfaz de Android y se puede añadir a la pantalla de inicio desde Safari. Consulta la [guía de compilación y publicación](luma-web/README.md).

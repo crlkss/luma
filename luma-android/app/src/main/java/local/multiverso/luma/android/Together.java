@@ -27,6 +27,11 @@ final class Together {
 
     String profile() { return prefs.getString("profile","local"); }
     boolean isUnlocked(String id) { return id.equals(unlockedProfile)&&id.equals(profile()); }
+    private static String rememberedKey(String id){return "remembered-pin:"+id;}
+    boolean isTelevision(){return television;}
+    boolean remembers(String id){return television&&vault.contains(rememberedKey(id));}
+    synchronized void forget(String id) throws Exception {vault.put(rememberedKey(id),"");}
+
     boolean connected() { return vault.contains("family-group")||vault.contains("group:"+profile()); }
     private String group() throws Exception {
         String group=vault.get("family-group");
@@ -62,7 +67,9 @@ final class Together {
             android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP|android.util.Base64.NO_PADDING);
     }
 
-    synchronized void login(String user,String pin) throws Exception {
+    synchronized void login(String user,String pin) throws Exception {login(user,pin,false);}
+
+    synchronized void login(String user,String pin,boolean remember) throws Exception {
         if (!user.matches("[a-z0-9_-]{3,32}") || !pin.matches("[0-9]{4}")) {
             throw new IllegalArgumentException("Usa tu nombre de usuario y un PIN de cuatro dígitos.");
         }
@@ -76,6 +83,7 @@ final class Together {
         prefs.edit().putString("profile",profile).putString("handle",user).apply();
         if(!television)refresh();
         unlockedProfile=profile;
+        if(television)vault.put(rememberedKey(profile),remember?pin:"");
     }
 
     synchronized void register(String name,String user,String pin) throws Exception {
@@ -111,6 +119,7 @@ final class Together {
 
     synchronized void logout() throws Exception {
         unlockedProfile="";
+        forget(profile());
         vault.put("session:"+profile(),"");
         vault.put("group:"+profile(),"");
         vault.put("family-group","");
@@ -144,11 +153,30 @@ final class Together {
         return values==null?new JSONArray():values;
     }
 
-    synchronized void unlock(String id,String pin) throws Exception {
+    synchronized void unlock(String id,String pin,boolean remember) throws Exception {
+        openWithPin(id,pin);
+        if(television)vault.put(rememberedKey(id),remember?pin:"");
+    }
+
+    synchronized void resume(String id) throws Exception {
+        if(!remembers(id)) throw new IllegalArgumentException("Escribe el PIN del perfil.");
+        if(isUnlocked(id))return;
+        final String pin;
+        try{pin=vault.get(rememberedKey(id));}
+        catch(Exception invalid){forget(id);throw new IllegalArgumentException("Vuelve a escribir tu PIN.");}
+        try{openWithPin(id,pin);}
+        catch(Net.RpcError refused){forget(id);throw refused;}
+    }
+
+    private void openWithPin(String id,String pin) throws Exception {
         if(!pin.matches("[0-9]{4,8}"))throw new IllegalArgumentException("Escribe el PIN del perfil.");
         String code=group();
         if(code.isBlank())throw new IllegalArgumentException("Inicia sesión con tu usuario y PIN.");
         JSONObject result=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","unlock").put("profileId",id).put("code",code).put("pin",pin));
+        if(!result.has("token")){
+            forget(id);
+            throw new IllegalArgumentException("El PIN del perfil cambió. Actualiza el perfil e inténtalo de nuevo.");
+        }
         vault.put("session:"+id,result.getString("token"));vault.put("group:"+id,code);
         prefs.edit().putString("profile",id).apply();
         if(!television)refresh();
@@ -160,6 +188,7 @@ final class Together {
         if(body.has("handle"))update.put("handle",body.getString("handle"));
         JSONObject result=request("edit",update);
         if(result.has("token"))vault.put("session:"+profile(),result.getString("token"));
+        if(remembers(profile()))vault.put(rememberedKey(profile()),body.getString("pin"));
         if(!body.getString("pin").isBlank())unlockedProfile=profile();
     }
 

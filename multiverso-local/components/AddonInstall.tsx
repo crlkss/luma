@@ -27,7 +27,7 @@ export default function AddonInstall({platform, install}: {
     <label>
       Enlace del complemento
       <input name="manifest" type="password" required maxLength={3000}
-        placeholder="https://…/manifest.json" autoComplete="off" spellCheck={false}/>
+        placeholder="https://…/manifest.json" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}/>
     </label>
     <button type="submit" className="btn primary" disabled={saving}><Plus size={16}/>
       {saving?"Verificando…":"Añadir y activar"}

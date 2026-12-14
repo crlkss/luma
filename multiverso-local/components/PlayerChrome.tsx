@@ -64,7 +64,16 @@ export default function PlayerChrome({player,playKey,media,loading,title,overvie
  const valid=()=>player&&!player.isDisposed();
  const toggle=()=>{if(valid())player.paused()?player.play()?.catch(()=>setNotice("Pulsa reproducir para iniciar el vídeo.")):player.pause();};
  const seek=(offset:number)=>{if(valid())onSeek(Math.max(0,Math.min(player.duration()||0,player.currentTime()+offset)));};
- const fullscreen=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.current?.closest("dialog")?.requestFullscreen();}catch{setNotice("Este navegador no permite pantalla completa.");}};
+ const fullscreen=async()=>{
+   const dialog=root.current?.closest("dialog");
+   try{
+     if(document.fullscreenElement){await document.exitFullscreen();return;}
+     if(dialog?.requestFullscreen&&document.fullscreenEnabled){await dialog.requestFullscreen();return;}
+     const video=dialog?.querySelector("video") as (HTMLVideoElement & {webkitEnterFullscreen?:()=>void})|null|undefined;
+     if(video?.webkitEnterFullscreen){video.webkitEnterFullscreen();return;}
+   }catch{}
+   setNotice("Este navegador no permite pantalla completa.");
+ };
  const wake=()=>{setVisible(true);if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>setVisible(false),1500);};
  useEffect(()=>{if(!player)return;const update=()=>{if(player.isDisposed())return;const ranges=player.buffered();setState({paused:player.paused(),ended:player.ended()&&Number.isFinite(player.duration())&&player.duration()>0&&player.duration()-player.currentTime()<=2,waiting:player.seeking()||player.readyState()<3,time:player.currentTime()||0,duration:Number.isFinite(player.duration())?player.duration():0,buffer:ranges.length?ranges.end(ranges.length-1):0,volume:player.volume(),muted:player.muted(),rate:player.playbackRate()});};const events=["timeupdate","durationchange","progress","play","playing","pause","ended","seeking","seeked","waiting","volumechange","ratechange"];events.forEach(e=>player.on(e,update));update();return()=>{if(!player.isDisposed())events.forEach(e=>player.off(e,update));};},[player]);
  useEffect(()=>{const changed=()=>setFull(!!document.fullscreenElement);document.addEventListener("fullscreenchange",changed);return()=>document.removeEventListener("fullscreenchange",changed);},[]);

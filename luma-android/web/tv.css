@@ -160,12 +160,11 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button:active 
   inset: auto var(--prisma-gutter) clamp(14px, 3svh, 34px);
   gap: clamp(5px, .65vw, 12px);
 }
-.luma-tv .prisma-app .prisma-spotlight-progress > button {
-  flex: 1 1 0;
-  width: auto;
-  min-height: 42px;
-  border-radius: 8px;
-  transition: background-color 150ms ease;
+.luma-tv .prisma-app .prisma-spotlight-progress > .prisma-spotlight-status {
+  display:grid;
+  align-items:center;
+  flex:1 1 0;
+  min-height: 16px;
 }
 .luma-tv .prisma-app .prisma-spotlight-marker {
   margin-inline: 0;
@@ -174,9 +173,9 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button:active 
   box-shadow: none;
   scale: none;
 }
-.luma-tv .prisma-app .prisma-spotlight-progress > button.is-past .prisma-spotlight-marker { background: #ffffff91; }
-.luma-tv .prisma-app .prisma-spotlight-progress > button:is(.is-current,:focus) .prisma-spotlight-marker { background: #fff; }
-.luma-tv .prisma-app .prisma-spotlight-progress > button:focus { background: #ffffff22; }
+.luma-tv .prisma-app .prisma-spotlight-progress > .prisma-spotlight-status.is-past .prisma-spotlight-marker { background: #ffffff91; }
+.luma-tv .prisma-app .prisma-spotlight-progress > .prisma-spotlight-status.is-current .prisma-spotlight-marker { background: #ffffff80; }
+
 .luma-tv .prisma-app .prisma-cinema-shelves header h2 {
   font-size: clamp(21px, 2.15vw, 34px);
 }
@@ -624,7 +623,7 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   .luma-tv dialog.modal.detail-shell[open]:not(.menu-leaving) { animation: none; }
   html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button,
   .luma-tv dialog.modal.detail-shell .detail-actions > button,
-  .luma-tv .prisma-app .prisma-spotlight-progress > button { transition: none; scale: 1; }
+  .luma-tv .prisma-app .prisma-spotlight-progress > .prisma-spotlight-status { transition: none; scale: 1; }
 }
 .luma-tv .tv-profile-diagnostic {
   position: fixed;
@@ -671,4 +670,19 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
     padding-bottom: 62px;
   }
   .luma-tv .prisma-spotlight-title .tile-title { min-height: clamp(30px, 8svh, 49px); }
+}
+
+.luma-tv label.profile-remember {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  margin:12px 0;
+  font-size:15px;
+}
+.luma-tv .profile-remember input[type=checkbox] {
+  width:24px;
+  height:24px;
+  margin:0;
+  accent-color:white;
 }

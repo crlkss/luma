@@ -120,7 +120,7 @@ final class MobileApi {
         return ok();
     }
 
-    void startEpisode(JSONObject body,MobileProviders.EarlySources send) throws Exception {
+    void startPlayback(JSONObject body,MobileProviders.EarlySources send) throws Exception {
         String key=body.getString("key");
         var complete=new CompletableFuture<JSONArray>();
         boolean[] offered={false};
@@ -301,6 +301,7 @@ final class MobileApi {
                 JSONObject member=remote.getJSONObject(i);
                 boolean protectedProfile=hasPin(member);
                 member.put("locked",protectedProfile)
+                    .put("remembered",protectedProfile&&app.together.remembers(member.getString("id")))
                     .put("needsPin",protectedProfile&&!app.together.isUnlocked(member.getString("id")));
                 local.put(member);
             }
@@ -345,7 +346,7 @@ final class MobileApi {
             case "create","join" -> {app.together.connect(action,body.optString("code",""));cacheRoster();}
             case "share" -> {return new JSONObject().put("code",app.together.invitation());}
             case "login" -> {
-                app.together.login(body.getString("handle"),body.getString("pin"));
+                app.together.login(body.getString("handle"),body.getString("pin"),body.optBoolean("remember"));
                 selected=app.together.profile();cacheRoster();
             }
             case "add" -> {
@@ -367,7 +368,17 @@ final class MobileApi {
             }
             case "unlock" -> {
                 selected=body.getString("profileId");
-                app.together.unlock(selected,body.getString("pin"));cacheRoster();
+                app.together.unlock(selected,body.getString("pin"),body.optBoolean("remember"));
+                if(!app.together.isTelevision())cacheRoster();
+            }
+            case "resume-profile" -> {
+                selected=body.getString("profileId");
+                app.together.resume(selected);
+            }
+            case "forget-profile" -> {
+                String id=body.getString("profileId");
+                if(!app.together.isUnlocked(id))throw new IllegalArgumentException("Abre primero el perfil.");
+                app.together.forget(id);
             }
             case "pin","claim" -> {
                 JSONObject profile=app.store.get("mobile-roster",app.together.profile());

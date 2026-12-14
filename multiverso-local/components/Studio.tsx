@@ -208,7 +208,7 @@ function WindowControls({standalone=false}:{standalone?:boolean}) {
   </div>;
 }
 
-export default function Studio() {
+export default function Studio({web=false}:{web?:boolean}={}) {
   const [settingsTab,setSettingsTab]=useState<"general"|"languages"|"sources"|"library">("general");
   const [sourceFilter,setSourceFilter]=useState("");
   const [prioritySaving,setPrioritySaving]=useState<Set<string>>(()=>new Set());
@@ -682,7 +682,7 @@ export default function Studio() {
       setFilter("Inicio");
       setHero(0);
       setSearch("");
-      if(push)history.pushState({},"",id?`?platform=${id}`:"/");
+      if(push)history.pushState({},"",id?`?platform=${id}`:location.pathname);
       window.scrollTo({top:0});
     };
     if(currentPlatform.current&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
@@ -900,7 +900,7 @@ export default function Studio() {
         ...updated.filter(item=>!old.some(source=>sameSource(source,item))),
       ];
       const onSources=(available:Source[])=>{
-        if(!desktop||requestVersion!==resolveVersion.current||signal.aborted||!available.length)return;
+        if((!desktop&&!web)||requestVersion!==resolveVersion.current||signal.aborted||!available.length)return;
         candidates=merge(candidates,available);
         if(!earlyStarted){earlyStarted=true;setOpeningPlayback(null);}
         setPlaying(prev=>prev?.key===key&&prev.sourcesPending?
@@ -1140,7 +1140,7 @@ export default function Studio() {
       `Quedan ${Math.ceil((leadProgress.duration-leadProgress.seconds)/60)} min`:null,
   ].filter(Boolean).join(" · "):undefined;
   const visibleProviders=providers.filter(p=>p.name.toLocaleLowerCase("es").includes(sourceFilter.trim().toLocaleLowerCase("es")));
-  const addonGroups=(["stremio","nuvio"] as const).map(platform=>{
+  const addonGroups=(["stremio","nuvio"] as const).filter(platform=>!web||platform==="stremio").map(platform=>{
     const includes=(p:ProviderConfig)=>(p.kind==="stremio"||p.kind==="nuvio-plugin")&&(p.addonPlatform??"stremio")===platform;
     return {platform, rows:visibleProviders.filter(includes),
       active:providers.filter(p=>includes(p)&&p.enabled&&p.url).length};
@@ -1205,9 +1205,9 @@ export default function Studio() {
     </div>;
   }
   function renderAddonCatalogs(rows:ProviderConfig[]){
-    const active = rows.filter(p=>p.kind==="stremio"&&p.enabled&&p.url);
+    const active = rows.filter(p=>p.kind==="stremio"&&p.enabled&&p.url&&(!web||p.addonCatalogs!==false));
     return active.length>0&&<details className="settings-add-source"><summary>Explorar catálogos</summary>
-      {active.map(p=><AddonBrowser key={p.id} provider={p}
+      {active.map(p=><AddonBrowser key={p.id} provider={p} openInLuma={web?media=>{setPanel(null);void open(media);}:undefined}
         onPlay={(media,sources,key,preferredSourceId)=>{
           setPanel(null);
           setPlaying({media,sources,key,preferredSourceId});
@@ -1394,7 +1394,7 @@ export default function Studio() {
         <div className="minimal-home">
           <main className={homeTab==="home"?"prisma-cinema-main":`minimal-main${homeTab==="history"?" history-main":homeTab==="list"?" watchlist-main":""}`}>
             {homeTab==="home"?<>
-              {lead&&<PrismaSpotlight media={lead} meta={leadMeta} overview={leadProgress?.media.playbackEpisode?.overview} autoRotate={!television}
+              {lead&&<PrismaSpotlight media={lead} meta={leadMeta} overview={leadProgress?.media.playbackEpisode?.overview} autoRotate
                 suspended={!!(selected||panel||playing||openingPlayback)}
                 label={television&&lead.type==="tv"?"Ver serie":leadProgress?isFinished(leadProgress,"tv")?"Siguiente episodio":"Continuar":"Reproducir"}
                 onPlay={()=>television&&lead.type==="tv"?void open(lead):leadProgress?playHistory(leadProgress):void resolve(lead)}
@@ -1573,7 +1573,7 @@ export default function Studio() {
           <div className="library-content">
             {library.length > 0 ? (
               <Shelf
-                title="Videos propios"
+                title={web?"Cine abierto y videos propios":"Videos propios"}
                 items={library}
                 onOpen={(m) => {
                   setPanel(null);
@@ -1689,7 +1689,8 @@ export default function Studio() {
           </nav>
           <div className="settings-scroll" ref={settingsBody}>
           <section className="settings-section" id="settings-general" hidden={settingsTab!=="general"}>
-          {!television && <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)} update={lumaUpdate}/>}
+          {!television && !web && <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)} update={lumaUpdate}/>}
+          {web&&<p className="web-capabilities">En iPhone y iPad, abre Compartir en Safari y toca «Añadir a pantalla de inicio».</p>}
           <h3>Experiencia</h3>
           <section className="prisma-appearance" aria-labelledby="prisma-appearance-heading">
             <div>
@@ -1707,7 +1708,7 @@ export default function Studio() {
               localStorage.setItem("prisma:sound-effects",enabled?"on":"off");
             }}/>
           </label>
-          <LumaDiscordSetting/>
+          {!web&&<LumaDiscordSetting/>}
           <div className="prisma-settings-links">
             <button className="secondary" onClick={()=>setSetupGuide(true)}><Link2 size={16}/> Asistente de configuración</button>
             <button className="secondary" onClick={()=>setPanel("library")}><FolderOpen size={16}/> Mi biblioteca</button>
@@ -1758,12 +1759,13 @@ export default function Studio() {
             <TrackSettingsForm key={profile} profile={profile}/>
           </section>
           <section className="settings-section" id="settings-library" hidden={settingsTab!=="library"}>
-            <LumaLibrarySetting progress={progress}/>
+            <LumaLibrarySetting progress={progress} web={web}/>
           </section>
           <section className="settings-section" id="settings-sources" hidden={settingsTab!=="sources"}>
           <div className="settings-sources-header"><h3>Conectores</h3>
             <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar conectores" placeholder="Filtrar conectores" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
           </div>
+          {web&&<p className="web-capabilities">Pega el enlace de Stremio de tu proveedor. Luma consulta los complementos activos al buscar fuentes. La reproducción web necesita enlaces directos HTTPS.</p>}
           <p className="muted">Ajusta la prioridad de cada fuente. Un número mayor favorece las fuentes comparables con buena respuesta.</p>
           {nuve&&<div className="tv-nuve-setting">
             <div><strong>Nuve+</strong><small>{nuve.enabled&&nuve.url?"Activo":nuve.url?"En pausa":"Sin conectar"}</small></div>
@@ -1779,7 +1781,7 @@ export default function Studio() {
                 setConnectorEditor(provider);
               }}><Link2 size={17}/> {provider.name==="AIOStreams"?"Vincular Debrid":"Conectar Primer Latino"}</button>)}
           </div>
-          {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group">
+          {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group" open={web||undefined}>
             <summary><span>Complementos {platform==="nuvio"?"Nuvio":"Stremio"}</span><small>{active} {active===1?"activo":"activos"}</small></summary>
             <div className="settings-addon-body">
               <AddonInstall platform={platform} install={installAddon}/>
@@ -1829,10 +1831,10 @@ export default function Studio() {
                 Tipo
                 <select name="kind">
                   <option value="direct">HTTP / HTTPS directo</option>
-                  <option value="prowlarr">Prowlarr · servidor propio</option>
-                  <option value="catalog-http">Catálogo HTTP autorizado</option>
-                  <option value="realdebrid">Real-Debrid · enlace</option>
-                  <option value="alldebrid">AllDebrid · enlace</option>
+                  {!web&&<option value="prowlarr">Prowlarr · servidor propio</option>}
+                  {!web&&<option value="catalog-http">Catálogo HTTP autorizado</option>}
+                  {!web&&<option value="realdebrid">Real-Debrid · enlace</option>}
+                  {!web&&<option value="alldebrid">AllDebrid · enlace</option>}
                 </select>
               </label>
             </div>

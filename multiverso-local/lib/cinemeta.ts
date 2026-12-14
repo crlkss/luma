@@ -1,80 +1,18 @@
 import { cached } from "./db";
 import {gatewayRead,gatewayStatus} from "./catalog-gateway";
 import { enrichTvdbEpisodes, tvdbDetail } from "./tvdb";
-import type { Episode, Media } from "./types";
+import type { Media } from "./types";
+import {cinemetaImdb, cinemetaArtwork as artwork, normalizeCinemeta as normalize,
+  cinemetaFacets as facets, cinemetaEpisodes as episodes, stremioType, type CinemetaItem as Meta} from "./cinemeta-format";
 
 const root = "https://v3-cinemeta.strem.io";
-const imdbBase = 100_000_000_000;
 const catalogSize = 50;
 const searchSize = 20;
 const imdbPattern = /^tt\d{7,10}$/;
-
-type Video = { id?: string; name?: string; season: number; episode: number; description?: string; thumbnail?: string; released?: string; runtime?: string };
-type Meta = {
-  id: string; name: string; description?: string; year?: string; releaseInfo?: string;
-  poster?: string; background?: string; logo?: string; imdbRating?: string;
-  runtime?: string; country?: string; genres?: string[]; cast?: string[]; director?: string[];
-  trailers?: {source?:string;type?:string}[];
-  adult?: boolean; videos?: Video[]; moviedb_id?: number | string;
-};
-
-const genreIds: Record<string, number> = {
-  Action: 28, Adventure: 12, Animation: 16, Biography: 36, Comedy: 35,
-  Crime: 80, Documentary: 99, Drama: 18, Family: 10751, Fantasy: 14,
-  History: 36, Horror: 27, Mystery: 9648, Romance: 10749, "Sci-Fi": 878,
-  Thriller: 53, War: 10752, Western: 37,
-};
-const facets: Record<string, string> = {
-  "Acción": "Action", "Aventura": "Adventure", "Animación": "Animation", "Anime": "Animation",
-  "Crimen": "Crime", "Ciencia ficción": "Sci-Fi", "Comedia": "Comedy",
-  "Documentales": "Documentary", "Drama": "Drama", "Familia": "Family",
-  "Fantasía": "Fantasy", "Giros inesperados": "Thriller", "Misterio": "Mystery",
-  "Realidades extrañas": "Sci-Fi", "Romance": "Romance", "Suspenso": "Thriller",
-  "Terror": "Horror",
-};
 const curated = ["Historias reales", "De temporada", "K-dramas"];
 const pending = new Map<string, Promise<unknown>>();
-const stremioType = (type: Media["type"]) => type === "tv" ? "series" : "movie";
 
-export function cinemetaImdb(id: number) {
-  if (!Number.isSafeInteger(id) || id <= imdbBase || id >= imdbBase + 10_000_000_000) return null;
-  return `tt${String(id - imdbBase).padStart(7, "0")}`;
-}
-
-function artwork(value?: string) {
-  if (typeof value !== "string") return "";
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
-  } catch { return ""; }
-}
-
-function genreId(genre: string, type: Media["type"]) {
-  if (type === "tv") {
-    if (genre === "Action" || genre === "Adventure") return 10759;
-    if (genre === "Sci-Fi" || genre === "Fantasy") return 10765;
-  }
-  return genreIds[genre];
-}
-
-function normalize(meta: Meta, type: Media["type"]): Media | undefined {
-  if (!imdbPattern.test(meta?.id) || !meta.name || meta.adult || meta.genres?.includes("Adult")) return;
-  return {
-    id: imdbBase + Number(meta.id.slice(2)),
-    imdb: meta.id,
-    type,
-    title: meta.name,
-    overview: meta.description || "",
-    poster: artwork(meta.poster),
-    backdrop: artwork(meta.background),
-    year: String(meta.year || meta.releaseInfo || "").slice(0, 4),
-    rating: Number(meta.imdbRating) || 0,
-    runtime: parseInt(meta.runtime || "", 10) || undefined,
-    genres: [...new Set(meta.genres?.map(genre => genreId(genre, type)).filter(Boolean))],
-    cast: meta.cast?.slice(0, 12),
-    directors: meta.director || undefined,
-  };
-}
+export {cinemetaImdb} from "./cinemeta-format";
 
 async function get<T>(resource: string, ttl: number, validate: (value: T) => boolean): Promise<T> {
   const existing = pending.get(resource);
@@ -114,24 +52,6 @@ export async function cinemetaTrailer(type: Media["type"], imdb: string) {
   const { trailers } = await meta(type, imdb);
   return Array.isArray(trailers) ? trailers.find(item =>
     item?.type === "Trailer" && /^[\w-]{11}$/.test(item.source || ""))?.source : undefined;
-}
-
-function episodes(item: Meta) {
-  return [...new Map((item.videos || []).flatMap((video): [string, Episode][] => {
-    const { season, episode } = video;
-    if (!Number.isSafeInteger(season) || season < 0 || !Number.isSafeInteger(episode) || episode <= 0) return [];
-    return [[`${season}:${episode}`, {
-      id: season * 100_000 + episode,
-      name: video.name || `Episodio ${episode}`,
-      episode_number: episode,
-      season_number: season,
-      overview: video.description || "",
-      still_path: null,
-      thumbnail: artwork(video.thumbnail) || undefined,
-      air_date: video.released?.slice(0, 10),
-      runtime: parseInt(video.runtime || "", 10) || undefined,
-    }]];
-  })).values()].sort((a,b) => a.season_number - b.season_number || a.episode_number - b.episode_number);
 }
 
 export async function cinemetaDetail(type: Media["type"], imdb: string, id?: number) {

@@ -1,0 +1,109 @@
+import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCinemeta,stremioType,type CinemetaItem} from "@/lib/cinemeta-format";
+import type {Media} from "@/lib/types";
+
+type Snapshot = {library:Media[];platforms:Record<string,Media[]>};
+const endpoint = "https://v3-cinemeta.strem.io/";
+const normalize = (value:string) => value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
+const cached = new Map<string,{until:number;data:unknown}>();
+
+export function browserCatalog(fetcher:typeof fetch) {
+  let snapshot:Promise<Snapshot>|undefined;
+  async function readSnapshot() {
+    return snapshot ??= fetcher(import.meta.env.BASE_URL+"catalog-snapshot.json")
+      .then(response=>{if(!response.ok)throw Error("Biblioteca no disponible.");return response.json() as Promise<Snapshot>;})
+      .catch(error=>{snapshot=undefined;throw error;});
+  }
+  async function cine<T>(path:string, signal:AbortSignal):Promise<T> {
+    const hit=cached.get(path);
+    if(hit&&hit.until>Date.now())return hit.data as T;
+    const response=await fetcher(endpoint+path+".json",{signal,credentials:"omit"});
+    if(!response.ok)throw Error("No se pudo consultar el catálogo. Intenta de nuevo.");
+    const data=await response.json();
+    if(cached.size>=160)cached.delete(cached.keys().next().value!);
+    cached.set(path,{data,until:Date.now()+900_000});
+    return data;
+  }
+  const meta = (type:Media["type"], imdb:string, signal:AbortSignal) =>
+    cine<{meta:CinemetaItem}>(`meta/${stremioType(type)}/${imdb}`,signal).then(data=>data.meta);
+  async function list(type:Media["type"], collection:string, extra:string, signal:AbortSignal) {
+    const result=await cine<{metas:CinemetaItem[]}>(`catalog/${stremioType(type)}/${collection}${extra?"/"+extra:""}`,signal);
+    return Array.isArray(result.metas)?result.metas:[];
+  }
+  const rows=(metas:CinemetaItem[],type:Media["type"])=>metas.flatMap(item=>normalizeCinemeta(item,type)??[]);
+  async function lookup(type:Media["type"],id:number,params:URLSearchParams,signal:AbortSignal){
+    const data=await readSnapshot().catch(()=>undefined);
+    const local=data?.library.find(item=>item.id===id&&item.type===type);
+    const seen=Object.values(data?.platforms??{}).flat().find(item=>item.id===id&&item.type===type);
+    const requestedImdb=params.get("imdb")??"";
+    let imdb=/^tt\d{7,10}$/.test(requestedImdb)?requestedImdb:cinemetaImdb(id)||local?.imdb;
+    if (!imdb && (seen || params.get("title"))) {
+      const query=seen?.originalTitle||seen?.title||params.get("title")||"";
+      const candidates=await list(type,"top",`search=${encodeURIComponent(query)}`,signal);
+      imdb=candidates.find(item=>normalize(item.name)===normalize(query)
+        && (!seen?.year||String(item.releaseInfo||item.year||"").startsWith(seen.year)))?.id;
+    }
+    const value=imdb?await meta(type,imdb,signal).catch(error=>{if((local||seen)&&!signal.aborted)return undefined;throw error;}):undefined;
+    if (!value && !local && !seen)throw Error("No se encontró la ficha del título.");
+    return {value,local,seen};
+  }
+  return {
+    async library(){return (await readSnapshot()).library;},
+    clear(){cached.clear();snapshot=undefined;},
+    async discovery(type:Media["type"],page:number,facet:string,signal:AbortSignal) {
+      const genre = cinemetaFacets[facet];
+      const selected=facet==="Mejor valoradas"?"imdbRating":facet==="Novedades populares"?"year":"top";
+      if(["Historias reales","De temporada","K-dramas"].includes(facet))return {items:[],totalPages:1,demo:false};
+      const extra=[selected==="year"?"genre="+new Date().getFullYear():genre?`genre=${encodeURIComponent(genre)}`:"",page>1?`skip=${(page-1)*50}`:""].filter(Boolean).join("&");
+      const metas=await list(type,selected,extra,signal);
+      const items=rows(facet==="Anime"?metas.filter(item=>/\bJapan\b/i.test(item.country||"")):metas,type);
+      return {items,totalPages:metas.length>=50?page+1:page,demo:false};
+    },
+    async platform(platform:string,type:Media["type"],page:number,facet:string,query:string){
+      const sort=facet==="Mejor valoradas"?"vote_average.desc":"popularity.desc";
+      const supported=["","Inicio","Mejor valoradas","Popular","Novedades populares","Series","Películas","Todas","Todos"];
+      const {platforms}=await readSnapshot();
+      const data=platforms[`${platform}:${type}:${sort}`]||[];
+      const items=page===1&&supported.includes(facet)?
+        data.filter(item=>!query||normalize(item.title).includes(normalize(query))):[];
+      return {items,totalPages:1,demo:false};
+    },
+    async search(query:string,page:number,signal:AbortSignal) {
+      if (page>1||query.trim().length<2) return {items:[],totalPages:1};
+      const local=(await readSnapshot().catch(()=>({library:[]}))).library
+        .filter(item=>normalize(item.title+" "+(item.originalTitle||"")).includes(normalize(query)));
+      const replies=await Promise.allSettled((["movie","tv"] as const).map(async type=>
+        rows(await list(type,"top",`search=${encodeURIComponent(query)}`,signal),type)));
+      if(replies.every(reply=>reply.status==="rejected")&&!local.length)throw Error("No hay conexión con el catálogo.");
+      const items=replies.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]);
+      const imdb=new Set(local.map(item=>item.imdb).filter(Boolean));
+      return {items:[...local,...items.filter(item=>!imdb.has(item.imdb))],totalPages:1};
+    },
+    async related(type:Media["type"],id:number,params:URLSearchParams,signal:AbortSignal){
+      const {value}=await lookup(type,id,params,signal);
+      const genre=value?.genres?.[0];
+      if(!genre)return [];
+      const suggestions=await list(type,"top",`genre=${encodeURIComponent(genre)}`,signal);
+      return rows(suggestions.filter(item=>item.id!==value?.id),type).slice(0,12);
+    },
+    async detail(type:Media["type"],id:number,params:URLSearchParams,signal:AbortSignal) {
+      const {value,local,seen}=await lookup(type,id,params,signal);
+      const base=value?normalizeCinemeta(value,type):undefined;
+      const episodes=value&&type==="tv"?cinemetaEpisodes(value):[];
+      const seasons=new Map<number,number>();
+      for(const episode of episodes)seasons.set(episode.season_number,(seasons.get(episode.season_number)||0)+1);
+      const seasonsList=Array.from(seasons,([season_number,episode_count])=>({season_number,episode_count,
+        name:season_number?`Temporada ${season_number}`:"Especiales"}));
+      return {...base,...seen,...local,id,imdb:base?.imdb||local?.imdb||seen?.imdb,
+        seasons:local?.seasons||seen?.seasons||(seasonsList.length?seasonsList:undefined)};
+    },
+    async season(id:number,season:number,params:URLSearchParams,signal:AbortSignal){
+      const {value,local}=await lookup("tv",id,params,signal);
+      const episodes=local?.episodes?.length&&season===1?local.episodes:value?cinemetaEpisodes(value):[];
+      return {episodes:episodes.filter(item=>item.season_number===season)};
+    },
+    async logo(type:Media["type"],id:number,params:URLSearchParams,signal:AbortSignal) {
+      const {value}=await lookup(type,id,params,signal);
+      return {logo:cinemetaArtwork(value?.logo)||null};
+    },
+  };
+}
