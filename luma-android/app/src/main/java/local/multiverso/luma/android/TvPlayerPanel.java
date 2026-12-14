@@ -19,8 +19,8 @@ final class TvPlayerPanel {
         LinearLayout panel=new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(activity,26),dp(activity,24),dp(activity,26),dp(activity,20));
-        var panelBackground=PlayerControls.shape(activity,0xff151517,24);
-        panelBackground.setStroke(dp(activity,1),0xff36363c);
+        var panelBackground=PlayerControls.shape(activity,0xff111113,24);
+        panelBackground.setStroke(dp(activity,1),0xff323237);
         panel.setBackground(panelBackground);
 
         TextView heading=PlayerControls.label(activity,title,26,true);
@@ -30,6 +30,11 @@ final class TvPlayerPanel {
         hint.setTextColor(0xffaeaeaf);
         hint.setPadding(0,dp(activity,5),0,dp(activity,16));
         panel.addView(hint);
+        View divider=new View(activity);
+        divider.setBackgroundColor(0xff303036);
+        var dividerParams=new LinearLayout.LayoutParams(-1,dp(activity,1));
+        dividerParams.bottomMargin=dp(activity,10);
+        panel.addView(divider,dividerParams);
 
         ListView list=new ListView(activity);
         list.setDivider(null);
@@ -37,9 +42,11 @@ final class TvPlayerPanel {
         list.setClipToPadding(false);
         list.setPadding(dp(activity,2),dp(activity,2),dp(activity,2),dp(activity,2));
         var selector=new StateListDrawable();
-        var focus=PlayerControls.shape(activity,0xff38383e,13);
+        var focus=PlayerControls.shape(activity,0xff2f2f35,14);
         focus.setStroke(dp(activity,2),Color.WHITE);
-        selector.addState(new int[]{android.R.attr.state_pressed},focus);
+        var pressed=PlayerControls.shape(activity,0xff414148,14);
+        pressed.setStroke(dp(activity,2),Color.WHITE);
+        selector.addState(new int[]{android.R.attr.state_pressed},pressed);
         selector.addState(new int[]{android.R.attr.state_focused},focus);
         selector.addState(new int[0],PlayerControls.shape(activity,Color.TRANSPARENT,13));
         list.setSelector(selector);
@@ -54,7 +61,7 @@ final class TvPlayerPanel {
         if(window==null)return dialog;
         window.setBackgroundDrawableResource(android.R.color.transparent);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(.28f);
+        window.setDimAmount(.42f);
         window.setWindowAnimations(0);
         window.getDecorView().setSystemUiVisibility(activity.getWindow().getDecorView().getSystemUiVisibility());
         dialog.show();
@@ -66,7 +73,7 @@ final class TvPlayerPanel {
         var attributes=window.getAttributes();
         attributes.x=dp(activity,24);
         window.setAttributes(attributes);
-        int panelHeight=dp(activity,105);
+        int panelHeight=dp(activity,118);
         for(var choice:options){
             panelHeight+=dp(activity,(choice.detail().isBlank()?60:92)+(choice.progress()>=0?7:0));
         }

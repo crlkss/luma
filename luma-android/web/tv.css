@@ -686,3 +686,29 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   margin:0;
   accent-color:white;
 }
+
+
+/* Readable from the sofa, with the same focus geometry as the player. */
+.luma-tv .prisma-nav-tools > button:focus,
+.luma-tv dialog.modal .detail-actions > button:focus {
+  box-shadow: 0 0 0 2px #f7f7f7, 0 4px 14px #0007;
+}
+.luma-tv .prisma-shelf-window .prisma-poster:focus {
+  box-shadow: 0 0 0 2px #f7f7f7, 0 10px 22px #0009;
+}
+.luma-tv .prisma-spotlight-content .prisma-spotlight-overview {
+  text-shadow: 0 2px 12px #000;
+}
+.luma-tv dialog.modal.detail-shell .detail-meta {
+  color: #e9e9ea;
+  font-variant-numeric: tabular-nums;
+}
+.luma-tv dialog.modal.detail-shell .episode:focus {
+  box-shadow: inset 0 0 0 2px #eee;
+  background: #29292e;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .luma-tv dialog.modal.detail-shell .episode {
+    transition: background-color 140ms ease, box-shadow 140ms ease;
+  }
+}

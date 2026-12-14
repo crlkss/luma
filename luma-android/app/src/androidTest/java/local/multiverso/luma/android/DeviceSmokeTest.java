@@ -16,6 +16,14 @@ public class DeviceSmokeTest {
         assertEquals("tt1748166",Catalog.encode("tt1748166"));
     }
 
+    @Test public void detectsShortNuveNoticeForAdvertisedFeature() throws Exception {
+        var feature=new org.json.JSONObject().put("provider","Nuve+").put("name","1080p · 1.25 GB");
+        assertTrue(PlayerActivity.nuveNotice(feature,14999));
+        assertFalse(PlayerActivity.nuveNotice(feature,1280000));
+        assertFalse(PlayerActivity.nuveNotice(new org.json.JSONObject().put("provider","Nuve+"),15000));
+        assertFalse(PlayerActivity.nuveNotice(new org.json.JSONObject().put("provider","Otra").put("name","1.25 GB"),15000));
+    }
+
     @Test public void coldSeriesFirstFrame() throws Exception {
         var args=InstrumentationRegistry.getArguments();
         if(!"true".equals(args.getString("liveMedia")))return;

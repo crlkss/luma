@@ -14,7 +14,11 @@ explorar su catálogo. Los servicios que requieren configuración personal apare
 como opciones editables. También puedes pegar un manifiesto HTTPS o un enlace
 `stremio://`. Los complementos activos que anuncian fuentes se consultan al
 reproducir. Los resultados reproducibles deben ofrecer video HTTPS compatible
-con el navegador, y la API del complemento debe permitir CORS. Los torrents, los scripts de
+con el navegador, y la API del complemento debe permitir CORS. Para enlaces
+Matroska de Nuve+ y otras fuentes HTTPS, Luma prepara fragmentos en el dispositivo
+cuando el navegador admite los códecs y la fuente permite leerlos por rangos.
+Si Nuve+ devuelve un aviso corto para una edición anunciada como larga, Luma
+continúa con otra fuente disponible. Los torrents, los scripts de
 Nuvio, el reproductor Media3 y los conectores de red local requieren una app
 nativa. El modo sin conexión abre la interfaz y permite acceder a datos locales.
 Ver videos, consultar el catálogo en vivo o sincronizar requiere conexión.
@@ -29,6 +33,7 @@ Instala las dependencias de los dos proyectos que comparte la PWA y crea una
 compilación estática.
 
 ```sh
+npm ci --prefix luma-web --ignore-scripts
 npm ci --prefix luma-android --ignore-scripts
 npm ci --prefix multiverso-local --ignore-scripts
 node luma-android/node_modules/vite/bin/vite.js build --config luma-web/vite.config.mjs

@@ -36,6 +36,10 @@ export function manifestUrl(value:unknown) {
   return url;
 }
 
+function isNuve(url:URL){
+  return url.hostname==="plus.nuvehub.app"||url.hostname.startsWith("plus.")&&url.hostname.endsWith(".nuvehub.app");
+}
+
 const stringList=(value:unknown):string[]|undefined=>Array.isArray(value)?value.filter(item=>typeof item==="string"):undefined;
 function declaredResources(value:unknown):AddonResource[] {
   if(!Array.isArray(value))throw Error("El servidor no devolvió un manifiesto Stremio válido.");
@@ -103,18 +107,22 @@ export function browserSources(fetcher:typeof fetch) {
     const {data}=await request(url,signal);
     if(resource!=="stream")return data;
     const entries=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
+    const nuve=isNuve(url);
     const sources=entries.flatMap((stream:any,index:number)=>{
       const address=httpsUrl(stream?.url);
-      if(!address || stream.behaviorHints?.proxyHeaders) return [];
+      const headers=stream?.behaviorHints?.proxyHeaders?.request;
+      if(!address||headers&&Object.keys(headers).length)return [];
       const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
       const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined);
-      // Stremio also marks browser-playable HLS and other non-MP4 formats with this flag.
-      if(stream.behaviorHints?.notWebReady && !format)return [];
+      const mkv=/\.mkv$/i.test(address.pathname)||/\.mkv$/i.test(filename||"");
+      const webPlayback=mkv?"matroska":nuve&&!format?"probe-matroska":undefined;
+      // Strictly preserve the provider URL. Signed Nuve URLs can hide the original container.
+      if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
       const quality=Number(name.match(/(480|720|1080|1440|2160)p/i)?.[1])||(/4K/i.test(name)?2160:undefined);
       return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:config.name,
-        providerId:config.id,priority:config.priority,quality,filename,subtitles:subtitleList(stream.subtitles),
+        providerId:config.id,priority:config.priority,quality,filename,webPlayback,subtitles:subtitleList(stream.subtitles),
         availability:"direct"} satisfies Source];
     });
     const message=entries.length&&!sources.length
@@ -180,6 +188,7 @@ export function browserSources(fetcher:typeof fetch) {
             const result=await addon(config,"stream",resourceType,videoId,signal);
             combined.push(...result.sources);
             if(result.message)errors.push({provider,message:result.message});
+            else if(!result.sources.length)errors.push({provider,message:"No encontró una edición para este título o episodio."});
             scheduleEarly();
           }catch(reason){
             if(!signal.aborted)errors.push({provider,message:reason instanceof Error?reason.message:"No se pudo consultar el complemento."});
@@ -189,6 +198,9 @@ export function browserSources(fetcher:typeof fetch) {
       } finally {
         if(earlyTimer)clearTimeout(earlyTimer);
       }
+    } else if(!combined.length&&providers.some(item=>item.enabled&&item.kind==="stremio"&&item.url&&
+       (!item.addonResources||item.addonResources.some(resource=>(typeof resource==="string"?resource:resource.name)==="stream")))){
+      errors.push({provider:"Catálogo",message:"Falta el identificador IMDb que usan las fuentes de este título."});
     }
     return {sources:ranked(),errors,done:true};
   }

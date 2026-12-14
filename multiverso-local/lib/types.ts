@@ -48,6 +48,7 @@ export type EpisodeNumbering = {
 };
 export type Source = {
   http?: import("./http-source.cjs").HttpSource;
+  webPlayback?: "matroska" | "probe-matroska";
   episodeNumbering?: EpisodeNumbering;
   operationId?: string;
   id: string;

@@ -26,7 +26,7 @@ export default defineConfig({
     resolveId(id, importer) {
       if (id === "virtual:luma-mobile-styles") return "\0"+id;
       if (id === "./Playback" && importer?.replaceAll("\\", "/").endsWith("/components/Studio.tsx"))
-        return path.join(shared, "components/Player.tsx");
+        return path.join(root,"WebPlayback.tsx");
     },
     load(id) {
       if (id === "\0virtual:luma-mobile-styles")
@@ -48,7 +48,10 @@ export default defineConfig({
       for (const file of ["manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png"])
         this.emitFile({type:"asset",fileName:file,source:fs.readFileSync(path.join(root,file))});
       this.emitFile({type:"asset",fileName:".nojekyll",source:""});
-      const files = Object.keys(bundle).filter(name => !name.endsWith(".map")&&!name.startsWith(".")).sort();
+      this.emitFile({type:"asset",fileName:"licenses/mediabunny.txt",
+        source:"Mediabunny 1.66.7 · https://github.com/Vanilagy/mediabunny/tree/v1.66.7\n\n"+
+          fs.readFileSync(path.join(root,"node_modules/mediabunny/LICENSE"),"utf8")});
+      const files = Object.keys(bundle).filter(name => !name.endsWith(".map")&&!name.startsWith(".")&&!name.startsWith("assets/remux-matroska-")).sort();
       const shell = ["./",...files,"prisma-mark.svg"];
       const worker = fs.readFileSync(path.join(root,"service-worker.js"),"utf8");
       const version = createHash("sha256").update(worker).update(JSON.stringify(files))

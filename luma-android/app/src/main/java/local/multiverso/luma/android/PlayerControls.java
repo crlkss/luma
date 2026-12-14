@@ -30,11 +30,12 @@ final class PlayerControls {
     static void pressable(View view, int color, int radius) {
         Context context = view.getContext();
         Drawable background=shape(context,color,radius);
-        if(context instanceof Activity activity&&activity.getIntent().getBooleanExtra("television",false)){
+        boolean television=context instanceof Activity activity&&activity.getIntent().getBooleanExtra("television",false);
+        if(television){
             view.setFocusable(true);
             boolean light=Color.alpha(color)>200&&Color.red(color)>210;
-            var focused=shape(context,light?color:0xd94c4c4c,radius);
-            focused.setStroke(dp(context,2),light?0xff404040:Color.WHITE);
+            var focused=shape(context,light?color:0xff38383e,radius);
+            focused.setStroke(dp(context,2),light?0xff404040:0xfff6f6f6);
             var states=new StateListDrawable();
             states.addState(new int[]{android.R.attr.state_focused},focused);
             states.addState(new int[0],background);
@@ -44,7 +45,8 @@ final class PlayerControls {
             background, shape(context, Color.WHITE, radius)));
         if(ValueAnimator.areAnimatorsEnabled()){
             var states=new android.animation.StateListAnimator();
-            states.addState(new int[]{android.R.attr.state_pressed},pressScale(.92f,65));
+            states.addState(new int[]{android.R.attr.state_pressed},pressScale(.94f,65));
+            if(television)states.addState(new int[]{android.R.attr.state_focused},pressScale(1.06f,145));
             states.addState(new int[0],pressScale(1f,150));
             view.setStateListAnimator(states);
         }

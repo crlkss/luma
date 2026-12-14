@@ -12,6 +12,8 @@ import {loadVideoJS} from "@/lib/videojs-loader";
 import {findSpanishSubtitle,isSpanishSubtitle,spanishTrack} from "./automatic-subtitles";
 import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import {subtitleVtt} from "@/lib/subtitles";
+import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
+import type {MediaAdapter} from "./media-adapter";
 import {usePartyPlayback,type PartyPlayback} from "./WatchParty";
 export default function Player({
   media,
@@ -21,6 +23,7 @@ export default function Player({
   resume,
   onClose,
   sourcesPending,
+  mediaAdapter,
   onProgress,
   episodeProgress,
   nextEpisode,
@@ -34,6 +37,7 @@ export default function Player({
   resume: number;
   preferredSourceId?: string;
   sourcesPending?: boolean;
+  mediaAdapter?: MediaAdapter;
   nuvioProviders?: string[];
   nextEpisode?: NextEpisode;
   party?: PartyPlayback;
@@ -213,6 +217,7 @@ export default function Player({
     return()=>{document.removeEventListener("visibilitychange",hidden);window.removeEventListener("pagehide",leaving);};
   },[]);
   useEffect(() => {
+    const mediaRequest=new AbortController();
     let cancelled=false,instance:any;let waitingTimer:ReturnType<typeof setTimeout>|undefined;let resumeApplied=false;let lastMediaTime=-1;
     setError("");setLoading(true);setTracks([]);setText([]);setQuality("auto");
     if(!source)return;
@@ -239,12 +244,19 @@ export default function Player({
           setText(Array.from(instance.textTracks() as any).filter((t:any)=>["subtitles","captions"].includes(t.kind)).map((t:any,i:number)=>({id:i,label:t.label,language:t.language,track:t})));
         };
         instance.on("loadedmetadata",()=>{
+          if(lumaWeb&&nuveNotice(source,instance.duration())){
+            instance.pause();setLoading(false);fallbackRef.current(nuveNoticeMessage);return;
+          }
           if(!resumeApplied){resumeApplied=true;
             // The local HLS manifest already carries the start position. Seeking
             // again here interrupts its first synchronized audio/video segment.
             if(path!=="/api/playback/manifest"&&resumeRef.current>0)instance.currentTime(resumeRef.current);
           }
-          refresh();applySubtitlePreference(Array.from(instance.textTracks() as any).filter((track:any)=>["subtitles","captions"].includes(track.kind)));applyAudioPreference();if(playbackPreferences.current.play)instance.play()?.catch(()=>{});
+          refresh();applySubtitlePreference(Array.from(instance.textTracks() as any).filter((track:any)=>["subtitles","captions"].includes(track.kind)));applyAudioPreference();
+          if(playbackPreferences.current.play)instance.play()?.catch((failure:unknown)=>{
+            if(!cancelled&&lumaWeb&&failure instanceof DOMException&&failure.name==="NotAllowedError")
+              setSwitchNotice("Pulsa Reproducir para iniciar el video.");
+          });
         });
         instance.on("loadeddata",()=>setLoading(false));instance.on("playing",()=>{setLoading(false);playback.current.started=true;playback.current.lastAdvance=Date.now();setSwitchNotice("");});instance.on("waiting",()=>{if(waitingTimer)clearTimeout(waitingTimer);waitingTimer=setTimeout(()=>{if(!cancelled&&!instance.isDisposed()&&instance.readyState()<3)setLoading(true);},900);});
         instance.on("canplay",()=>{if(waitingTimer)clearTimeout(waitingTimer);setLoading(false);});
@@ -263,15 +275,25 @@ export default function Player({
           if(chosen)for(const track of list)track.enabled=track===chosen;
         }
         instance.audioTracks().addEventListener("addtrack",applyAudioPreference);
-        instance.src({src,type});
+        const audioLanguages=resolveTrackSettings(readTrackSettings(profile).audio,media.originalLanguage);
+        const adapted=!localUrl&&source.webPlayback?await mediaAdapter?.({
+          source,video:element,resume:resumeRef.current,audioLanguages,
+          signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
+        }):undefined;
+        if(cancelled||instance.isDisposed())return;
+        instance.src(adapted?{src:adapted.url,type:adapted.type}:{src,type});
         // With preload disabled VHS applies EXT-X-START before requesting media.
         if(path==="/api/playback/manifest"&&playbackPreferences.current.play)instance.play()?.catch(()=>{setLoading(false);setSwitchNotice("Pulsa reproducir para cargar el tramo elegido.");});
         // Subtitle fetches never block the first frame.
 
-      }catch(e){if(!cancelled){setError((e as Error).message);setLoading(false);}}
+      }catch(e){if(!cancelled){
+        setLoading(false);
+        if(source.webPlayback)fallbackRef.current((e as Error).message);
+        else setError((e as Error).message);
+      }}
     }
     void init();
-    return()=>{cancelled=true;if(waitingTimer)clearTimeout(waitingTimer);void save();if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
+    return()=>{cancelled=true;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);void save();if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
   },[source?.id,localUrl,restartVersion]);
   useEffect(()=>{
     if(!activePlayer||activePlayer.isDisposed())return;
