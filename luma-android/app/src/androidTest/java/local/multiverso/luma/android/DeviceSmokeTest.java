@@ -170,7 +170,14 @@ public class DeviceSmokeTest {
             assertTrue(state.getBoolean("needsPin"));
             assertEquals(0,state.getJSONArray("progress").length());
             assertThrows(IllegalArgumentException.class,()->api.profileNamespace(id));
+            app.vault.put("remembered-pin:"+id,"2416");
+            var reopened=new Together(target,app.net,new Vault(target),app.store);
+            assertTrue(reopened.remembers(id));
+            assertFalse(reopened.isUnlocked(id));
+            reopened.forget(id);
+            assertFalse(app.together.remembers(id));
         }finally{
+            app.together.forget(id);
             settings.edit().putString("profile",previous).commit();
             app.store.put("mobile-roster",id,null);
         }

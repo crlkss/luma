@@ -2,5 +2,11 @@
   "name": "luma-web",
   "private": true,
   "type": "module",
-  "dependencies": {"mediabunny": "1.66.7"}
+  "dependencies": {
+    "@mediabunny/aac-encoder": "1.66.7",
+    "@mediabunny/ac3": "1.66.7",
+    "@mediabunny/dts": "1.66.7",
+    "@mediabunny/truehd": "1.66.7",
+    "mediabunny": "1.66.7"
+  }
 }

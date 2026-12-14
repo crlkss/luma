@@ -3,7 +3,7 @@ import {gatewayRead,gatewayStatus} from "./catalog-gateway";
 import { enrichTvdbEpisodes, tvdbDetail } from "./tvdb";
 import type { Media } from "./types";
 import {cinemetaImdb, cinemetaArtwork as artwork, normalizeCinemeta as normalize,
-  cinemetaFacets as facets, cinemetaEpisodes as episodes, stremioType, type CinemetaItem as Meta} from "./cinemeta-format";
+  cinemetaFacets as facets, cinemetaEpisodes as episodes, genreId, stremioType, type CinemetaItem as Meta} from "./cinemeta-format";
 
 const root = "https://v3-cinemeta.strem.io";
 const catalogSize = 50;
@@ -129,7 +129,7 @@ export function cinemetaLegacyId(type: Media["type"], id: number, title: string)
 }
 
 export async function cinemetaRelated(type: Media["type"], imdb: string) {
-  const genre = (await meta(type, imdb)).genres?.find(value => Object.hasOwn(genreIds, value));
+  const genre = (await meta(type, imdb)).genres?.find(value => genreId(value,type)!==undefined);
   if (!genre) return [];
   const { metas } = await catalog(type, "top", 1, `genre=${encodeURIComponent(genre)}`, catalogSize);
   return metas.filter(item => item.id !== imdb).flatMap(item => normalize(item, type) || []).slice(0, 20);

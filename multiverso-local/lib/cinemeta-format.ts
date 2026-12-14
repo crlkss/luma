@@ -41,7 +41,7 @@ export function cinemetaArtwork(value?: string) {
   } catch { return ""; }
 }
 
-function genreId(genre: string, type: Media["type"]) {
+export function genreId(genre: string, type: Media["type"]) {
   if (type === "tv") {
     if (genre === "Action" || genre === "Adventure") return 10759;
     if (genre === "Sci-Fi" || genre === "Fantasy") return 10765;

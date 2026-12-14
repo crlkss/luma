@@ -1,8 +1,9 @@
 import {Input,UrlSource,MATROSKA,WEBM,MP4,Output,Mp4OutputFormat,NullTarget,
-  EncodedAudioPacketSource,EncodedVideoPacketSource,EncodedPacketSink,UnsupportedInputFormatError} from "mediabunny";
+  AudioSampleSource,EncodedAudioPacketSource,EncodedVideoPacketSource,EncodedPacketSink,UnsupportedInputFormatError} from "mediabunny";
 import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
 import type {MediaAdapter} from "@/components/media-adapter";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
+import {boundedMediaSource,NativePlaybackRequired} from "./bounded-media-source";
 
 const wait = (ms:number) => new Promise<void>(resolve=>setTimeout(resolve,ms));
 const mb = 1024*1024;
@@ -33,9 +34,10 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
   if(signal.aborted)throw signal.reason;
   const input=new Input({
     formats:source.webPlayback==="probe-matroska"?[MATROSKA,WEBM,MP4]:[MATROSKA,WEBM],
-    source:new UrlSource(new Request(source.url,{cache:"no-store",credentials:"omit"}),{
-      maxCacheSize:12*mb,parallelism:2,getRetryDelay:()=>null,handleUnhandledError:()=>{},
-    }),
+    source:source.webPlayback==="probe-matroska"?boundedMediaSource(source.url,signal):
+      new UrlSource(new Request(source.url,{cache:"no-store",credentials:"omit"}),{
+        maxCacheSize:12*mb,parallelism:2,getRetryDelay:attempts=>attempts===1?.2:null,handleUnhandledError:()=>{},
+      }),
   });
   let url="";
   const dispose=()=>{
@@ -48,17 +50,20 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
   }catch(error){
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
-    if(error instanceof UnsupportedInputFormatError||source.webPlayback==="probe-matroska")return;
-    throw Error("No se pudo leer el contenedor de esta fuente desde el navegador.");
+    if(error instanceof UnsupportedInputFormatError||error instanceof NativePlaybackRequired)return;
+    throw Error(publicError(error));
   }
 
   try {
-    const Mse=window.MediaSource||(window as Window&{ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource;
+    const Mse=(window as Window&{ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource||window.MediaSource;
     if(!Mse)throw Error("Este navegador no puede preparar el contenedor de esta edición.");
     const [videoTrack,soundTracks]=await Promise.all([input.getPrimaryVideoTrack(),input.getAudioTracks()]);
     if(!videoTrack)throw Error("La fuente no contiene una pista de video.");
-    const videoConfig=await videoTrack.getDecoderConfig();
-    const videoCodec=await videoTrack.getCodec();
+    const [videoConfig,videoCodec,metadataDuration]=await Promise.all([
+      videoTrack.getDecoderConfig(),videoTrack.getCodec(),input.getDurationFromMetadata(),
+    ]);
+    const duration=metadataDuration??Infinity;
+    if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
     if(!videoCodec||!videoConfig||!Mse.isTypeSupported(`video/mp4; codecs="${videoConfig.codec}"`))
       throw Error(`Este dispositivo no admite el video ${videoConfig?.codec||"de esta edición"}. Elige otra fuente o calidad.`);
 
@@ -70,16 +75,24 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
       const preferred=audioLanguages.findIndex(item=>trackLanguagePriority(item,code)>0);
       return {track,config,codec,code,score:preferred<0?0:100-preferred};
     }));
-    const sound=audio.sort((a,b)=>b.score-a.score).find(item=>item.codec&&item.config&&
-      Mse.isTypeSupported(`video/mp4; codecs="${videoConfig.codec}, ${item.config.codec}"`));
+    const canMux=(codec:string)=>Mse.isTypeSupported(`video/mp4; codecs="${videoConfig.codec}, ${codec}"`);
+    const ordered=audio.sort((a,b)=>b.score-a.score);
+    let sound=ordered.find(item=>item.codec&&item.config&&canMux(item.config.codec));
+    let converted:Awaited<ReturnType<typeof import("./compatibility-audio").prepareCompatibleAudio>>;
+    if(canMux("mp4a.40.2")){
+      for(const item of ordered){
+        if(item===sound)break;
+        converted=await (await import("./compatibility-audio")).prepareCompatibleAudio(item.track).catch(()=>undefined);
+        if(converted){sound=item;break;}
+      }
+    }
     if(soundTracks.length&&!sound)throw Error("Este dispositivo no admite las pistas de audio de esta edición.");
-    const mime=`video/mp4; codecs="${[videoConfig.codec,sound?.config?.codec].filter(Boolean).join(", ")}"`;
-    const duration=await input.getDurationFromMetadata()??await videoTrack.computeDuration();
+    const mime=`video/mp4; codecs="${[videoConfig.codec,converted?"mp4a.40.2":sound?.config?.codec].filter(Boolean).join(", ")}"`;
     if(signal.aborted)throw signal.reason;
-    if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
 
     const mediaSource=new Mse();
     video.disableRemotePlayback=true;
+    video.setAttribute("disableremoteplayback","");
     url=URL.createObjectURL(mediaSource);
     mediaSource.addEventListener("sourceopen",()=>void pump().catch(error=>{
       if(!signal.aborted)onError(publicError(error));
@@ -90,7 +103,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
       const buffer=mediaSource.addSourceBuffer(mime);
       if(duration>0)mediaSource.duration=duration;
       const pictures=new EncodedPacketSink(videoTrack!);
-      const sounds=sound&&new EncodedPacketSink(sound.track);
+      const sounds=sound&&!converted?new EncodedPacketSink(sound.track):undefined;
       let target=Math.min(resume,Math.max(0,duration-.1));
       let jump:number|undefined;
       const contains=(ranges:TimeRanges,position:number)=>{
@@ -110,6 +123,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
         const audioStart=sounds&&(await sounds.getPacket(first.timestamp)??await sounds.getFirstPacket());
         const picturePackets=pictures.packets(first);
         const audioPackets=audioStart&&sounds?sounds.packets(audioStart):undefined;
+        const audioSamples=converted?.samples.samples(first.timestamp);
         const ready:Uint8Array[]=[];
         const collect=(data:Uint8Array)=>{ready.push(data);};
         const output=new Output({target:new NullTarget(),
@@ -118,7 +132,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
         });
         const videoOut=new EncodedVideoPacketSource(videoCodec!);
         output.addVideoTrack(videoOut);
-        const audioOut=sound?.codec?new EncodedAudioPacketSource(sound.codec):undefined;
+        const audioOut=converted?.output()??(sound?.codec?new EncodedAudioPacketSource(sound.codec):undefined);
         if(audioOut)output.addAudioTrack(audioOut);
         const flush=async()=>{
           if(!ready.length||signal.aborted||jump!==undefined)return;
@@ -134,23 +148,32 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
 
         try {
           await output.start();
-          let [picture,voice]=await Promise.all([picturePackets.next(),audioPackets?.next()]);
+          let [picture,voice,sample]=await Promise.all([picturePackets.next(),audioPackets?.next(),audioSamples?.next()]);
           let firstPicture=true,firstVoice=true;
-          while((!picture.done||voice&&!voice.done)&&jump===undefined&&!signal.aborted){
-            const nextTime=Math.min(picture.value?.timestamp??Infinity,voice?.value?.timestamp??Infinity);
-            if(nextTime>Math.max(target,video.currentTime)+24){
+          try { while(jump===undefined&&!signal.aborted){
+            const pictureTime=picture.value?.timestamp??Infinity;
+            const voiceTime=voice?.value?.timestamp??sample?.value?.timestamp??Infinity;
+            const nextTime=Math.min(pictureTime,voiceTime);
+            if(!Number.isFinite(nextTime))break;
+            const ahead=nextTime-Math.max(target,video.currentTime);
+            if(ahead>24){
               await wait(180);
               continue;
             }
-            if(!picture.done&&(!voice||voice.done||picture.value.timestamp<=voice.value.timestamp)){
+            if(!picture.done&&pictureTime<=voiceTime){
               await videoOut.add(picture.value,firstPicture?{decoderConfig:videoConfig!}:undefined);
               firstPicture=false;picture=await picturePackets.next();
-            }else if(voice&&!voice.done&&audioOut&&audioPackets){
+            }else if(voice&&!voice.done&&audioOut instanceof EncodedAudioPacketSource&&audioPackets){
               await audioOut.add(voice.value,firstVoice?{decoderConfig:sound!.config!}:undefined);
               firstVoice=false;voice=await audioPackets.next();
+            }else if(sample&&!sample.done&&audioOut instanceof AudioSampleSource&&audioSamples){
+              const frame=sample.value;
+              sample=undefined;
+              try{await audioOut.add(frame);}finally{frame.close();}
+              sample=await audioSamples.next();
             }
             await flush();
-          }
+          }}finally{sample?.value?.close();}
           if(jump===undefined&&!signal.aborted){
             await output.finalize();
             await flush();
@@ -160,6 +183,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
         } finally {
           void picturePackets.return();
           void audioPackets?.return();
+          void audioSamples?.return();
           if(output.state!=="finalized")await output.cancel();
         }
         if(signal.aborted)return;

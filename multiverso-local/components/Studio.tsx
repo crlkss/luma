@@ -400,9 +400,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     try {
       const d = await api(`state?profile=${encodeURIComponent(profile)}${rosterOnly?"&roster=1":""}`);
       if(version!==stateVersion.current)return;
-      const usableProfiles=Array.isArray(d.profiles)?d.profiles.filter((item:any)=>item&&typeof item.id==="string"&&
+      const usableProfiles:Profile[]=Array.isArray(d.profiles)?d.profiles.filter((item:any)=>item&&typeof item.id==="string"&&
         /^[\w-]{1,80}$/.test(item.id)&&typeof item.name==="string"&&item.name.trim().length>0):[];
-      setProfiles([...new Map(usableProfiles.map((item:any)=>[item.id,item])).values()]);
+      setProfiles([...new Map(usableProfiles.map(item=>[item.id,item])).values()]);
       setFamilyLinked(!!d.familyLinked);
       setProfilesLoaded(true);
       if(d.profileId&&d.profileId!==profile){
@@ -459,7 +459,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         const result=await familyRequest("refresh",{profileId:profileChosen?profile:undefined});
         if(cancelled)return;
         const current=result.profiles?.find(item=>item.id===profile);
-        if(profileChosen&&(!current||current.needsPin))setProfileChosen(false);
+        if(profileChosen&&(current?.needsPin||(!current&&ownCloudProfile)))setProfileChosen(false);
         await loadState();
       }catch{/* Local playback and lists remain available during an outage. */}
       finally{pending=false;}
@@ -473,7 +473,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       window.removeEventListener("focus",sync);
       window.removeEventListener("online",sync);
     };
-  },[familyLinked,profile,profileChosen,socialReady]);
+  },[familyLinked,profile,profileChosen,socialReady,ownCloudProfile]);
   useEffect(() => {
     setProfile(localStorage.getItem("multiverso-profile") || "default");
     setSoundEffects(localStorage.getItem("prisma:sound-effects")!=="off");
@@ -999,7 +999,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       setBusy(false);
     }
   }
-  const saved = useMemo(()=>new Set(watchlist.map(mediaKey)),[watchlist]);
+  const saved = useMemo(()=>new Set(watchlist.map(item=>mediaKey(item))),[watchlist]);
   function selectProfile(id:string){
     if(television)tvDiagnostic("profile-selected");
     if(id!==profile){stateVersion.current++;setProgress([]);setWatchlist([]);}
@@ -1015,18 +1015,20 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       void api("setup-guide",{}).catch(()=>{});
     }
   }
-  async function saveProfile(value:Profile,credentials?:{handle:string;pin:string}){
+  async function saveProfile(value:Profile,credentials?:{handle:string;pin:string;remember:boolean}){
     if(credentials){
       const result=await familyRequest("add",{...value,...credentials});
       if(!result.selected)throw new Error("No se pudo guardar el perfil.");
       if(result.profiles)setProfiles(result.profiles);
       setFamilyLinked(true);
       selectProfile(result.selected);
+      if(result.rememberError)notify("El perfil quedó guardado. El dispositivo no pudo recordar el PIN.");
       return;
     }
     if(setupPending.current&&!profileChosen&&!familyLinked){
       const id=profiles.length===1&&profiles[0].id==="default"?profiles[0].id:value.id;
       await api("profile",{...value,id});
+      setProfiles(current=>[...current.filter(item=>item.id!==id),{...value,id}]);
       selectProfile(id);
       return;
     }

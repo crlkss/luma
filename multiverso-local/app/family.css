@@ -362,6 +362,15 @@ dialog.modal.social-modal :is(input,select,textarea):focus-visible { border-colo
   border-color: #888; border-bottom-color: #eee; box-shadow: 0 4px 12px #ffffff24, inset 0 -1px #fff5;
 }
 .profile-unlock-error { margin: 0; color: #ffd6d6; font-size: .85rem; }
+.profile-picker label.profile-remember {
+  display: flex; flex-direction: row; align-items: center; gap: 9px;
+  min-height: 36px; color: #d5d5d5; font-size: .85rem; cursor: pointer;
+}
+.profile-picker .profile-remember input[type=checkbox] {
+  flex: 0 0 auto; width: 18px; height: 18px; min-height: 0;
+  margin: 0; padding: 0; appearance: auto; accent-color: #f0f0f0;
+}
+.profile-unlock .profile-remember { justify-content: center; }
 .profile-unlock-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
 .profile-unlock-actions button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;

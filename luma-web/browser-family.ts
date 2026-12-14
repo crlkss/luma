@@ -1,4 +1,5 @@
 import type {Media,Profile,Progress,WatchNote} from "@/lib/types";
+import {readDeviceRecord,writeDeviceRecord} from "@/lib/luma/device-vault";
 
 const server="https://simmoxdguvnigzulgpbf.supabase.co";
 const publicKey="sb_publishable_bzm0bq9HzD9hIUbseKdmTQ_0MtnKUBV";
@@ -8,11 +9,14 @@ export type DocumentKind=keyof DocumentSet;
 type Change={kind:DocumentKind;id:string;data:string|null;authoredAt:number};
 type RemoteChange=Omit<Change,"authoredAt">&{revision:number};
 type Account={selected:string;token:string;code?:string};
+type CachedGroup={code:string;members:Profile[]};
+const groupKey="web-group";
+const isCode=(value:string)=>/^[a-f0-9]{48}$/i.test(value);
 const newDocuments=():DocumentSet=>({progress:{},watchlist:{},watchnotes:{}});
 const keys:DocumentKind[]=["progress","watchlist","watchnotes"];
 
 export function browserFamily(fetcher:typeof fetch) {
-  let code=sessionStorage.getItem("luma:web:group")||"";
+  let code="";
   let members:Profile[]=[];
   let active:Account|undefined;
   let lastSync=0;
@@ -20,6 +24,14 @@ export function browserFamily(fetcher:typeof fetch) {
   let data=newDocuments();
   let sync:Promise<void>|undefined;
   let timer:number|undefined;
+  const ready=(async()=>{
+    const saved=await readDeviceRecord<CachedGroup>(groupKey).catch(()=>undefined);
+    if(saved&&isCode(saved.code)){code=saved.code;members=saved.members;}
+    else {
+      try{code=sessionStorage.getItem("luma:web:group")||"";}catch{}
+    }
+    if(code&&!members.length)await roster().catch(()=>{});
+  })();
   const pending=new Map<string,Map<string,Change>>();
   const requestKey=(row:Pick<Change,"kind"|"id">)=>row.kind+":"+row.id;
 
@@ -40,20 +52,37 @@ export function browserFamily(fetcher:typeof fetch) {
       clearTimeout(timeout);signal?.removeEventListener("abort",cancel);
     }
   }
-  function setCode(value:string) {
-    if(!/^[a-f0-9]{48}$/i.test(value))throw Error("La invitación del grupo no es válida.");
-    if(code&&code!==value)throw Error("Este grupo es distinto del que está abierto en esta sesión.");
-    code=value;
-    sessionStorage.setItem("luma:web:group",code);
+  async function persistGroup() {
+    try{
+      await writeDeviceRecord(groupKey,{code,members});
+      sessionStorage.removeItem("luma:web:group");
+    }catch{
+      try{sessionStorage.setItem("luma:web:group",code);}catch{}
+    }
   }
-  async function roster(signal?:AbortSignal) {
-    if(!code)return;
-    const response=await rpc({action:"roster",code},signal);
-    members=(Array.isArray(response.profiles)?response.profiles:[]).flatMap((item:any)=>{
+  function setCode(value:string) {
+    if(!isCode(value))throw Error("La invitación del grupo no es válida.");
+    code=value;
+  }
+  async function fetchRoster(key:string,signal?:AbortSignal):Promise<Profile[]> {
+    const response=await rpc({action:"roster",code:key},signal);
+    return (Array.isArray(response.profiles)?response.profiles:[]).flatMap((item:any)=>{
       const profile={...item.profile,...item,cloud:true};
       delete profile.profile;
       return typeof profile.id==="string"&&typeof profile.name==="string"?[profile]:[];
     });
+  }
+  async function roster(signal?:AbortSignal) {
+    const current=code;
+    if(!current)return;
+    const next=await fetchRoster(current,signal);
+    if(code===current){members=next;await persistGroup();}
+  }
+  async function reconcileLogin(nextCode:string,id:string,signal:AbortSignal) {
+    if(!code||code===nextCode||members.some(profile=>profile.id===id))return;
+    const [before,after]=await Promise.all([members.length?members:fetchRoster(code,signal),fetchRoster(nextCode,signal)]);
+    if(!before.some(profile=>after.some(other=>other.id===profile.id)))throw Error("Ese perfil pertenece a otro grupo.");
+    members=after;
   }
   function require(id:string) {
     if(!active||active.selected!==id)throw Error("Abre primero este perfil con su PIN.");
@@ -108,7 +137,7 @@ export function browserFamily(fetcher:typeof fetch) {
     needsPin:active?.selected!==item.id,locked:!!item.locked||!!item.loginName,
   })),...local];
   return {
-    profiles,isCloud:(id:string)=>active?.selected===id||members.some(item=>item.id===id),
+    ready,profiles,isCloud:(id:string)=>active?.selected===id||members.some(item=>item.id===id),
     connected:()=>!!code,records:recordSet,
     queue(id:string,kind:DocumentKind,key:string,value:unknown) {
       require(id);
@@ -126,9 +155,13 @@ export function browserFamily(fetcher:typeof fetch) {
       const {action,...values}=input;
       let selected:string|undefined;
       switch(action){
-        case "status": if(code&&!members.length)await roster(signal);break;
-        case "refresh": await refreshDocuments(signal);if(code&&!members.length)await roster(signal);break;
-        case "create": setCode((await rpc({action:"create"},signal)).code);await roster(signal);break;
+        case "status": if(code&&!members.length)await roster(signal).catch(()=>{});break;
+        case "refresh": await refreshDocuments(signal);if(code&&!members.length)await roster(signal).catch(()=>{});break;
+        case "create": {
+          if(code)throw Error("Este dispositivo ya tiene un grupo.");
+          setCode((await rpc({action:"create"},signal)).code);
+          await persistGroup();break;
+        }
         case "join": {
           let invited=String(values.code||"").trim();
           if(invited.startsWith("prisma1.")){
@@ -136,9 +169,10 @@ export function browserFamily(fetcher:typeof fetch) {
             if(decoded.url?.replace(/\/$/,"")!==server)throw Error("La invitación pertenece a otro servidor.");
             invited=decoded.code;
           }
-          if(!/^[a-f0-9]{48}$/i.test(invited))throw Error("Revisa el código de invitación.");
-          await rpc({action:"roster",code:invited},signal);
-          setCode(invited);await roster(signal);break;
+          if(!isCode(invited))throw Error("Revisa el código de invitación.");
+          if(code&&code!==invited)throw Error("Este dispositivo ya tiene un grupo.");
+          members=await fetchRoster(invited,signal);
+          setCode(invited);await persistGroup();break;
         }
         case "share": {
           if(!code) throw Error("Crea un grupo o únete a uno.");
@@ -149,7 +183,15 @@ export function browserFamily(fetcher:typeof fetch) {
           const reply=await rpc(action==="login"?{action,handle:values.handle,pin:values.pin}:
             {action,code,profileId:values.profileId,pin:values.pin},signal);
           selected=reply.selected||values.profileId;
-          authenticate({...reply,selected});await roster(signal);await refreshDocuments(signal);break;
+          if(action==="login")await reconcileLogin(reply.code,selected!,signal);
+          authenticate({...reply,selected});
+          if(action==="login"&&!members.some(profile=>profile.id===selected)){
+            members=[...members,{id:selected!,name:values.handle,loginName:values.handle,color:"#303030",cloud:true,locked:true}];
+          }
+          await persistGroup();
+          if(action==="login")await roster(signal).catch(()=>{});
+          void refreshDocuments().catch(()=>{});
+          break;
         }
         case "add": {
           const existing=local.find(item=>item.id===values.localId);
@@ -161,7 +203,11 @@ export function browserFamily(fetcher:typeof fetch) {
           const reply=await rpc({action:code?"add":"register",code:code||null,profileId,
             profile:{name:profile.name,color:profile.color,avatar:profile.avatar},handle:values.handle,pin:values.pin},signal);
           selected=reply.selected||profileId;
-          authenticate({...reply,selected});await roster(signal);await refreshDocuments(signal);break;
+          authenticate({...reply,selected});
+          members=[...members,{...profile,id:selected!,loginName:values.handle,cloud:true,locked:true}];
+          await persistGroup();
+          void refreshDocuments().catch(()=>{});
+          break;
         }
         case "pin": case "claim": {
           const account=require(values.profileId);
@@ -169,7 +215,9 @@ export function browserFamily(fetcher:typeof fetch) {
           if(!profile)throw Error("No se encontró tu perfil.");
           const reply=await authorized(account,{profile,pin:values.pin,handle:values.handle},"edit",signal);
           if(reply.token)account.token=reply.token;
-          selected=account.selected;await roster(signal);break;
+          selected=account.selected;
+          members=members.map(item=>item.id===selected?{...item,locked:!!values.pin,loginName:values.handle||item.loginName}:item);
+          await persistGroup();break;
         }
         default: {
           if(!/^(party|social)-[a-z-]+$/.test(action))throw Error("Función desconocida.");

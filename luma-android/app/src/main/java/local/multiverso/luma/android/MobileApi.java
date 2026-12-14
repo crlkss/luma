@@ -347,7 +347,8 @@ final class MobileApi {
             case "share" -> {return new JSONObject().put("code",app.together.invitation());}
             case "login" -> {
                 app.together.login(body.getString("handle"),body.getString("pin"),body.optBoolean("remember"));
-                selected=app.together.profile();cacheRoster();
+                selected=app.together.profile();
+                try{cacheRoster();}catch(Exception ignored){/* The authenticated profile is already cached. */}
             }
             case "add" -> {
                 String local=body.optString("localId","");
@@ -362,14 +363,14 @@ final class MobileApi {
                     identity=app.store.get("profiles",local);
                     if(identity==null)throw new IllegalArgumentException("No encontramos el perfil local.");
                 }
-                app.together.registerProfile(identity,body.getString("handle"),body.getString("pin"),local.isEmpty()?null:profileNamespace(local));
-                selected=app.together.profile();cacheRoster();
+                app.together.registerProfile(identity,body.getString("handle"),body.getString("pin"),
+                    local.isEmpty()?null:profileNamespace(local),body.optBoolean("remember"));
+                selected=app.together.profile();
                 if(!local.isEmpty())app.store.put("profiles",local,null);
             }
             case "unlock" -> {
                 selected=body.getString("profileId");
                 app.together.unlock(selected,body.getString("pin"),body.optBoolean("remember"));
-                if(!app.together.isTelevision())cacheRoster();
             }
             case "resume-profile" -> {
                 selected=body.getString("profileId");

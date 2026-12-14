@@ -13,13 +13,11 @@ final class Together {
     private final Vault vault;
     private final Store store;
     private final SharedPreferences prefs;
-    private final boolean television;
 
     Together(Context context,Net net,Vault vault,Store store) {
         this.net=net;
         this.vault=vault;
         this.store=store;
-        television=CapacitorActivity.isTelevision(context);
         prefs=context.getSharedPreferences("luma",Context.MODE_PRIVATE);
     }
 
@@ -28,8 +26,7 @@ final class Together {
     String profile() { return prefs.getString("profile","local"); }
     boolean isUnlocked(String id) { return id.equals(unlockedProfile)&&id.equals(profile()); }
     private static String rememberedKey(String id){return "remembered-pin:"+id;}
-    boolean isTelevision(){return television;}
-    boolean remembers(String id){return television&&vault.contains(rememberedKey(id));}
+    boolean remembers(String id){return vault.contains(rememberedKey(id));}
     synchronized void forget(String id) throws Exception {vault.put(rememberedKey(id),"");}
 
     boolean connected() { return vault.contains("family-group")||vault.contains("group:"+profile()); }
@@ -76,24 +73,33 @@ final class Together {
         JSONObject value=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","login").put("handle",user).put("pin",pin));
         String profile=value.getString("selected");
         String code=value.getString("code"), previous=group();
-        if(!previous.isBlank()&&!previous.equals(code))throw new IllegalArgumentException("Ese perfil pertenece a otro grupo.");
+        if(!previous.isBlank()&&!previous.equals(code)&&store.get("mobile-roster",profile)==null&&!profile.equals(profile())){
+            JSONArray before=roster();
+            JSONArray after=roster(code);
+            java.util.Set<String> ids=new java.util.HashSet<>();
+            for(int i=0;i<before.length();i++) ids.add(before.getJSONObject(i).getString("id"));
+            boolean sameGroup=false;
+            for(int i=0;i<after.length();i++) if(ids.contains(after.getJSONObject(i).getString("id"))){sameGroup=true;break;}
+            if(!sameGroup)throw new IllegalArgumentException("Ese perfil pertenece a otro grupo.");
+        }
         vault.put("family-group",code);
         vault.put("session:"+profile,value.getString("token"));
         vault.put("group:"+profile,code);
         prefs.edit().putString("profile",profile).putString("handle",user).apply();
-        if(!television)refresh();
         unlockedProfile=profile;
-        if(television)vault.put(rememberedKey(profile),remember?pin:"");
+        vault.put(rememberedKey(profile),remember?pin:"");
+        if(store.get("mobile-roster",profile)==null)store.put("mobile-roster",profile,new JSONObject()
+            .put("id",profile).put("name",user).put("loginName",user).put("color","#303030").put("cloud",true).put("locked",true));
     }
 
     synchronized void register(String name,String user,String pin) throws Exception {
         if(name.isEmpty()||name.length()>40||!user.matches("[a-z0-9_-]{3,32}")||!pin.matches("[0-9]{4}")) {
             throw new IllegalArgumentException("Introduce un nombre, un usuario y un PIN de cuatro dígitos.");
         }
-        registerProfile(new JSONObject().put("name",name).put("color","#7c88c0"),user,pin,"local");
+        registerProfile(new JSONObject().put("name",name).put("color","#7c88c0"),user,pin,"local",false);
     }
 
-    synchronized void registerProfile(JSONObject identity,String user,String pin,String local) throws Exception {
+    synchronized void registerProfile(JSONObject identity,String user,String pin,String local,boolean remember) throws Exception {
         if(!user.matches("[a-z0-9_-]{3,32}")||!pin.matches("[0-9]{4}")) throw new IllegalArgumentException("Usa un usuario válido y cuatro dígitos.");
         String profile=java.util.UUID.randomUUID().toString();
         String code=group();
@@ -113,8 +119,10 @@ final class Together {
             }
         }
         prefs.edit().putString("profile",profile).putString("handle",user).apply();
-        refresh();
         unlockedProfile=profile;
+        store.put("mobile-roster",profile,new JSONObject(identity.toString())
+            .put("id",profile).put("loginName",user).put("cloud",true).put("locked",true));
+        if(remember)vault.put(rememberedKey(profile),pin);
     }
 
     synchronized void logout() throws Exception {
@@ -149,13 +157,17 @@ final class Together {
     }
 
     JSONArray roster() throws Exception {
-        JSONArray values=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","roster").put("code",group())).optJSONArray("profiles");
+        return roster(group());
+    }
+
+    private JSONArray roster(String code) throws Exception {
+        JSONArray values=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","roster").put("code",code)).optJSONArray("profiles");
         return values==null?new JSONArray():values;
     }
 
     synchronized void unlock(String id,String pin,boolean remember) throws Exception {
         openWithPin(id,pin);
-        if(television)vault.put(rememberedKey(id),remember?pin:"");
+        vault.put(rememberedKey(id),remember?pin:"");
     }
 
     synchronized void resume(String id) throws Exception {
@@ -165,7 +177,11 @@ final class Together {
         try{pin=vault.get(rememberedKey(id));}
         catch(Exception invalid){forget(id);throw new IllegalArgumentException("Vuelve a escribir tu PIN.");}
         try{openWithPin(id,pin);}
-        catch(Net.RpcError refused){forget(id);throw refused;}
+        catch(Net.RpcError refused){
+            String message=refused.getMessage().toLowerCase(java.util.Locale.ROOT);
+            if(message.contains("pin no es correcto")||message.contains("perfil no está en el grupo"))forget(id);
+            throw refused;
+        }
     }
 
     private void openWithPin(String id,String pin) throws Exception {
@@ -179,7 +195,6 @@ final class Together {
         }
         vault.put("session:"+id,result.getString("token"));vault.put("group:"+id,code);
         prefs.edit().putString("profile",id).apply();
-        if(!television)refresh();
         unlockedProfile=id;
     }
 
@@ -188,7 +203,8 @@ final class Together {
         if(body.has("handle"))update.put("handle",body.getString("handle"));
         JSONObject result=request("edit",update);
         if(result.has("token"))vault.put("session:"+profile(),result.getString("token"));
-        if(remembers(profile()))vault.put(rememberedKey(profile()),body.getString("pin"));
+        if(body.has("remember")?body.optBoolean("remember"):remembers(profile()))
+            vault.put(rememberedKey(profile()),body.getString("pin"));
         if(!body.getString("pin").isBlank())unlockedProfile=profile();
     }
 

@@ -1,5 +1,6 @@
 import type {Profile} from "../types";
 import type {Party} from "./together";
+import {rememberedPin, saveRememberedPin, usesNativeProfileVault} from "./device-vault";
 
 type FamilyStatus = {
   connected: boolean;
@@ -9,9 +10,43 @@ type FamilyStatus = {
   parties?: Party[];
   lastSync?: number;
   error?: string;
+  rememberError?: boolean;
+  code?: string;
 };
 
-export async function familyRequest(action: string, values: object = {}) {
+export async function familyRequest(action: string, values: object = {}):Promise<FamilyStatus> {
+  const native = usesNativeProfileVault();
+  const {profileId:id,pin:providedPin,remember}=values as {profileId?:string;pin?:string;remember?:boolean};
+  if (!native && action === "forget-profile" && id) {
+    await saveRememberedPin(id);
+    return {connected:true,configured:true} as FamilyStatus;
+  }
+  if (!native && action === "resume-profile" && id) {
+    const pin = await rememberedPin(id);
+    if (!pin) throw new Error("Escribe el PIN del perfil.");
+    try {
+      return await sendFamilyRequest("unlock", {profileId:id,pin});
+    } catch (error) {
+      if (/pin.*(?:incorrecto|no es correcto|cambió)|perfil (?:no existe|no está en el grupo)/i.test((error as Error).message))
+        await saveRememberedPin(id).catch(()=>{});
+      throw error;
+    }
+  }
+  const result = await sendFamilyRequest(action, values);
+  const selected = result.selected ?? id;
+  if (!native && selected && providedPin && ["login","unlock","add","claim","pin"].includes(action)) {
+    try {
+      if (remember !== undefined) {
+        if (remember || await rememberedPin(selected)) await saveRememberedPin(selected, remember ? providedPin : undefined);
+      } else if (["claim","pin"].includes(action) && await rememberedPin(selected)) {
+        await saveRememberedPin(selected, providedPin);
+      }
+    } catch { result.rememberError = remember === true; }
+  }
+  return result;
+}
+
+async function sendFamilyRequest(action:string,values:object) {
   const response = await fetch("/api/family", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

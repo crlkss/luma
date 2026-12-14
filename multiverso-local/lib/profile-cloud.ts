@@ -251,13 +251,19 @@ export function cloudAction(body: Record<string, unknown>) {
       const result = await rpc(config, {action, handle:loginName.parse(body.handle), pin:newPin.parse(body.pin)});
       if (!result.selected || !result.token || !result.code) throw new Error("No se pudo iniciar sesión.");
       const remote = { ...config, code:result.code };
-      const roster = await rpc(remote,{action:"roster",code:remote.code});
-      if (!roster.profiles || (link && !(await decorateProfiles()).some(item=>item.cloud&&roster.profiles!.some(remote=>remote.id===item.id)))) {
+      const local = link ? (await decorateProfiles()).filter(item=>item.cloud) : [];
+      const known = local.some(item=>item.id===result.selected);
+      const roster = await rpc(remote,{action:"roster",code:remote.code}).catch(error=>{
+        if(link&&!known)throw error;
+        return undefined;
+      });
+      if (link && !known && !local.some(item=>roster?.profiles?.some(remote=>remote.id===item.id))) {
         throw new Error("Ese perfil pertenece a otro grupo. Puedes abrirlo en una instalación nueva.");
       }
-      if (!link) db().prepare("INSERT INTO cloud_link VALUES(1,?)").run(JSON.stringify(remote));
-      link ??= remote;
-      refreshRoster(roster.profiles);
+      db().prepare("INSERT OR REPLACE INTO cloud_link VALUES(1,?)").run(JSON.stringify(remote));
+      link = remote;
+      if(roster?.profiles)refreshRoster(roster.profiles);
+      else if(!known)refreshRoster([{id:result.selected,name:String(body.handle),color:"#303030",loginName:String(body.handle),locked:true}]);
       session.tokens.set(result.selected,result.token);
       selected=result.selected;
       await syncProfile(link, selected).catch(error=>{session.error=(error as Error).message;});
@@ -310,6 +316,6 @@ export function cloudAction(body: Record<string, unknown>) {
       if (action === "share") return { code: `prisma1.${Buffer.from(JSON.stringify(link)).toString("base64url")}` };
     }
     return { connected: !!link, configured: !!environmentConfig(), selected, lastSync: session.lastSync,
-      error: session.error, profiles: await decorateProfiles() };
+      error: selected ? undefined : session.error, profiles: await decorateProfiles() };
   });
 }

@@ -174,9 +174,13 @@ export default function Player({
       const elapsed=now-state.since;
       const alternative=sourcesRef.current.some(candidate=>!attempted.current.has(candidate.id));
       const startup=!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
-        ?elapsed>(alternative?6500:18000)
+        ?elapsed>(source.webPlayback?(alternative?12000:26000):(alternative?6500:18000))
         :elapsed>90000||(elapsed>45000&&now-state.lastData>20000));
-      if(stalled||startup){fallbackRef.current(stalled?"La reproducción dejó de recibir datos":"Esta fuente no consiguió iniciar");return;}
+      if(stalled||startup){
+        fallbackRef.current(stalled?"La reproducción dejó de recibir datos":lumaWeb&&source.webPlayback?
+          "La fuente tardó demasiado en entregar video compatible con este navegador":"Esta fuente no consiguió iniciar");
+        return;
+      }
       if(source.kind!=="torrent"||!job.current||busy)return;
       busy=true;
       try{const r=await fetch(`${serverRef.current}/torrents`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"get",hash:job.current}),signal:AbortSignal.timeout(5000)});if(!r.ok)return;const data=await r.json();if(cancelled)return;
@@ -276,8 +280,9 @@ export default function Player({
         }
         instance.audioTracks().addEventListener("addtrack",applyAudioPreference);
         const audioLanguages=resolveTrackSettings(readTrackSettings(profile).audio,media.originalLanguage);
+        const playbackElement=instance.tech(true)?.el();
         const adapted=!localUrl&&source.webPlayback?await mediaAdapter?.({
-          source,video:element,resume:resumeRef.current,audioLanguages,
+          source,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
         }):undefined;
         if(cancelled||instance.isDisposed())return;

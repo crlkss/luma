@@ -21,6 +21,17 @@ function sourceKind(url:URL):Source["kind"]|undefined {
   if (/\.mpd$/i.test(url.pathname)) return "dash";
   if (/\.(mp4|m4v|mov|webm)$/i.test(url.pathname)) return "http";
 }
+
+function compatibilityHint(source:Source) {
+  const title=[source.filename,source.name].filter(Boolean).join(" ");
+  const mse=(window as Window&{ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource||window.MediaSource;
+  if(!mse)return source.kind==="hls"?1:0;
+  const unsupported=/\b(?:av01|av1)\b/i.test(title)&&
+    !mse.isTypeSupported('video/mp4; codecs="av01.0.08M.08"') ||
+    /\b(?:hevc|h[ .]?265|x265)\b/i.test(title)&&
+    !mse.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.B0"');
+  return unsupported?-1:0;
+}
 function subtitleList(value:unknown):Source["subtitles"] {
   if(!Array.isArray(value))return [];
   return value.slice(0,30).flatMap(item=>{
@@ -114,13 +125,13 @@ export function browserSources(fetcher:typeof fetch) {
       if(!address||headers&&Object.keys(headers).length)return [];
       const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
       const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined);
-      const mkv=/\.mkv$/i.test(address.pathname)||/\.mkv$/i.test(filename||"");
-      const webPlayback=mkv?"matroska":nuve&&!format?"probe-matroska":undefined;
+      const matroska=/\.(mkv|webm)$/i.test(address.pathname)||/\.(mkv|webm)$/i.test(filename||"");
+      const webPlayback=matroska?"matroska":nuve&&format!=="hls"&&format!=="dash"?"probe-matroska":undefined;
       // Strictly preserve the provider URL. Signed Nuve URLs can hide the original container.
       if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
-      const quality=Number(name.match(/(480|720|1080|1440|2160)p/i)?.[1])||(/4K/i.test(name)?2160:undefined);
+      const quality=Number(name.match(/\b(480|720|1080|1440|2160)p\b/i)?.[1])||(/\b4K\b/i.test(name)?2160:undefined);
       return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:config.name,
         providerId:config.id,priority:config.priority,quality,filename,webPlayback,subtitles:subtitleList(stream.subtitles),
         availability:"direct"} satisfies Source];
@@ -150,11 +161,15 @@ export function browserSources(fetcher:typeof fetch) {
       } else if (config.kind==="direct"&&config.mediaKey===key) {
         const url=httpsUrl(config.url);
         if(url)combined.push({id:config.id,name:config.name,url:url.href,kind:sourceKind(url)||"http",
-          provider:config.name,priority:config.priority,subtitles:config.subtitles});
+          provider:config.name,priority:config.priority,subtitles:config.subtitles,
+          webPlayback:/\.(mkv|webm)$/i.test(url.pathname)?"matroska":undefined});
       }
     }
     function ranked(){
+      const compatibility=new Map(combined.map(source=>[source,compatibilityHint(source)]));
       const playable=[...combined].sort((a,b)=>{
+        const difference=compatibility.get(b)!-compatibility.get(a)!;
+        if(difference)return difference;
         if(a.provider===libraryProvider.name&&b.provider===libraryProvider.name&&a.quality===b.quality)
           return b.priority-a.priority;
         return compareSources(a,b,type,query.maxQuality,query.preferredLanguage);
@@ -167,7 +182,7 @@ export function browserSources(fetcher:typeof fetch) {
     let earlyTimer:ReturnType<typeof setTimeout>|undefined;
     let offered=false;
     const scheduleEarly=()=>{
-      if(!onEarly||offered||earlyTimer||!combined.length)return;
+      if(!onEarly||offered||earlyTimer||!combined.some(source=>compatibilityHint(source)>=0))return;
       earlyTimer=setTimeout(()=>{
         offered=true;
         if(!signal.aborted)onEarly(ranked());

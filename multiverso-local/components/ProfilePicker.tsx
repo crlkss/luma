@@ -1,10 +1,11 @@
 "use client";
 
-import {useLayoutEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {ArrowLeft,Camera,Check,LockKeyhole,Pencil,Plus,Trash2,UsersRound,LogIn} from "lucide-react";
 import type {Profile} from "@/lib/types";
 import FamilyPanel from "./FamilyPanel";
 import {familyRequest} from "@/lib/luma/family-client";
+import {rememberedPin,usesNativeProfileVault} from "@/lib/luma/device-vault";
 
 import {ProfileAvatar} from "./ProfileAvatar";
 export {ProfileAvatar} from "./ProfileAvatar";
@@ -24,8 +25,8 @@ async function resizeAvatar(file:File){
  }finally{image.close();}
 }
 
-export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,onChanged,initial=false,initialFamily=false}:{
- profiles:Profile[];active:string;onSelect:(id:string)=>void;onSave:(profile:Profile,credentials?:{handle:string;pin:string})=>Promise<void>;
+export default function ProfilePicker({profiles:availableProfiles,active,onSelect,onSave,onRemove,onChanged,initial=false,initialFamily=false}:{
+ profiles:Profile[];active:string;onSelect:(id:string)=>void;onSave:(profile:Profile,credentials?:{handle:string;pin:string;remember:boolean})=>Promise<void>;
  onRemove:(id:string)=>Promise<void>;onChanged:()=>void;initial?:boolean;initialFamily?:boolean;
 }){
  const [editing,setEditing]=useState<Profile|null>(null);
@@ -36,7 +37,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
  const [manage,setManage]=useState(false);
  const [unlock,setUnlock]=useState<{profile:Profile;edit:boolean}|null>(null);
  const [pin,setPin]=useState("");
- const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
+ const [remembered,setRemembered]=useState<Set<string>>(()=>new Set());
  const [remember,setRemember]=useState(false);
  const [changingPin,setChangingPin]=useState(false);
  const [account,setAccount]=useState<{profile?:Profile;edit?:boolean}|null>(null);
@@ -48,7 +49,21 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
  const avatarOrigin=useRef<DOMRect|null>(null);
  const returning=useRef(false);
  const pinLength=Math.max(4,pin.length);
+ const profiles=availableProfiles.map(profile=>remembered.has(profile.id)?{...profile,remembered:true}:profile);
  const isNew=!!editing&&!profiles.some(item=>item.id===editing.id);
+
+ useEffect(()=>{
+   if(usesNativeProfileVault())return;
+   let cancelled=false;
+   void Promise.all(availableProfiles.filter(profile=>profile.cloud).map(async profile=>
+     await rememberedPin(profile.id).catch(()=>undefined)?profile.id:undefined)).then(ids=>{
+       if(!cancelled)setRemembered(new Set(ids.filter((id):id is string=>!!id)));
+     });
+   return ()=>{cancelled=true;};
+ },[availableProfiles]);
+
+ const rememberOption=<label className="profile-remember"><input type="checkbox" disabled={busy} checked={remember}
+   onChange={event=>setRemember(event.currentTarget.checked)}/> Recordar PIN en este dispositivo</label>;
 
  useLayoutEffect(()=>{
    const tile=selectedTile.current;
@@ -79,7 +94,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
    </>;
  }
  function afterUnlock(profile:Profile,edit=false){
-   if(!profile.loginName&&!profile.remembered){setAccount({profile,edit});setHandle("");return;}
+   if(profile.cloud&&!profile.loginName&&!profile.remembered){setAccount({profile,edit});setHandle("");return;}
    if(edit)setEditing(profile);else onSelect(profile.id);
  }
 
@@ -94,14 +109,19 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
    if(busy)return;
    setMessage("");setFamily(false);setPin("");setChangingPin(false);setRemember(false);
    if(!profile.needsPin){afterUnlock(profile,edit);return;}
-   if(television&&profile.remembered){
+   if(profile.remembered){
      setBusy(true);
      try{
        const result=await familyRequest("resume-profile",{profileId:profile.id});
-       afterUnlock(result.profiles?.find(item=>item.id===profile.id)??profile,edit);
+       afterUnlock({...result.profiles?.find(item=>item.id===profile.id)??profile,remembered:true},edit);
        onChanged();
        return;
-     }catch(error){setMessage((error as Error).message);}
+     }catch(error){
+       setMessage((error as Error).message);
+       if(!usesNativeProfileVault()&&!await rememberedPin(profile.id).catch(()=>undefined)){
+         setRemembered(current=>new Set([...current].filter(id=>id!==profile.id)));
+       }
+     }
      finally{setBusy(false);}
    }
    requestPin(profile,edit,tile);
@@ -118,8 +138,9 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
    if(!unlock||busy||pin.length<4)return;
    setBusy(true);setMessage("");
    try{
-     const result=await familyRequest("unlock",{profileId:unlock.profile.id,pin,remember:television&&remember});
-     afterUnlock(result.profiles?.find(item=>item.id===unlock.profile.id)??unlock.profile,unlock.edit);
+     const result=await familyRequest("unlock",{profileId:unlock.profile.id,pin,remember});
+     const opened=result.profiles?.find(item=>item.id===unlock.profile.id)??unlock.profile;
+     afterUnlock({...opened,remembered:remember&&!result.rememberError},unlock.edit);
      setUnlock(null);setPin("");onChanged();
    }catch(error){
      setMessage((error as Error).message);
@@ -141,8 +162,8 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
    {initial&&family&&<h1>Tu grupo</h1>}
    {account?<form className="profile-editor family-form" onSubmit={event=>{event.preventDefault();void submit(async()=>{
      const result=account.profile
-       ? await familyRequest(account.profile.cloud?"claim":"add",{profileId:account.profile.id,localId:account.profile.id,handle,pin})
-       : await familyRequest("login",{handle,pin,remember:television&&remember});
+       ? await familyRequest(account.profile.cloud?"claim":"add",{profileId:account.profile.id,localId:account.profile.id,handle,pin,remember})
+       : await familyRequest("login",{handle,pin,remember});
      const id=result.selected;
      if(!id)throw new Error("No se pudo abrir el perfil.");
      onChanged();onSelect(id);setAccount(null);setPin("");setHandle("");
@@ -150,8 +171,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
      <h2>{account.profile?"Sincronizar perfil":"Iniciar sesión"}</h2>
      {account.profile&&<p>Para sincronizar tu cuenta, te pedimos un número de 4 dígitos. Esta será tu clave para iniciar sesión en cualquier dispositivo.</p>}
      {accountFields()}
-     {television&&!account.profile&&<label className="profile-remember"><input type="checkbox" checked={remember}
-       onChange={event=>setRemember(event.currentTarget.checked)}/> Recordar PIN en esta TV</label>}
+     {rememberOption}
      <div className="family-actions">
        <button className="family-primary" disabled={busy}>{busy?"Conectando…":account.profile?"Guardar y entrar":"Entrar"}</button>
        {account.profile&&<button type="button" disabled={busy} onClick={()=>{
@@ -184,7 +204,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
        </span>}
        {!profile.cloud&&profiles.some(item=>item.cloud)&&<span className="profile-local-label">En este equipo</span>}
      </div>)}
-     <button className="profile-enter" onClick={()=>{setMessage("");setFamily(false);setChangingPin(false);setHandle("");setPin("");setEditing({id:crypto.randomUUID(),name:"",color:"#303030"});}}>
+     <button className="profile-enter" onClick={()=>{setMessage("");setFamily(false);setChangingPin(false);setHandle("");setPin("");setRemember(false);setEditing({id:crypto.randomUUID(),name:"",color:"#303030"});}}>
        <span className="profile-avatar profile-add"><Plus/></span><span>Añadir perfil</span>
      </button>
    </div></div></div>
@@ -219,8 +239,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
          </span>
        </label>
        {message&&<p className="profile-unlock-error" role="alert">{message}</p>}
-       {television&&<label className="profile-remember"><input type="checkbox" disabled={busy} checked={remember}
-         onChange={event=>setRemember(event.currentTarget.checked)}/> Recordar PIN en esta TV</label>}
+       {rememberOption}
        <div className="profile-unlock-actions">
          <button type="submit" disabled={busy||pin.length<4}>{busy?"Comprobando…":"Abrir perfil"}</button>
          <button type="button" className="profile-unlock-back" disabled={busy} onClick={cancelUnlock}><ArrowLeft size={15}/> Volver</button>
@@ -228,7 +247,7 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
      </div>
    </form>}
    </div>:<form className="profile-editor" onSubmit={event=>{event.preventDefault();if(!confirm)void submit(async()=>{
-     await onSave({...editing,name:editing.name.trim()},isNew?{handle,pin}:undefined);
+     await onSave({...editing,name:editing.name.trim()},isNew?{handle,pin,remember}:undefined);
      if(changingPin)await familyRequest("pin",{profileId:editing.id,pin});
      onChanged();
    });}}>
@@ -249,11 +268,12 @@ export default function ProfilePicker({profiles,active,onSelect,onSave,onRemove,
        {editing.avatar&&<button type="button" disabled={busy} onClick={()=>setEditing({...editing,avatar:undefined})}>Quitar foto</button>}
      </div>
      <label>Nombre<input required maxLength={40} value={editing.name} disabled={busy} onChange={event=>setEditing({...editing,name:event.target.value})}/></label>
-     {isNew&&<><p>Para sincronizar tu cuenta, te pedimos un número de 4 dígitos. Esta será tu clave para iniciar sesión en cualquier dispositivo.</p>{accountFields()}</>}
+     {isNew&&<><p>Para sincronizar tu cuenta, te pedimos un número de 4 dígitos. Esta será tu clave para iniciar sesión en cualquier dispositivo.</p>{accountFields()}{rememberOption}</>}
      {editing.cloud&&!confirm&&<div className="family-pin-edit">
        <button type="button" disabled={busy} onClick={()=>{setChangingPin(value=>!value);setPin("");}}><LockKeyhole size={15}/> {editing.locked?"Cambiar PIN":"Poner PIN"}</button>
-       {television&&editing.remembered&&<button type="button" disabled={busy} onClick={()=>void submit(async()=>{
-         await familyRequest("forget-profile",{profileId:editing.id});onChanged();
+       {editing.remembered&&<button type="button" disabled={busy} onClick={()=>void submit(async()=>{
+         await familyRequest("forget-profile",{profileId:editing.id});
+         setRemembered(current=>new Set([...current].filter(id=>id!==editing.id)));onChanged();
        })}>Dejar de recordar el PIN</button>}
        {changingPin&&<label>{"PIN nuevo"}
          <input type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required value={pin}

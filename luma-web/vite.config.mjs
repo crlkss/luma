@@ -51,7 +51,16 @@ export default defineConfig({
       this.emitFile({type:"asset",fileName:"licenses/mediabunny.txt",
         source:"Mediabunny 1.66.7 · https://github.com/Vanilagy/mediabunny/tree/v1.66.7\n\n"+
           fs.readFileSync(path.join(root,"node_modules/mediabunny/LICENSE"),"utf8")});
-      const files = Object.keys(bundle).filter(name => !name.endsWith(".map")&&!name.startsWith(".")&&!name.startsWith("assets/remux-matroska-")).sort();
+      const extensions=["ac3","dts","truehd","aac-encoder"];
+      for(const name of extensions){
+        const dir=path.join(root,"node_modules/@mediabunny",name);
+        this.emitFile({type:"asset",fileName:`licenses/mediabunny-${name}.txt`,
+          source:`Mediabunny ${name} 1.66.7 · https://github.com/Vanilagy/mediabunny/tree/v1.66.7/packages/${name}\n\n`+
+            ["LICENSE","licenses/ffmpeg/LICENSE.md","licenses/ffmpeg/COPYING.LGPLv2.1"]
+              .map(file=>fs.readFileSync(path.join(dir,file),"utf8").split(/\r?\n/).map(line=>line.trimEnd()).join("\n")).join("\n\n")});
+      }
+      const files = Object.keys(bundle).filter(name => !name.endsWith(".map")&&!name.startsWith(".")&&
+        !/^assets\/(remux-matroska|compatibility-audio|mediabunny-(ac3|dts|truehd|aac-encoder))-/.test(name)).sort();
       const shell = ["./",...files,"prisma-mark.svg"];
       const worker = fs.readFileSync(path.join(root,"service-worker.js"),"utf8");
       const version = createHash("sha256").update(worker).update(JSON.stringify(files))
