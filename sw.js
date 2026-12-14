@@ -1,5 +1,5 @@
-const shellCache = "luma-web-shell-" + "9b931b0c0c98c4c4";
-const shellFiles = ["./","apple-touch-icon.png","assets/Disney-B41H8g4i.js","assets/Hbo-D_md5u78.js","assets/Netflix-C31JQDr3.js","assets/Paramount-BKHghPBb.js","assets/Prime-0MSKRV9a.js","assets/apple-DXx4idkx.js","assets/es-N24QZuob.js","assets/index-GwTGdPj5.css","assets/index-XAqcHKFY.js","assets/module-RjUF93sV.js","assets/video.es-DHUjKrm4.js","catalog-snapshot.json","icon-192.png","icon-512.png","manifest.webmanifest","prisma-mark.svg"].map(path => new URL(path, self.registration.scope).href);
+const shellCache = "luma-web-shell-" + "bee3076fd7129fcc";
+const shellFiles = ["./","apple-touch-icon.png","assets/Disney-CEIESPIc.js","assets/Hbo-Bob7AwNf.js","assets/Netflix-B8gXOHdi.js","assets/Paramount-DaozANUN.js","assets/Prime-Dpl-QKHt.js","assets/apple-DXx4idkx.js","assets/es-N24QZuob.js","assets/index-GwTGdPj5.css","assets/index-JLsX2V7P.js","assets/module-RjUF93sV.js","assets/video.es-DHUjKrm4.js","catalog-snapshot.json","icon-192.png","icon-512.png","licenses/mediabunny.txt","manifest.webmanifest","prisma-mark.svg"].map(path => new URL(path, self.registration.scope).href);
 const shellSet = new Set(shellFiles);
 const home = self.registration.scope;
 
