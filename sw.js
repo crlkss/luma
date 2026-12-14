@@ -1,5 +1,5 @@
-const shellCache = "luma-web-shell-" + "3da3726f440f463d";
-const shellFiles = ["./","apple-touch-icon.png","assets/Disney-UOJqDegi.js","assets/Hbo-BoEmb__t.js","assets/Netflix-PuCt4urk.js","assets/Paramount-J-p-YFXE.js","assets/Prime-DdntKCm1.js","assets/apple-DXx4idkx.js","assets/es-N24QZuob.js","assets/index-BIy6AEBp.js","assets/index-GwTGdPj5.css","assets/module-RjUF93sV.js","assets/video.es-DHUjKrm4.js","catalog-snapshot.json","icon-192.png","icon-512.png","manifest.webmanifest","prisma-mark.svg"].map(path => new URL(path, self.registration.scope).href);
+const shellCache = "luma-web-shell-" + "9b931b0c0c98c4c4";
+const shellFiles = ["./","apple-touch-icon.png","assets/Disney-B41H8g4i.js","assets/Hbo-D_md5u78.js","assets/Netflix-C31JQDr3.js","assets/Paramount-BKHghPBb.js","assets/Prime-0MSKRV9a.js","assets/apple-DXx4idkx.js","assets/es-N24QZuob.js","assets/index-GwTGdPj5.css","assets/index-XAqcHKFY.js","assets/module-RjUF93sV.js","assets/video.es-DHUjKrm4.js","catalog-snapshot.json","icon-192.png","icon-512.png","manifest.webmanifest","prisma-mark.svg"].map(path => new URL(path, self.registration.scope).href);
 const shellSet = new Set(shellFiles);
 const home = self.registration.scope;
 
