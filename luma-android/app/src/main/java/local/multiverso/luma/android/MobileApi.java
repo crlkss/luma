@@ -382,17 +382,19 @@ final class MobileApi {
                 app.together.forget(id);
             }
             case "pin","claim" -> {
-                JSONObject profile=app.store.get("mobile-roster",app.together.profile());
-                if(profile==null||!profile.optString("id").equals(body.optString("profileId"))||
-                    hasPin(profile)&&!app.together.isUnlocked(profile.optString("id")))
+                JSONObject profile=app.store.get("mobile-roster",body.optString("profileId"));
+                if(profile==null||hasPin(profile)&&!app.together.isUnlocked(profile.optString("id")))
                     throw new IllegalArgumentException("Abre el perfil para editar su PIN.");
-                app.together.editPin(profile,body);cacheRoster();
+                app.together.editPin(profile,body);
+                if(body.has("handle"))profile.put("loginName",body.getString("handle"));
+                app.store.put("mobile-roster",profile.getString("id"),profile.put("locked",!body.getString("pin").isBlank()));
                 selected=profile.getString("id");
             }
             case "refresh" -> {if(app.together.connected()){app.together.refresh();cacheRoster();}}
             case "party-create","party-list","party-state","party-invite","party-accept","party-dismiss","party-leave","party-end",
                 "party-room-join","party-room-beat","party-room-state","party-room-send","party-room-leave","party-room-react",
-                "social-list","social-directory","social-create","social-invite","social-accept","social-leave","social-chat","social-send","social-react" -> {
+                "social-list","social-directory","social-create","social-invite","social-accept","social-leave","social-chat","social-send","social-react",
+                "profile-card-get","profile-card-avatar","profile-card-banner","profile-review-add","profile-review-remove" -> {
                 if(!app.together.isUnlocked(body.optString("profileId")))throw new IllegalArgumentException("Abre primero el perfil con su PIN.");
                 return app.together.action(action,body).put("connected",true).put("configured",true);
             }

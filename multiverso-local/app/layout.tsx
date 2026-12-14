@@ -17,6 +17,7 @@ import "./prisma-ambient-finish.css";
 import "./player-menus.css";
 import "./settings-polish.css";
 import "./family.css";
+import "./profile-auth.css";
 import "./setup-guide.css";
 import "./catalog-motion.css";
 export const metadata: Metadata = {

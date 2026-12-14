@@ -35,16 +35,17 @@ export function browserFamily(fetcher:typeof fetch) {
   const pending=new Map<string,Map<string,Change>>();
   const requestKey=(row:Pick<Change,"kind"|"id">)=>row.kind+":"+row.id;
 
-  async function rpc(values:object,signal?:AbortSignal) {
+  async function rpc(values:object,signal?:AbortSignal,profileService=false) {
     const controller=new AbortController();
     const cancel=()=>controller.abort(signal?.reason);
     if(signal?.aborted)cancel();
     signal?.addEventListener("abort",cancel,{once:true});
     const timeout=setTimeout(()=>controller.abort(),8500);
     try{
-      const response=await fetcher(endpoint,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
+      const response=await fetcher(profileService?server+"/rest/v1/rpc/luma_profile":endpoint,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
         headers:{apikey:publicKey,"Content-Type":"application/json"},body:JSON.stringify({request:values}),signal:controller.signal});
-      if(!response.ok)throw Error("No se pudo conectar con la sincronización de Luma.");
+      if(!response.ok)throw Error(profileService&&response.status===404?
+        "La nube todavía no tiene activados los perfiles sociales.":"No se pudo conectar con la sincronización de Luma.");
       const result=await response.json();
       if(result.error)throw Error(result.error);
       return result;
@@ -210,16 +211,25 @@ export function browserFamily(fetcher:typeof fetch) {
           break;
         }
         case "pin": case "claim": {
-          const account=require(values.profileId);
           const profile=members.find(item=>item.id===values.profileId);
           if(!profile)throw Error("No se encontró tu perfil.");
-          const reply=await authorized(account,{profile,pin:values.pin,handle:values.handle},"edit",signal);
-          if(reply.token)account.token=reply.token;
-          selected=account.selected;
+          if(action==="claim"&&!profile.locked&&active?.selected!==profile.id){
+            const reply=await rpc({action:"edit",code,profileId:profile.id,profile,pin:values.pin,handle:values.handle},signal);
+            authenticate({...reply,selected:profile.id});
+          }else{
+            const account=require(profile.id);
+            const reply=await authorized(account,{profile,pin:values.pin,handle:values.handle},"edit",signal);
+            if(reply.token)account.token=reply.token;
+          }
+          selected=profile.id;
           members=members.map(item=>item.id===selected?{...item,locked:!!values.pin,loginName:values.handle||item.loginName}:item);
           await persistGroup();break;
         }
         default: {
+          if(/^profile-(?:card|review)-(?:get|banner|avatar|add|remove)$/.test(action)){
+            const session=require(values.profileId);
+            return {...await rpc({...values,action,profileId:session.selected,token:session.token},signal,true),configured:true,connected:true};
+          }
           if(!/^(party|social)-[a-z-]+$/.test(action))throw Error("Función desconocida.");
           return {...await authorized(require(values.profileId),values,action,signal),configured:true,connected:true};
         }

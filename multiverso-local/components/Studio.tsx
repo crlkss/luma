@@ -1023,18 +1023,19 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       setFamilyLinked(true);
       selectProfile(result.selected);
       if(result.rememberError)notify("El perfil quedó guardado. El dispositivo no pudo recordar el PIN.");
-      return;
+      return result.selected;
     }
     if(setupPending.current&&!profileChosen&&!familyLinked){
       const id=profiles.length===1&&profiles[0].id==="default"?profiles[0].id:value.id;
       await api("profile",{...value,id});
       setProfiles(current=>[...current.filter(item=>item.id!==id),{...value,id}]);
       selectProfile(id);
-      return;
+      return id;
     }
     await api("profile",value);
     setProfiles(current=>current.some(item=>item.id===value.id)?
       current.map(item=>item.id===value.id?value:item):[...current,value]);
+    return value.id;
   }
   async function removeProfile(id:string){
     await api(`profile/${encodeURIComponent(id)}`,undefined,"DELETE");
@@ -1253,7 +1254,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       notify("Caché invalidada. Se actualizará al abrir una experiencia.");
     } catch(e){notify((e as Error).message);}
   }
-  if(!profileChosen&&profilesLoaded)return <><WindowControls standalone/><ProfilePicker initial profiles={profiles} active={profile}
+  if(!profileChosen&&profilesLoaded)return <><PrismaSounds quietStart/><WindowControls standalone/><ProfilePicker initial profiles={profiles} active={profile}
     onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
     {television&&<button className="tv-profile-diagnostic" onClick={()=>tvDiagnostic("show")}>Diagnóstico de TV</button>}</>;
   if(!profilesLoaded&&!toast)return <main className="startup-loading"><WindowControls standalone/><span role="status" aria-label="Cargando"/></main>;

@@ -1,32 +1,30 @@
 "use client";
 
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
-import {ArrowLeft,Camera,Check,LockKeyhole,Pencil,Plus,Trash2,UsersRound,LogIn} from "lucide-react";
+import {ArrowLeft,Check,ChevronRight,Cloud,LockKeyhole,Pencil,Plus,Trash2,UsersRound,LogIn,UserRound} from "lucide-react";
 import type {Profile} from "@/lib/types";
 import FamilyPanel from "./FamilyPanel";
 import {familyRequest} from "@/lib/luma/family-client";
 import {rememberedPin,usesNativeProfileVault} from "@/lib/luma/device-vault";
+import ProfileAvatarGallery from "./ProfileAvatarGallery";
+import ProfileShowcase from "./ProfileShowcase";
 
 import {ProfileAvatar} from "./ProfileAvatar";
 export {ProfileAvatar} from "./ProfileAvatar";
 
-async function resizeAvatar(file:File){
- if(!/^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)||file.size>16*1024*1024)
-   throw new Error("Elige una imagen de hasta 16 MB.");
- const image=await createImageBitmap(file);
- try{
-   const canvas=document.createElement("canvas");
-   canvas.width=canvas.height=192;
-   const context=canvas.getContext("2d");
-   if(!context)throw new Error("No se pudo preparar la foto.");
-   const side=Math.min(image.width,image.height);
-   context.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,192,192);
-   return canvas.toDataURL("image/webp",.88);
- }finally{image.close();}
+const handleDismissal=(id:string)=>"luma:local-handle-offer:"+id;
+function declineHandle(id:string){
+ try{localStorage.setItem(handleDismissal(id),"1");}catch{}
+}
+function shouldOfferHandle(profile:Profile){
+ if(profile.loginName)return false;
+ if(profile.cloud)return true;
+ if(profile.id==="default"&&profile.name==="Mi perfil")return false;
+ try{return !localStorage.getItem(handleDismissal(profile.id));}catch{return false;}
 }
 
 export default function ProfilePicker({profiles:availableProfiles,active,onSelect,onSave,onRemove,onChanged,initial=false,initialFamily=false}:{
- profiles:Profile[];active:string;onSelect:(id:string)=>void;onSave:(profile:Profile,credentials?:{handle:string;pin:string;remember:boolean})=>Promise<void>;
+ profiles:Profile[];active:string;onSelect:(id:string)=>void;onSave:(profile:Profile,credentials?:{handle:string;pin:string;remember:boolean})=>Promise<string|void>;
  onRemove:(id:string)=>Promise<void>;onChanged:()=>void;initial?:boolean;initialFamily?:boolean;
 }){
  const [editing,setEditing]=useState<Profile|null>(null);
@@ -35,6 +33,10 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
  const [message,setMessage]=useState("");
  const [family,setFamily]=useState(initialFamily);
  const [manage,setManage]=useState(false);
+ const [showcase,setShowcase]=useState(false);
+ const [gallery,setGallery]=useState(false);
+ const [avatarKey,setAvatarKey]=useState<string|null>();
+ const [syncNew,setSyncNew]=useState(true);
  const [unlock,setUnlock]=useState<{profile:Profile;edit:boolean}|null>(null);
  const [pin,setPin]=useState("");
  const [remembered,setRemembered]=useState<Set<string>>(()=>new Set());
@@ -51,6 +53,8 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
  const pinLength=Math.max(4,pin.length);
  const profiles=availableProfiles.map(profile=>remembered.has(profile.id)?{...profile,remembered:true}:profile);
  const isNew=!!editing&&!profiles.some(item=>item.id===editing.id);
+ const formTitle=account?.profile?"Elige tu @usuario":account?"Iniciar sesión":isNew?"Crea tu perfil":"Editar perfil";
+ const activeProfile=profiles.find(profile=>profile.id===active);
 
  useEffect(()=>{
    if(usesNativeProfileVault())return;
@@ -64,6 +68,10 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
 
  const rememberOption=<label className="profile-remember"><input type="checkbox" disabled={busy} checked={remember}
    onChange={event=>setRemember(event.currentTarget.checked)}/> Recordar PIN en este dispositivo</label>;
+
+ function formBar(onBack:()=>void){
+   return <header className="profile-auth-bar"><button type="button" data-tv-back aria-label="Volver a perfiles" disabled={busy} onClick={onBack}><ArrowLeft size={19}/></button><b>luma.</b></header>;
+ }
 
  useLayoutEffect(()=>{
    const tile=selectedTile.current;
@@ -87,15 +95,35 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
  },[unlock]);
  function accountFields(){
    return <>
-     <label>Usuario<input required minLength={3} maxLength={32} pattern="[a-z0-9_\-]{3,32}" autoComplete="username"
-       value={handle} onChange={event=>setHandle(event.target.value.toLowerCase().replace(/[^a-z0-9_-]/g,""))}/></label>
-     <label>PIN<input required type="password" autoComplete={account&&!account.profile?"current-password":"new-password"}
-       inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={event=>setPin(event.target.value.replace(/\D/g,""))}/></label>
+     <label className="profile-auth-field">Nombre de usuario
+       <span className="profile-auth-handle"><span aria-hidden="true">@</span><input required minLength={3} maxLength={32} autoComplete="username"
+       autoCapitalize="none" placeholder="usuario" value={handle} disabled={busy}
+       onChange={event=>setHandle(event.target.value.toLowerCase().replace(/[^a-z0-9_-]/g,""))}/></span>
+     </label>
+     <label className="profile-auth-field profile-auth-pin">PIN del perfil
+       <span className="profile-pin-control" data-length="4">
+         <input required type="password" autoComplete={account&&!account.profile?"current-password":"new-password"}
+           inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} disabled={busy} onChange={event=>setPin(event.target.value.replace(/\D/g,""))}/>
+         <span className="profile-pin-slots" aria-hidden="true">
+           {Array.from({length:4},(_,i)=><span key={i} className="profile-pin-slot" data-current={i===Math.min(pin.length,3)}>{pin[i]?"•":"–"}</span>)}
+         </span>
+       </span>
+     </label>
    </>;
  }
  function afterUnlock(profile:Profile,edit=false){
-   if(profile.cloud&&!profile.loginName&&!profile.remembered){setAccount({profile,edit});setHandle("");return;}
-   if(edit)setEditing(profile);else onSelect(profile.id);
+   if(shouldOfferHandle(profile)){setAccount({profile,edit});setHandle("");return;}
+   if(edit){setAvatarKey(undefined);setEditing(profile);}else onSelect(profile.id);
+ }
+ function closeForm(){
+   if(busy)return;
+   setEditing(null);setAccount(null);setGallery(false);setConfirm(false);
+   setPin("");setChangingPin(false);setMessage("");
+ }
+ function keepLocal(profile:Profile,edit=false){
+   declineHandle(profile.id);
+   closeForm();
+   if(edit){setAvatarKey(undefined);setEditing(profile);}else onSelect(profile.id);
  }
 
  function requestPin(profile:Profile,edit:boolean,tile:HTMLButtonElement){
@@ -160,7 +188,10 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
 
  return <section className={`profile-picker ${initial?"profile-picker-initial":""}`}>
    {initial&&family&&<h1>Tu grupo</h1>}
-   {account?<form className="profile-editor family-form" onSubmit={event=>{event.preventDefault();void submit(async()=>{
+   {showcase&&activeProfile?<ProfileShowcase active={activeProfile} profiles={profiles} onBack={()=>setShowcase(false)}/>:
+   gallery&&editing?<ProfileAvatarGallery selected={avatarKey??undefined} onBack={()=>setGallery(false)} onPick={(avatar,key)=>{
+     setAvatarKey(key??null);setEditing({...editing,avatar});setGallery(false);
+   }}/>:account?<form className="profile-editor family-form profile-auth" onSubmit={event=>{event.preventDefault();if(busy)return;void submit(async()=>{
      const result=account.profile
        ? await familyRequest(account.profile.cloud?"claim":"add",{profileId:account.profile.id,localId:account.profile.id,handle,pin,remember})
        : await familyRequest("login",{handle,pin,remember});
@@ -168,17 +199,18 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
      if(!id)throw new Error("No se pudo abrir el perfil.");
      onChanged();onSelect(id);setAccount(null);setPin("");setHandle("");
    });}}>
-     <h2>{account.profile?"Sincronizar perfil":"Iniciar sesión"}</h2>
-     {account.profile&&<p>Para sincronizar tu cuenta, te pedimos un número de 4 dígitos. Esta será tu clave para iniciar sesión en cualquier dispositivo.</p>}
+     {formBar(closeForm)}
+     <div className="profile-auth-heading">
+       {account.profile&&<ProfileAvatar profile={account.profile}/>}
+       <h2>{formTitle}</h2>
+       <p>{account.profile?"Tu nombre de perfil se conserva. Usa tu @usuario y PIN para entrar desde cualquier dispositivo.":"Entra con tu @usuario y el PIN de tu perfil."}</p>
+     </div>
      {accountFields()}
      {rememberOption}
-     <div className="family-actions">
-       <button className="family-primary" disabled={busy}>{busy?"Conectando…":account.profile?"Guardar y entrar":"Entrar"}</button>
-       {account.profile&&<button type="button" disabled={busy} onClick={()=>{
-         if(account.edit)setEditing(account.profile!);else onSelect(account.profile!.id);
-         setAccount(null);setPin("");setMessage("");
-       }}>Ahora no</button>}
-       <button type="button" data-tv-back disabled={busy} onClick={()=>{setAccount(null);setPin("");setMessage("");}}>Volver</button>
+     {message&&<p className="profile-auth-error" role="alert">{message}</p>}
+     <div className="profile-auth-actions">
+       <button className="profile-auth-primary" disabled={busy||handle.length<3||pin.length!==4}>{busy?"Conectando…":account.profile?"Guardar y entrar":"Entrar"}</button>
+       {account.profile&&!account.profile.cloud&&<button type="button" disabled={busy} onClick={()=>keepLocal(account.profile!,account.edit)}>Seguir en este equipo</button>}
      </div>
    </form>:family?<div className="profile-family-view">
      <button className="profile-tool profile-tool-back" type="button" data-tv-back onClick={()=>setFamily(false)}><ArrowLeft size={16}/> Perfiles</button>
@@ -189,6 +221,7 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
      <div className="profile-picker-content" data-managing={manage}>
      <div className="profile-tools" aria-label="Opciones de perfiles">
        <button className="profile-tool" type="button" onClick={()=>{setAccount({});setHandle("");setPin("");setMessage("");setRemember(false);}}><LogIn size={16}/> Iniciar sesión</button>
+       {!initial&&activeProfile&&<button className="profile-tool" type="button" onClick={()=>{setMessage("");setShowcase(true);}}><UserRound size={16}/> Mi perfil</button>}
        <button className="profile-tool" type="button" aria-pressed={manage} onClick={()=>setManage(value=>!value)}>
          {manage?<Check size={16}/>:<Pencil size={15}/>} {manage?"Listo":"Editar"}
        </button>
@@ -203,8 +236,9 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
          {manage?<Pencil size={13}/>:profile.locked&&!profile.remembered?<LockKeyhole size={13}/>:<Check size={14}/>}
        </span>}
        {!profile.cloud&&profiles.some(item=>item.cloud)&&<span className="profile-local-label">En este equipo</span>}
+       {profile.loginName&&<span className="profile-choice-handle">@{profile.loginName}</span>}
      </div>)}
-     <button className="profile-enter" onClick={()=>{setMessage("");setFamily(false);setChangingPin(false);setHandle("");setPin("");setRemember(false);setEditing({id:crypto.randomUUID(),name:"",color:"#303030"});}}>
+     <button className="profile-enter" onClick={()=>{setMessage("");setFamily(false);setChangingPin(false);setHandle("");setPin("");setRemember(false);setSyncNew(true);setAvatarKey(undefined);setEditing({id:crypto.randomUUID(),name:"",color:"#303030"});}}>
        <span className="profile-avatar profile-add"><Plus/></span><span>Añadir perfil</span>
      </button>
    </div></div></div>
@@ -246,29 +280,33 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
        </div>
      </div>
    </form>}
-   </div>:<form className="profile-editor" onSubmit={event=>{event.preventDefault();if(!confirm)void submit(async()=>{
-     await onSave({...editing,name:editing.name.trim()},isNew?{handle,pin,remember}:undefined);
+   </div>:<form className="profile-editor profile-auth" onSubmit={event=>{event.preventDefault();if(!confirm&&!busy)void submit(async()=>{
+     const selected=await onSave({...editing,name:editing.name.trim()},isNew&&syncNew?{handle,pin,remember}:undefined);
+     if(isNew&&!syncNew)declineHandle(selected||editing.id);
+     if(avatarKey!==undefined&&(editing.cloud||isNew&&syncNew)&&selected)
+       void familyRequest("profile-card-avatar",{profileId:selected,avatarKey}).catch(()=>{});
      if(changingPin)await familyRequest("pin",{profileId:editing.id,pin});
      onChanged();
    });}}>
-     <h2>{profiles.some(item=>item.id===editing.id)?"Editar perfil":"Nuevo perfil"}</h2>
-     <div className="profile-editor-photo">
-       <ProfileAvatar profile={editing}/>
-       <label className="profile-photo-button"><Camera size={17}/> Elegir foto
-         <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={busy}
-           onChange={async event=>{
-             const file=event.currentTarget.files?.[0];
-             if(!file)return;
-             setBusy(true);setMessage("");
-             try{const avatar=await resizeAvatar(file);setEditing(current=>current?{...current,avatar}:null);}
-             catch(error){setMessage((error as Error).message);}
-             finally{setBusy(false);}
-           }}/>
-       </label>
-       {editing.avatar&&<button type="button" disabled={busy} onClick={()=>setEditing({...editing,avatar:undefined})}>Quitar foto</button>}
+     {formBar(closeForm)}
+     <div className="profile-auth-heading">
+       <h2>{formTitle}</h2>
+       {!isNew&&editing.loginName&&<p>@{editing.loginName}</p>}
      </div>
-     <label>Nombre<input required maxLength={40} value={editing.name} disabled={busy} onChange={event=>setEditing({...editing,name:event.target.value})}/></label>
-     {isNew&&<><p>Para sincronizar tu cuenta, te pedimos un número de 4 dígitos. Esta será tu clave para iniciar sesión en cualquier dispositivo.</p>{accountFields()}{rememberOption}</>}
+     <div className="profile-auth-avatar">
+       <button type="button" disabled={busy} onClick={()=>{setMessage("");setGallery(true);}}>
+         <ProfileAvatar profile={editing}/><span>Elegir avatar <ChevronRight size={15}/></span>
+       </button>
+       {editing.avatar&&<button className="profile-avatar-remove" type="button" disabled={busy} onClick={()=>{setAvatarKey(null);setEditing({...editing,avatar:undefined});}}>Quitar foto</button>}
+     </div>
+     <label className="profile-auth-field">Nombre del perfil<input required maxLength={40} placeholder="¿Cómo te llamas?" value={editing.name} disabled={busy} onChange={event=>setEditing({...editing,name:event.target.value})}/></label>
+     {isNew&&<>
+       <button type="button" className="profile-cloud-toggle" role="switch" aria-checked={syncNew} aria-label="Sincronización en la nube"
+         disabled={busy} onClick={()=>setSyncNew(current=>!current)}>
+         <Cloud size={19}/><span><strong>Sincronización en la nube</strong><small>Continúa desde cualquier dispositivo.</small></span><i aria-hidden="true"/>
+       </button>
+       {syncNew&&<>{accountFields()}{rememberOption}</>}
+     </>}
      {editing.cloud&&!confirm&&<div className="family-pin-edit">
        <button type="button" disabled={busy} onClick={()=>{setChangingPin(value=>!value);setPin("");}}><LockKeyhole size={15}/> {editing.locked?"Cambiar PIN":"Poner PIN"}</button>
        {editing.remembered&&<button type="button" disabled={busy} onClick={()=>void submit(async()=>{
@@ -280,17 +318,19 @@ export default function ProfilePicker({profiles:availableProfiles,active,onSelec
            onChange={event=>setPin(event.target.value.replace(/\D/g,""))}/>
        </label>}
      </div>}
+     {message&&<p className="profile-auth-error" role="alert">{message}</p>}
      {confirm?<div className="profile-delete-confirm">
        <p>¿Eliminar a {editing.name} y su historial y lista?</p>
        <button type="button" disabled={busy} onClick={()=>void submit(()=>onRemove(editing.id))}>Eliminar perfil</button>
        <button type="button" data-tv-back disabled={busy} onClick={()=>setConfirm(false)}>Cancelar</button>
-     </div>:<div className="profile-editor-actions">
-       <button className="profile-save" disabled={busy||!editing.name.trim()}>Guardar</button>
-       {isNew&&<button type="button" disabled={busy||!editing.name.trim()} onClick={()=>void submit(()=>onSave({...editing,name:editing.name.trim()}))}>Solo en este equipo</button>}
-       <button type="button" data-tv-back disabled={busy} onClick={()=>setEditing(null)}>Cancelar</button>
+     </div>:<div className="profile-auth-actions">
+       <button className="profile-auth-primary" disabled={busy||!editing.name.trim()||isNew&&syncNew&&(handle.length<3||pin.length!==4)}>
+         {busy?"Guardando…":isNew?syncNew?"Crear perfil":"Crear perfil en este equipo":"Guardar cambios"}
+       </button>
+       <button type="button" disabled={busy} onClick={closeForm}>Cancelar</button>
        {profiles.length>1&&profiles.some(item=>item.id===editing.id)&&<button type="button" disabled={busy} onClick={()=>setConfirm(true)}><Trash2 size={16}/> Eliminar</button>}
      </div>}
    </form>}
-   {message&&!unlock&&<p role="alert" className="profile-error">{message}</p>}
+   {message&&!unlock&&!editing&&!account&&<p role="alert" className="profile-error">{message}</p>}
  </section>;
 }

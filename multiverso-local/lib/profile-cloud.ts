@@ -55,10 +55,10 @@ function serialize<T>(operation: () => Promise<T>) {
 
 class ProfileLockError extends Error {}
 
-async function rpc(config: Config, request: object): Promise<RemoteResult> {
+async function rpc(config: Config, request: object, service:"prisma_family_sync"|"luma_profile"="prisma_family_sync"): Promise<RemoteResult> {
   let response: Response;
   try {
-    response = await fetch(`${config.url}/rest/v1/rpc/prisma_family_sync`, {
+    response = await fetch(`${config.url}/rest/v1/rpc/${service}`, {
       method: "POST",
       headers: { apikey: config.key, "Content-Type": "application/json" },
       body: JSON.stringify({ request }),
@@ -68,7 +68,8 @@ async function rpc(config: Config, request: object): Promise<RemoteResult> {
     });
   } catch { throw new Error("La nube está desconectada. Tus cambios guardados en este equipo se enviarán al reconectar."); }
   if (!response.ok) {
-    if (response.status === 404) throw new Error("La sincronización de Prisma todavía no está activada en este proyecto.");
+    if (response.status === 404) throw new Error(service==="luma_profile"?
+      "La nube todavía no tiene activados los perfiles sociales.":"La sincronización de Prisma todavía no está activada en este proyecto.");
     throw new Error("Supabase rechazó la conexión. Revisa la URL y la clave pública.");
   }
   const result = await response.json() as RemoteResult;
@@ -275,6 +276,12 @@ export function cloudAction(body: Record<string, unknown>) {
       }
       selected = await addProfile(link, body);
       link = savedLink();
+    }
+    if(typeof action==="string"&&/^profile-(?:card|review)-/.test(action)){
+      const id=profileId.parse(body.profileId);
+      const token=session.tokens.get(id);
+      if(!link||!token)throw new Error("Abre tu perfil con su PIN.");
+      return {...await rpc(link,{...body,action,profileId:id,token},"luma_profile"),connected:true,configured:true};
     }
     if (typeof action === "string" && (action.startsWith("party-")||action.startsWith("social-"))) {
       const id = profileId.parse(body.profileId);

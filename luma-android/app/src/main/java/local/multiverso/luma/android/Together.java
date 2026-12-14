@@ -199,13 +199,15 @@ final class Together {
     }
 
     synchronized void editPin(JSONObject profile,JSONObject body) throws Exception {
+        String id=profile.getString("id");
         JSONObject update=new JSONObject().put("profile",profile).put("pin",body.getString("pin"));
         if(body.has("handle"))update.put("handle",body.getString("handle"));
-        JSONObject result=request("edit",update);
-        if(result.has("token"))vault.put("session:"+profile(),result.getString("token"));
-        if(body.has("remember")?body.optBoolean("remember"):remembers(profile()))
-            vault.put(rememberedKey(profile()),body.getString("pin"));
-        if(!body.getString("pin").isBlank())unlockedProfile=profile();
+        JSONObject result=net.rpc(ENDPOINT,PUBLIC_KEY,update.put("action","edit").put("profileId",id)
+            .put("code",group()).put("token",vault.get("session:"+id)));
+        if(result.has("token"))vault.put("session:"+id,result.getString("token"));
+        if(body.has("remember")?body.optBoolean("remember"):remembers(id))vault.put(rememberedKey(id),body.getString("pin"));
+        prefs.edit().putString("profile",id).apply();
+        if(!body.getString("pin").isBlank())unlockedProfile=id;
     }
 
     JSONObject action(String action,JSONObject body) throws Exception {return request(action,body);}
@@ -215,7 +217,9 @@ final class Together {
         if(id.equals("local")) throw new IllegalStateException("Inicia sesión para usar esta función.");
         JSONObject payload=new JSONObject(extra.toString()).put("action",action).put("profileId",id)
             .put("token",vault.get("session:"+id)).put("code",group());
-        return net.rpc(ENDPOINT,PUBLIC_KEY,payload);
+        String endpoint=action.startsWith("profile-card-")||action.startsWith("profile-review-")?
+            ENDPOINT.replace("prisma_family_sync","luma_profile"):ENDPOINT;
+        return net.rpc(endpoint,PUBLIC_KEY,payload);
     }
 }
 

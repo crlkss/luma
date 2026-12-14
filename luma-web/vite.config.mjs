@@ -61,7 +61,9 @@ export default defineConfig({
       }
       const files = Object.keys(bundle).filter(name => !name.endsWith(".map")&&!name.startsWith(".")&&
         !/^assets\/(remux-matroska|compatibility-audio|mediabunny-(ac3|dts|truehd|aac-encoder))-/.test(name)).sort();
-      const shell = ["./",...files,"prisma-mark.svg"];
+      const avatars=fs.readdirSync(path.join(shared,"public/profile-avatars"))
+        .filter(file=>file.endsWith(".png")).sort().map(file=>"profile-avatars/"+file);
+      const shell = ["./",...files,"prisma-mark.svg",...avatars];
       const worker = fs.readFileSync(path.join(root,"service-worker.js"),"utf8");
       const version = createHash("sha256").update(worker).update(JSON.stringify(files))
         .update(String(bundle["index.html"]?.source||"")).update(JSON.stringify(snapshot)).digest("hex").slice(0,16);

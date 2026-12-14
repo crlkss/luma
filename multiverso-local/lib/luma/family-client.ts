@@ -1,4 +1,4 @@
-import type {Profile} from "../types";
+import type {Profile,ProfileCard} from "../types";
 import type {Party} from "./together";
 import {rememberedPin, saveRememberedPin, usesNativeProfileVault} from "./device-vault";
 
@@ -12,6 +12,7 @@ type FamilyStatus = {
   error?: string;
   rememberError?: boolean;
   code?: string;
+  card?: ProfileCard;
 };
 
 export async function familyRequest(action: string, values: object = {}):Promise<FamilyStatus> {

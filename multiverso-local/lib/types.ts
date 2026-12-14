@@ -100,6 +100,10 @@ export type Profile = {
   id: string; name: string; color: string; avatar?: string;
   cloud?: boolean; locked?: boolean; needsPin?: boolean; remembered?:boolean;
 };
+export type ProfileBanner = {image:string;motion?:string};
+export type ProfileReview = {id:string;title:string;text:string;createdAt:string};
+export type ProfileContact = Pick<Profile,"id"|"name"|"color"|"loginName">;
+export type ProfileCard = ProfileContact & Pick<Profile,"avatar"> & {banner?:ProfileBanner;reviews:ProfileReview[];contacts?:ProfileContact[]};
 export type Progress = {
   key: string;
   platform?: Platform;
