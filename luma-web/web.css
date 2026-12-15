@@ -227,3 +227,8 @@
 }
 .luma-web .cinema-player .player-error:has(.web-mkv-file){z-index:4}
 .luma-web .web-mkv-file button{pointer-events:auto;margin-top:12px}
+.luma-web .web-source-actions{display:grid;gap:6px}
+.luma-web .web-vlc-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;text-decoration:none}
+.luma-web .web-source-actions .web-vlc-action{justify-self:start}
+.luma-web .web-vlc-error{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;align-items:center}
+.luma-web .web-vlc-error a{pointer-events:auto}

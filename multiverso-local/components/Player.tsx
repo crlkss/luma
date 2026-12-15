@@ -14,7 +14,7 @@ import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import {subtitleVtt} from "@/lib/subtitles";
 import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
 import type {MediaAdapter,MediaAudioTrack} from "./media-adapter";
-import WebSubtitleMenu,{PlaybackChoice,playbackTrackLabel,type WebSubtitle} from "./WebPlayerTracks";
+import WebSubtitleMenu,{PlaybackChoice,playbackTrackLabel,PrimerVlcAction,primerVlcLink,vlcAppStore,type WebSubtitle} from "./WebPlayerTracks";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
 import {usePartyPlayback,type PartyPlayback} from "./WatchParty";
 export default function Player({
@@ -645,6 +645,13 @@ export default function Player({
   }
   const listedSubtitles=[...new Map([...(requestsFromSource||[]),...webSubtitles].map(item=>[item.url,item])).values()];
   const injectedTracks=new Set(activePlayer?loadedSubs.current.get(activePlayer)?.values():undefined);
+  const vlcLink=(item?:Source)=>lumaWeb?primerVlcLink(item,navigator):undefined;
+  const errorVlcLink=error&&!localMkv?(vlcLink(source)||sources.map(vlcLink).find(Boolean)):undefined;
+  function beforeVlc(){
+    if(switchTimer.current){clearTimeout(switchTimer.current);switchTimer.current=null;}
+    video.current?.pause();
+    void save();
+  }
   const webPanels=lumaWeb?{
     onSubtitlesOpen:loadWebSubtitleList,
     audio:<>
@@ -687,8 +694,14 @@ export default function Player({
         </select>
       </label>}
       {localMkv&&<p>Archivo local · {localMkv.name}</p>}
-      {sources.map((item,index)=><PlaybackChoice key={item.id} label={item.provider} selected={selected===index&&!localMkv}
-        detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:"",sourceFailures[item.id]].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>)}
+      {sources.map((item,index)=>{
+        const link=vlcLink(item);
+        return <div key={item.id} className={link?"web-source-actions":undefined}>
+          <PlaybackChoice label={item.provider} selected={selected===index&&!localMkv}
+            detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:"",sourceFailures[item.id]].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>
+          {link&&<PrimerVlcAction link={link} onOpen={beforeVlc}/>}
+        </div>;
+      })}
       {sourcesPending&&<p role="status">Buscando más fuentes…</p>}
       {!!sourceDiagnostics?.length&&<details className="web-source-diagnostics">
         <summary>Resultados de los complementos</summary>
@@ -713,6 +726,10 @@ export default function Player({
           <div className="player-error">
             <AlertCircle />
             <p>{error}</p>
+            {errorVlcLink&&<div className="web-vlc-error">
+              <PrimerVlcAction link={errorVlcLink} label="Abrir Primer Latino en VLC" onOpen={beforeVlc}/>
+              <a href={vlcAppStore} target="_blank" rel="noopener noreferrer">Obtener VLC para iPhone</a>
+            </div>}
             {lumaWeb&&mediaAdapter&&<div className="web-mkv-file">
               <button type="button" className="secondary" onClick={()=>localMkvInput.current?.click()}>Abrir un archivo MKV</button>
               <input ref={localMkvInput} hidden type="file" accept=".mkv,video/x-matroska,video/matroska" onChange={event=>{

@@ -4,10 +4,10 @@ import {compareSources} from "@/lib/source-ranking";
 import type {AddonResource,WebProvider} from "./stremio-settings";
 import {cinemetaImdb} from "@/lib/cinemeta-format";
 import {browserImdb} from "./browser-catalog";
+import {isPrimerLatino} from "@/lib/stremio-presets";
 
-const primerId="943f5671-9627-433f-87db-1f11b8bb4207";
 function isPrimer(config:WebProvider,url?:URL){
-  return config.id===primerId||/^primer\s*latino\b/i.test(config.name)||
+  return isPrimerLatino(config.id,config.name)||
     !!url&&["primerlatino.com","www.primerlatino.com"].includes(url.hostname);
 }
 
@@ -169,7 +169,7 @@ export function browserSources(fetcher:typeof fetch) {
       if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const edition=[name,filename,stream.resolution,stream.quality].filter(value=>typeof value==="string"||typeof value==="number").join(" ");
       const quality=Number(edition.match(/(?:^|[^\d])(480|720|1080|1440|2160)(?:p\d{0,2}\b|\b)/i)?.[1])||(/\b(?:4K|UHD)\b/i.test(edition)?2160:undefined);
-      return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:config.name,
+      return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:primer?"Primer Latino":config.name,
         providerId:config.id,priority:config.priority,quality,filename,webPlayback,subtitles:subtitleList(stream.subtitles),
         availability:"direct"} satisfies Source];
     });
