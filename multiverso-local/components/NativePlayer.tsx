@@ -10,7 +10,7 @@ import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import { trackLabel, trackLanguage, matchesTrackLanguage } from "@/lib/track-language.cjs";
 import { playbackSourceLabel } from "@/lib/luma/playback-labels";
 import LumaRoomChat from "./LumaRoomChat";
-import {ArrowLeft,ChevronRight,Settings2,RotateCcw,RotateCw,Maximize,Minimize,Minus,Square,PictureInPicture2,Gauge,AudioLines,Subtitles,Activity,ListVideo,X} from "lucide-react";
+import {ArrowLeft,Cast,ChevronRight,Settings2,RotateCcw,RotateCw,Maximize,Minimize,Minus,Square,PictureInPicture2,Gauge,AudioLines,Subtitles,Activity,ListVideo,X} from "lucide-react";
 import NextEpisodeButton from "./NextEpisodeButton";
 import {episodeCue,playbackSkip,usePauseEpisode,usePlaybackSegments} from "./playback-segments";
 import PlaybackLoading, {useLoadingBack} from "./PlaybackLoading";
@@ -23,7 +23,7 @@ import {findSpanishSubtitle,isSpanishSubtitle,readSubtitle,type RemoteSubtitle,s
 import {subtitleVtt} from "@/lib/subtitles";
 import {preferredTrack,readSeriesTracks,saveSeriesTracks,trackPreference} from "./series-tracks";
 import {usePartyPlayback} from "./WatchParty";
-export default function NativePlayer({media,sources,profile,playKey,resume,onClose,onProgress,episodeProgress,onWeb,nextEpisode,onSelectEpisode,preferredSourceId,sourcesPending,nuvioProviders,party}:ComponentProps<typeof WebPlayer>&{onWeb:()=>void}){
+export default function NativePlayer({media,sources,profile,playKey,resume,onClose,onProgress,episodeProgress,onWeb,nextEpisode,onSelectEpisode,preferredSourceId,sourcesPending,nuvioProviders,party,onCast}:ComponentProps<typeof WebPlayer>&{onWeb:()=>void}){
  const [trackSettings]=useState(()=>readTrackSettings(profile));
  const [seriesTracks,setSeriesTracks]=useState(()=>readSeriesTracks(profile,playKey));
  const preferredAudio=resolveTrackSettings([seriesTracks.audioLanguage||seriesTracks.audio?.language||
@@ -493,6 +493,8 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
  <header ref={header} className="native-header">
    <button aria-label="Volver a la biblioteca" onClick={()=>void close()}><ArrowLeft size={17} strokeWidth={1.9}/></button>
    <div><h2>{media.title}</h2>{media.type==="tv"&&episode&&<small>Temporada {season} · Episodio {episode}</small>}</div>
+   {onCast&&<button type="button" aria-label="Transmitir a Luma" title="Transmitir a Luma"
+     onClick={()=>onCast(()=>latest.current.time??resume,()=>{void close();})}><Cast size={19}/></button>}
    <button aria-label="Conexión y fuentes" title="Conexión y fuentes" aria-pressed={panel==="network"} onClick={()=>toggle("network")}><Activity size={20}/></button>
    {!state.pip&&!state.fullscreen&&bridge.windowAction&&<span className="playback-window-actions">
      <button type="button" aria-label="Minimizar ventana" title="Minimizar" onClick={()=>void bridge.windowAction("minimize")}><Minus size={16}/></button>

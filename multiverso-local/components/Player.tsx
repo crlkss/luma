@@ -24,6 +24,7 @@ export default function Player({
   playKey,
   resume,
   onClose,
+  onCast,
   sourcesPending,
   mediaAdapter,
   onProgress,
@@ -45,6 +46,7 @@ export default function Player({
   party?: PartyPlayback;
   onSelectEpisode?: (episode: Episode) => Promise<void>;
   onClose: () => void;
+  onCast?: (position:()=>number,pause:()=>void)=>void;
   onProgress?: (record:Progress) => void;
   episodeProgress?: Progress[];
 }) {
@@ -682,7 +684,7 @@ export default function Player({
         )}
       </div>
       {!loading&&switchNotice&&<div className="switch-notice" role="status">{switchNotice}</div>}
-      <PlayerChrome webPanels={webPanels} playKey={playKey} media={media} loading={loading} episodePanel={onSelectEpisode&&playKey.split(":")[3]?<EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={async episode=>{void save();await onSelectEpisode(episode);}}/>:undefined} onNextEpisode={nextEpisode?async()=>{void save();await nextEpisode.play();}:undefined} onSeek={seekTo} player={activePlayer} title={media.title} overview={media.overview} episodeDetails={media.playbackEpisode} episodePosition={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]} · Episodio ${playKey.split(":")[3]}`:undefined} seasonLabel={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]}`:undefined} onClose={()=>{if(loading)onClose();else void save().then(onClose);}}>
+      <PlayerChrome onCast={onCast?()=>onCast(()=>video.current?.currentTime??resume,()=>{video.current?.pause();void save().then(onClose);}):undefined} webPanels={webPanels} playKey={playKey} media={media} loading={loading} episodePanel={onSelectEpisode&&playKey.split(":")[3]?<EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={async episode=>{void save();await onSelectEpisode(episode);}}/>:undefined} onNextEpisode={nextEpisode?async()=>{void save();await nextEpisode.play();}:undefined} onSeek={seekTo} player={activePlayer} title={media.title} overview={media.overview} episodeDetails={media.playbackEpisode} episodePosition={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]} · Episodio ${playKey.split(":")[3]}`:undefined} seasonLabel={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]}`:undefined} onClose={()=>{if(loading)onClose();else void save().then(onClose);}}>
       <div className="player-controls">
         <button className="resync-button" onClick={resynchronize}>Resincronizar audio y vídeo</button>
         <p>Recarga desde la posición actual si aparece un desfase tras adelantar o cambiar el audio.</p>

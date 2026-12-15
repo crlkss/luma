@@ -21,6 +21,7 @@ export type Media = {
   seasons?: { season_number: number; name: string; episode_count: number }[];
   episodes?: Episode[];
   live?: boolean;
+  liveChannel?:{providerId:string;providerName?:string;channelId:string;channelType:string};
   playbackEpisode?: Pick<Episode,"name"|"overview"|"season_number"|"episode_number">;
 };
 export type Episode = {

@@ -217,7 +217,8 @@ final class Together {
         if(id.equals("local")) throw new IllegalStateException("Inicia sesión para usar esta función.");
         JSONObject payload=new JSONObject(extra.toString()).put("action",action).put("profileId",id)
             .put("token",vault.get("session:"+id)).put("code",group());
-        String endpoint=action.equals("community")?ENDPOINT.replace("prisma_family_sync","luma_community"):action.startsWith("profile-card-")||action.startsWith("profile-review-")?
+        String endpoint=action.equals("cast")?ENDPOINT.replace("prisma_family_sync","luma_cast"):
+            action.equals("community")?ENDPOINT.replace("prisma_family_sync","luma_community"):action.startsWith("profile-card-")||action.startsWith("profile-review-")?
             ENDPOINT.replace("prisma_family_sync","luma_profile"):ENDPOINT;
         return net.rpc(endpoint,PUBLIC_KEY,payload);
     }

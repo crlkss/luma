@@ -14,9 +14,10 @@ type FamilyStatus = {
   code?: string;
   card?: ProfileCard;
   community?: import('./community').CommunityResponse;
+  cast?: import('./cast').CastState;
 };
 
-export async function familyRequest(action: string, values: object = {}):Promise<FamilyStatus> {
+export async function familyRequest(action: string, values: object = {}, signal?:AbortSignal):Promise<FamilyStatus> {
   const native = usesNativeProfileVault();
   const {profileId:id,pin:providedPin,remember}=values as {profileId?:string;pin?:string;remember?:boolean};
   if (!native && action === "forget-profile" && id) {
@@ -34,7 +35,7 @@ export async function familyRequest(action: string, values: object = {}):Promise
       throw error;
     }
   }
-  const result = await sendFamilyRequest(action, values);
+  const result = await sendFamilyRequest(action, values, signal);
   const selected = result.selected ?? id;
   if (!native && selected && providedPin && ["login","unlock","add","claim","pin"].includes(action)) {
     try {
@@ -48,9 +49,10 @@ export async function familyRequest(action: string, values: object = {}):Promise
   return result;
 }
 
-async function sendFamilyRequest(action:string,values:object) {
+async function sendFamilyRequest(action:string,values:object,signal?:AbortSignal) {
   const response = await fetch("/api/family", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...values }),
   });

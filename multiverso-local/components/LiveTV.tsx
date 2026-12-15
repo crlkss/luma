@@ -47,7 +47,7 @@ async function channelsFor(provider:Pick<ProviderConfig,"id"|"name">,signal:Abor
   return channels;
 }
 
-async function channelSources(channel:LiveChannel,signal:AbortSignal){
+export async function channelSources(channel:LiveChannel,signal:AbortSignal){
   if(channel.stream)return [channel.stream];
   const type=channel.type!;
   const direct=await addon<{sources?:Source[]}>(channel.provider.id,{resource:"stream",type,id:channel.id},signal).catch(()=>null);

@@ -5,7 +5,7 @@ import {NativeTimeline} from "./NativeTimeline";
 import NextEpisodeButton from "./NextEpisodeButton";
 import {episodeCue,playbackSkip,usePauseEpisode,usePlaybackSegments} from "./playback-segments";
 import {useEffect,useRef,useState,ReactNode} from "react";
-import {ArrowLeft,AudioLines,Captions,Check,Expand,Maximize,Minimize,Radio,RotateCcw,RotateCw,Settings2,PictureInPicture2,ListVideo,X} from "lucide-react";
+import {ArrowLeft,AudioLines,Cast,Captions,Check,Expand,Maximize,Minimize,Radio,RotateCcw,RotateCw,Settings2,PictureInPicture2,ListVideo,X} from "lucide-react";
 const time=(n:number)=>{n=Math.max(0,Math.floor(n||0));return `${n>=3600?Math.floor(n/3600)+":":""}${String(Math.floor(n/60)%60).padStart(2,"0")}:${String(n%60).padStart(2,"0")}`;};
 type Panel="settings"|"episodes"|"audio"|"subtitles"|"sources"|"speed"|"display";
 type WebPanels={audio:ReactNode;subtitles:ReactNode;sources:ReactNode;onSubtitlesOpen:()=>void};
@@ -17,7 +17,7 @@ const webTools=[
  {id:"speed",label:"Velocidad"},
  {id:"display",label:"Pantalla",icon:Expand},
 ] as const;
-export default function PlayerChrome({player,playKey,media,loading,title,overview,episodeDetails,seasonLabel,episodePosition,onNextEpisode,onClose,onSeek,children,episodePanel,webPanels}:{player:any;playKey:string;media:Media;loading:boolean;title:string;overview?:string;episodeDetails?:Pick<Episode,"name"|"overview">;seasonLabel?:string;episodePosition?:string;onNextEpisode?:()=>Promise<void>;onClose:()=>void;onSeek:(seconds:number)=>void;children:ReactNode;episodePanel?:ReactNode;webPanels?:WebPanels}){
+export default function PlayerChrome({player,playKey,media,loading,title,overview,episodeDetails,seasonLabel,episodePosition,onNextEpisode,onClose,onSeek,children,episodePanel,webPanels,onCast}:{player:any;playKey:string;media:Media;loading:boolean;title:string;overview?:string;episodeDetails?:Pick<Episode,"name"|"overview">;seasonLabel?:string;episodePosition?:string;onNextEpisode?:()=>Promise<void>;onClose:()=>void;onSeek:(seconds:number)=>void;children:ReactNode;episodePanel?:ReactNode;webPanels?:WebPanels;onCast?:()=>void}){
  const root=useRef<HTMLDivElement>(null),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const [state,setState]=useState({paused:true,ended:false,waiting:false,time:0,duration:0,buffer:0,volume:1,muted:false,rate:1}),[visible,setVisible]=useState(true),[panel,setPanel]=useState<Panel|null>(null),[full,setFull]=useState(false),[notice,setNotice]=useState("");
  const [fit,setFit]=useState<"contain"|"cover">("contain");
@@ -129,7 +129,7 @@ export default function PlayerChrome({player,playKey,media,loading,title,overvie
     </div>
 
   </div>}
-  <header className="cinema-top"><button aria-label="Volver y guardar progreso" onClick={onClose}><ArrowLeft size={17} strokeWidth={1.9}/></button><div><h2>{title}</h2>{episodePosition&&<small className="cinema-episode">{episodePosition}</small>}</div>{webPanels&&volumeButton}</header>
+  <header className="cinema-top"><button aria-label="Volver y guardar progreso" onClick={onClose}><ArrowLeft size={17} strokeWidth={1.9}/></button><div><h2>{title}</h2>{episodePosition&&<small className="cinema-episode">{episodePosition}</small>}</div>{onCast&&<button type="button" aria-label="Transmitir a Luma" title="Transmitir a Luma" onClick={onCast}><Cast size={20}/></button>}{webPanels&&volumeButton}</header>
   {panel==="episodes"&&<aside className={panelClass} inert={panelClosing} data-panel="episodes" aria-label="Episodios"><div className="cinema-settings-title player-menu-heading"><h3>Episodios</h3><button onClick={closePanel} aria-label="Cerrar episodios">✕</button></div><div className="player-menu-body">{episodePanel}</div></aside>}
   {panel==="settings"&&<aside className={panelClass} inert={panelClosing} aria-label="Opciones de reproducción"><div className="cinema-settings-title player-menu-heading"><h3>Tu reproducción</h3><button onClick={closePanel} aria-label="Cerrar opciones">✕</button></div><div className="player-menu-body">{children}<label>Velocidad<select value={state.rate} onChange={e=>valid()&&player.playbackRate(Number(e.target.value))}>{[.5,.75,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n===1?"Normal":`${n}×`}</option>)}</select></label></div></aside>}
   {webPanels&&webTool&&<aside className={panelClass} inert={panelClosing} data-panel={webTool.id} aria-label={webTool.label} key={webTool.id}>

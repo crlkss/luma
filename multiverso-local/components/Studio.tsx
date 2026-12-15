@@ -3,6 +3,9 @@ import WatchList from "./WatchList";
 import PrismaNavigation, {LiquidSwitch} from "./PrismaNavigation";
 import {catalogProgram} from "@/lib/luma/catalog-programs";
 import type {LiveChannel} from "@/lib/luma/live-tv";
+import {castPlayback,type CastPlayback} from "@/lib/luma/cast";
+import CastPanel from "./CastPanel";
+import {Cast} from "lucide-react";
 import type {CommunityMedia} from "@/lib/luma/community";
 import ProfilePicker, {ProfileAvatar} from "./ProfilePicker";
 import {familyRequest} from "@/lib/luma/family-client";
@@ -1075,6 +1078,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const View = platform&&theme!=="prisma" ? experiences[platform] : null;
   const [globalSearch,setGlobalSearch]=useState(false);
   const [homeTab,setHomeTab]=useState<HomeTab>("home");
+  const [castDialog,setCastDialog]=useState<{profile:string;sender?:{title:string;playback:()=>CastPlayback;onSent:()=>void}}>();
   const [iptv,setIptv]=useState<{profile:string;channels:LiveChannel[]}>();
   useLumaDiscord(!profileChosen||panel==="profiles"?null:
     panel==="settings"||panel==="party"||panel==="library"?panel:
@@ -1100,8 +1104,47 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   function playLiveChannel(channel:LiveChannel,sources:Source[]){
     const digest=Array.from(channel.provider.id+":"+channel.id).reduce((hash,character)=>(Math.imul(hash,31)+character.charCodeAt(0))>>>0,7);
     setWatchingParty(undefined);
-    setPlaying({media:{id:9_100_000_000_000+digest,live:true,type:"movie",title:channel.name,overview:"",poster:channel.logo||"",backdrop:"",year:"",rating:0},
+    setPlaying({media:{id:9_100_000_000_000+digest,live:true,type:"movie",title:channel.name,overview:"",poster:channel.logo||"",backdrop:"",year:"",rating:0,
+      liveChannel:channel.type?{providerId:channel.provider.id,providerName:channel.provider.name,channelId:channel.id,channelType:channel.type}:undefined},
       sources,key:"live:"+digest,restart:true});
+  }
+  function openCastReceiver(){
+    setPanel(null);
+    setCastDialog({profile});
+  }
+  function openCastSender(position:()=>number,pause:()=>void){
+    if(!playing)return;
+    const initial=castPlayback(playing.media,playing.key,0);
+    if(!initial)return;
+    setCastDialog({profile,sender:{title:initial.title,playback:()=>castPlayback(playing.media,playing.key,position())??initial,
+      onSent:()=>{pause();setCastDialog(undefined);notify("Enviado a la pantalla con Luma.");}}});
+  }
+  async function receiveCast(incoming:CastPlayback){
+    setCastDialog(undefined);
+    setSelected(null);
+    setWatchingParty(undefined);
+    if(incoming.type!=="live"){
+      const {seconds,season,episode,...media}=incoming;
+      await resolve({overview:"",poster:"",backdrop:"",rating:0,year:"",...media},season,episode,false,undefined,undefined,seconds);
+      return;
+    }
+    const connected=providers.filter(item=>item.kind==="stremio"&&item.enabled&&item.url);
+    const sameName=connected.filter(item=>item.name===incoming.providerName);
+    const provider=connected.find(item=>item.id===incoming.providerId)??(sameName.length===1?sameName[0]:undefined);
+    if(!provider){notify("Activa el mismo complemento de TV en esta pantalla.");return;}
+    const channel:LiveChannel={id:incoming.channelId,name:incoming.title,provider,type:incoming.channelType,region:""};
+    resolveSearch.current?.abort();
+    const request=new AbortController();
+    resolveSearch.current=request;
+    setOpeningPlayback(channel.name);
+    try{
+      const {channelSources}=await import("./LiveTV");
+      const sources=await channelSources(channel,request.signal);
+      if(request.signal.aborted)return;
+      if(!sources.length)throw new Error("El complemento no devolvió vídeo para este canal.");
+      playLiveChannel(channel,sources);
+    }catch(error){if(!request.signal.aborted)notify((error as Error).message);}
+    finally{if(resolveSearch.current===request)setOpeningPlayback(null);}
   }
   function openCommunityMedia(attachment:CommunityMedia){
     const {season,episode,seconds,...catalog}=attachment;
@@ -1300,6 +1343,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         <PrismaNavigation television={television} active={globalSearch?"search":!platform?(homeTab==="tv"?"movie":homeTab):undefined}
           onSelect={tab=>tab==="search"?focusHomeSearch():navigateHome(tab)}/>
         <div className="prisma-nav-tools">
+          {television&&<button title="Recibir en esta pantalla" aria-label="Recibir en esta pantalla" onClick={openCastReceiver}><Cast size={19}/></button>}
           <button title="Historial" aria-label="Historial" aria-current={!globalSearch&&!platform&&homeTab==="history"?"page":undefined}
             onClick={()=>navigateHome("history")}><History size={19}/></button>
           {ownCloudProfile&&<>
@@ -1745,6 +1789,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           </label>
           {!web&&<LumaDiscordSetting/>}
           <div className="prisma-settings-links">
+            <button className="secondary" onClick={openCastReceiver}><Cast size={17}/> Recibir en esta pantalla</button>
             <button className="secondary" onClick={()=>setSetupGuide(true)}><Link2 size={16}/> Asistente de configuración</button>
             <button className="secondary" onClick={()=>setPanel("library")}><FolderOpen size={16}/> Mi biblioteca</button>
             <button className="secondary" onClick={()=>setPanel("references")}><ArrowUpRight size={16}/> Referencias</button>
@@ -2219,6 +2264,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           }:undefined}
           onSelectEpisode={playing.media.type==="tv"&&activeParty?.playKey!==playing.key?
             episode=>resolve(playing.media,episode.season_number,episode.episode_number,false,undefined,episode):undefined}
+          onCast={!activeParty&&castPlayback(playing.media,playing.key,0)?openCastSender:undefined}
           preferredSourceId={playing.preferredSourceId}
           sourcesPending={playing.sourcesPending}
           nuvioProviders={providers.filter(provider=>provider.kind==="nuvio-plugin"&&provider.enabled).map(provider=>provider.name)}
@@ -2252,6 +2298,11 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         />
         </Suspense>
       )}
+      {castDialog?.profile===profile&&<Modal title={castDialog.sender?"Transmitir a Luma":"Recibir en esta pantalla"} close={()=>setCastDialog(undefined)} className="luma-cast-modal">
+        {ownCloudProfile?<CastPanel profile={profile} receiver={castDialog.sender} onReceive={incoming=>{void receiveCast(incoming).catch(error=>notify((error as Error).message));}}/>:
+          <div className="luma-cast-panel"><p>Abre el mismo perfil sincronizado en el celular y en la TV.</p>
+            <button type="button" className="primary" onClick={()=>{setCastDialog(undefined);setPanel("profiles");}}>Abrir perfiles</button></div>}
+      </Modal>}
     </>
   );
 }

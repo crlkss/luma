@@ -148,6 +148,7 @@ final class PlayerControls {
                 case "forward" -> "M19 9a8 8 0 1 0 1 5 M19 4v5h-5 M12 10v6";
                 case "audio" -> "M3 9h4l5-4v14l-5-4H3Z M16 9q3 3 0 6 M19 6q6 6 0 12";
                 case "tracks" -> "M2 10v4 M6 6v12 M10 3v18 M14 8v8 M18 5v14 M22 10v4";
+                case "cast" -> "M3 8V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-5 M3 11a9 9 0 0 1 9 9 M3 15a5 5 0 0 1 5 5 M3 20h.01";
                 case "network" -> "M2 12h4l3-8 5 16 3-8h5";
                 case "chat" -> "M5 4h14q2 0 2 2v10q0 2-2 2h-8l-5 3v-3H5q-2 0-2-2V6q0-2 2-2Z M7 9h10 M7 13h6";
                 case "speed" -> "M4 18a9 9 0 1 1 16 0 M12 14l5-5 M12 14h.01";

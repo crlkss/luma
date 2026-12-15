@@ -269,7 +269,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             actions.addView(playbackHeading(),new LinearLayout.LayoutParams(0,-2,1));
         }
         if(!host.isEmpty())roomChatButton=icon(actions,"chat","Chat de la sala",this::openRoomChat);
-        if(!television)icon(actions,"network","Conexión y fuentes",this::chooseSource);
+        if(!television){
+            if(host.isEmpty()&&(!media.optBoolean("live")||media.optJSONObject("liveChannel")!=null))
+                icon(actions,"cast","Transmitir a Luma",this::openCast);
+            icon(actions,"network","Conexión y fuentes",this::chooseSource);
+        }
         root.addView(actions,new FrameLayout.LayoutParams(-1,dp(television?72:60),Gravity.TOP));
 
         transport=new LinearLayout(this);
@@ -1835,6 +1839,83 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 });
             }
         });
+    }
+
+    private void openCast(){
+        if(player==null)return;
+        if(!app.together.isUnlocked(activeProfile)){
+            Toast.makeText(this,"Abre el mismo perfil sincronizado en el celular y en la TV.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        EditText input=new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});
+        input.setHint("Código de seis dígitos");
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(22),dp(8),dp(22),0);
+        TextView help=new TextView(this);
+        help.setText("En la TV abre Luma con este perfil y toca «Recibir en esta pantalla».");
+        content.addView(help);content.addView(input);
+
+        AlertDialog prompt=new AlertDialog.Builder(this).setTitle("Transmitir a Luma")
+            .setView(content).setPositiveButton("Enviar a la TV",null).setNegativeButton("Cancelar",null).create();
+        prompt.setOnShowListener(ignored->{
+            input.requestFocus();
+            prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+                String code=input.getText().toString();
+                if(!code.matches("[0-9]{6}")){input.setError("Escribe los seis dígitos de la TV.");return;}
+                if(player==null)return;
+                String sentKey=key;
+                double seconds=Math.max(0,player.getCurrentPosition())/1000.0;
+                JSONObject playback;
+                try{playback=castPayload(sentKey,seconds);}
+                catch(Exception e){input.setError("Este contenido no se puede enviar.");return;}
+                button.setEnabled(false);
+                app.io.execute(()->{
+                    try{
+                        app.together.action("cast",new JSONObject().put("operation","send").put("code",code).put("playback",playback));
+                        runOnUiThread(()->{
+                            if(isFinishing()||isDestroyed())return;
+                            if(player!=null&&sentKey.equals(key)){player.pause();finish();}
+                            prompt.dismiss();
+                            Toast.makeText(this,"Enviado a la pantalla con Luma.",Toast.LENGTH_SHORT).show();
+                        });
+                    }catch(Exception error){
+                        runOnUiThread(()->{
+                            if(!prompt.isShowing())return;
+                            button.setEnabled(true);
+                            input.setError(error.getMessage()==null?"No se pudo conectar con Luma.":error.getMessage());
+                        });
+                    }
+                });
+            });
+        });
+        if(prompt.getWindow()!=null)prompt.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        prompt.show();
+    }
+
+    private JSONObject castPayload(String playKey,double seconds) throws Exception{
+        JSONObject payload=new JSONObject().put("title",media.optString("title"));
+        if(media.optBoolean("live")){
+            JSONObject channel=media.getJSONObject("liveChannel");
+            return payload.put("type","live").put("providerId",channel.getString("providerId"))
+                .put("channelId",channel.getString("channelId")).put("channelType",channel.getString("channelType"))
+                .put("providerName",channel.optString("providerName"));
+        }
+        String type=media.optString("type");
+        payload.put("type",type).put("id",media.getLong("id")).put("seconds",Math.min(seconds,999999))
+            .put("imdb",media.optString("imdb")).put("year",media.optString("year"))
+            .put("metadataSource",media.optString("metadataSource"));
+        if(type.equals("tv")){
+            JSONObject episode=media.optJSONObject("playbackEpisode");
+            String[] parts=playKey.split(":");
+            if(episode!=null)payload.put("season",episode.getInt("season_number")).put("episode",episode.getInt("episode_number"));
+            else if(parts.length==4)payload.put("season",Integer.parseInt(parts[2])).put("episode",Integer.parseInt(parts[3]));
+            else throw new IllegalArgumentException("Selecciona un episodio.");
+        }
+        return payload;
     }
 
     private void attachment(boolean text){

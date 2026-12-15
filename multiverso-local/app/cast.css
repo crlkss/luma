@@ -1,0 +1,13 @@
+.luma-cast-modal { width: min(450px, calc(100vw - 24px)); }
+.luma-cast-panel { display: grid; gap: 15px; padding: 4px 20px 20px; }
+.luma-cast-panel form { display: grid; gap: 12px; }
+.luma-cast-detail { display: flex; align-items: flex-start; gap: 13px; }
+.luma-cast-detail > svg { flex: none; margin-top: 3px; }
+.luma-cast-detail p, .luma-cast-panel small { margin: 0; color: #bcbcc4; line-height: 1.45; }
+.luma-cast-panel input, .luma-cast-receiver-code { width: 100%; padding: 13px; text-align: center; letter-spacing: .25em;
+  font-size: clamp(25px, 7vw, 40px); font-variant-numeric: tabular-nums; font-weight: 650; }
+.luma-cast-receiver-code { background: #202024; border: 1px solid #38383d; border-radius: 14px; color: #fff; }
+.luma-cast-panel button { min-height: 44px; }
+.luma-cast-error { margin: 0; color: #f0c2b9; }
+.luma-tv .luma-cast-modal { width: min(570px, calc(100vw - 64px)); }
+.luma-tv .luma-cast-receiver-code { font-size: 52px; }

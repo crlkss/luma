@@ -35,7 +35,7 @@ export function browserFamily(fetcher:typeof fetch) {
   const pending=new Map<string,Map<string,Change>>();
   const requestKey=(row:Pick<Change,"kind"|"id">)=>row.kind+":"+row.id;
 
-  async function rpc(values:object,signal?:AbortSignal,service?:"luma_profile"|"luma_community") {
+  async function rpc(values:object,signal?:AbortSignal,service?:"luma_profile"|"luma_community"|"luma_cast") {
     const controller=new AbortController();
     const cancel=()=>controller.abort(signal?.reason);
     if(signal?.aborted)cancel();
@@ -226,9 +226,9 @@ export function browserFamily(fetcher:typeof fetch) {
           await persistGroup();break;
         }
         default: {
-          if(action==="community"||/^profile-(?:card|review)-(?:get|banner|avatar|add|remove)$/.test(action)){
+          if(action==="cast"||action==="community"||/^profile-(?:card|review)-(?:get|banner|avatar|add|remove)$/.test(action)){
             const session=require(values.profileId);
-            return {...await rpc({...values,action,profileId:session.selected,token:session.token},signal,action==="community"?"luma_community":"luma_profile"),configured:true,connected:true};
+            return {...await rpc({...values,action,profileId:session.selected,token:session.token},signal,action==="cast"?"luma_cast":action==="community"?"luma_community":"luma_profile"),configured:true,connected:true};
           }
           if(!/^(party|social)-[a-z-]+$/.test(action))throw Error("Función desconocida.");
           return {...await authorized(require(values.profileId),values,action,signal),configured:true,connected:true};
