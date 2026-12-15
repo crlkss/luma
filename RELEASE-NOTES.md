@@ -1,3 +1,8 @@
+# Luma Android y TV 1.0.25
+
+- En TV, el foco entra directamente a los canales. La lista carga más canales antes de llegar al final y permite recorrerlos con el mando.
+- La lista de canales conserva sus posiciones reales fuera de pantalla para que el desplazamiento vertical no se corte.
+
 # Luma 1.0.23
 
 - El reproductor empieza con una fuente HTTPS apta mientras siguen llegando las alternativas de películas y episodios.
