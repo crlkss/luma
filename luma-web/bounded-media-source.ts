@@ -23,8 +23,8 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
         const header=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(response.headers.get("Content-Range")||"");
         if(response.status!==206||!header){
           void response.body?.cancel().catch(()=>{});
-          if(response.ok&&/^video\/(?:mp4|quicktime)\b/i.test(response.headers.get("Content-Type")||""))
-            throw new NativePlaybackRequired("El servidor entregó un MP4 para el reproductor del navegador.");
+          if(response.ok)
+            throw new NativePlaybackRequired("El navegador debe intentar reproducir directamente esta edición.");
           if([408,429,500,502,503,504].includes(response.status))throw new TypeError("Fallo temporal en el servidor de video.");
           if(response.status===401||response.status===403)throw Error("El proveedor rechazó el enlace de video. Vuelve a buscar la fuente.");
           throw Error("El servidor de video no permite leer tramos desde el navegador.");

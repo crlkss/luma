@@ -1,4 +1,4 @@
-import {Input,UrlSource,MATROSKA,WEBM,MP4,Output,Mp4OutputFormat,NullTarget,
+import {Input,MATROSKA,WEBM,MP4,Output,Mp4OutputFormat,NullTarget,
   AudioSampleSource,EncodedAudioPacketSource,EncodedVideoPacketSource,EncodedPacketSink,UnsupportedInputFormatError} from "mediabunny";
 import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
 import type {MediaAdapter} from "@/components/media-adapter";
@@ -35,10 +35,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
   if(signal.aborted)throw signal.reason;
   const input=new Input({
     formats:source.webPlayback==="probe-matroska"?[MATROSKA,WEBM,MP4]:[MATROSKA,WEBM],
-    source:source.webPlayback==="probe-matroska"?boundedMediaSource(source.url,signal):
-      new UrlSource(new Request(source.url,{cache:"no-store",credentials:"omit"}),{
-        maxCacheSize:12*mb,parallelism:2,getRetryDelay:attempts=>attempts===1?.2:null,handleUnhandledError:()=>{},
-      }),
+    source:boundedMediaSource(source.url,signal),
   });
   let url="";
   const dispose=()=>{
@@ -52,8 +49,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
     if(error instanceof UnsupportedInputFormatError||error instanceof NativePlaybackRequired||
-      (source.webPlayback==="probe-matroska"&&error instanceof TypeError&&
-        (source.providerId==="943f5671-9627-433f-87db-1f11b8bb4207"||/^primer latino\b/i.test(source.provider))))return;
+      error instanceof TypeError)return;
     throw Error(publicError(error));
   }
 

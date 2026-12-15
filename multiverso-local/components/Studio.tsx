@@ -917,7 +917,8 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       const request={key,type:m.type,imdb:full.imdb,title:m.title,year:Number(full.year||m.year)||undefined,alternateTitles:full.originalTitle?[full.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage};
       const warmed=detailSources.current;
       const sameSource=(a:Source,b:Source)=>a.id===b.id||
-        Boolean(a.url&&b.url&&httpIdentity(a)===httpIdentity(b)&&a.fileIdx===b.fileIdx);
+        Boolean(a.url&&b.url&&httpIdentity(a)===httpIdentity(b)&&a.fileIdx===b.fileIdx&&(!web||
+          (a.providerId??a.provider)===(b.providerId??b.provider)&&a.quality===b.quality));
       const merge=(old:Source[],updated:Source[])=>[
         ...old.map(source=>{
           const fresh=updated.find(item=>sameSource(source,item));

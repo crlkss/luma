@@ -187,7 +187,10 @@ export function browserSources(fetcher:typeof fetch) {
         return compareSources(a,b,type,query.maxQuality,query.preferredLanguage);
       });
       const unique=new Map<string,Source>();
-      for(const source of playable)if(!unique.has(source.url))unique.set(source.url,source);
+      for(const source of playable){
+        const key=JSON.stringify([source.providerId??source.provider,source.url,source.quality]);
+        if(!unique.has(key))unique.set(key,source);
+      }
       return [...unique.values()];
     }
     const errors:{provider:string;message:string}[]=[];
