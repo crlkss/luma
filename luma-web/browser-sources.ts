@@ -4,7 +4,7 @@ import {compareSources} from "@/lib/source-ranking";
 import type {AddonResource,WebProvider} from "./stremio-settings";
 import {cinemetaImdb} from "@/lib/cinemeta-format";
 import {browserImdb} from "./browser-catalog";
-import {isPrimerLatino} from "@/lib/stremio-presets";
+import {isPrimerLatino,primerMediaUrl} from "@/lib/stremio-presets";
 
 function isPrimer(config:WebProvider,url?:URL){
   return isPrimerLatino(config.id,config.name)||
@@ -22,17 +22,6 @@ export function httpsUrl(input:unknown) {
     const url = new URL(input);
     if (url.protocol==="https:"&&!url.username&&!url.password) return url;
   } catch {}
-}
-
-function primerMediaUrl(input:unknown){
-  if(typeof input!=="string"||input.length>4500||!/^http:\/\//i.test(input))return;
-  try{
-    const address=new URL(input);
-    if(address.protocol!=="http:"||address.username||address.password)return;
-    // Primer's add-on advertises HTTP on media hosts that also serve HTTPS.
-    address.protocol="https:";
-    return address;
-  }catch{}
 }
 
 function sourceKind(url:URL):Source["kind"]|undefined {

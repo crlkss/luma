@@ -1,3 +1,4 @@
+import {primerMediaUrl} from "./stremio-presets";
 import {catalogLookup,type HttpAdapter} from "./http-adapter";
 import {contract as mediaContract,identity as httpIdentity} from "./http-source.cjs";
 import { compareSources } from "./source-ranking";
@@ -252,6 +253,13 @@ export function normalizeAddonStream(s:any,c:ProviderConfig,i:number,latency=0,e
  if(!s||isCineHackManifest(c.url)&&cineHackExternal(s))return [];
  const infoHash=typeof s.infoHash==="string"&&/^[a-f0-9]{40}$/i.test(s.infoHash)?s.infoHash:undefined;
  const fileIdx=Number.isInteger(s.fileIdx)&&s.fileIdx>=0?s.fileIdx:undefined;
+ if(c.kind==="stremio"&&c.url){
+   const manifest=URL.canParse(c.url)?new URL(c.url):undefined;
+   if(manifest?.protocol==="https:"&&["primerlatino.com","www.primerlatino.com"].includes(manifest.hostname)){
+     const secure=primerMediaUrl(s.url);
+     if(secure)s={...s,url:secure.href};
+   }
+ }
  let direct=false;
  if(typeof s.url==="string"){try{httpUrl(s.url);direct=true;}catch{}}
  if(!direct&&!infoHash)return [];

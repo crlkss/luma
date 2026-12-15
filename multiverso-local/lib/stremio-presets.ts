@@ -3,6 +3,16 @@ import type {ProviderConfig} from "./types";
 export const primerLatinoId="943f5671-9627-433f-87db-1f11b8bb4207";
 export const isPrimerLatino=(id:string|undefined,name:string)=>id===primerLatinoId||/^primer\s*latino\b/i.test(name);
 
+export function primerMediaUrl(input:unknown) {
+ if(typeof input!=="string"||input.length>4500||!/^http:\/\//i.test(input))return;
+ try {
+  const url=new URL(input);
+  if(url.protocol!=="http:"||url.username||url.password)return;
+  url.protocol="https:";
+  return url;
+ } catch {}
+}
+
 export const webStreamrMbgDefault = {
  id:"943f5671-9627-433f-87db-1f11b8bb4190",
  stable:"https://87d6a6ef6b58-webstreamrmbg.baby-beamup.club",

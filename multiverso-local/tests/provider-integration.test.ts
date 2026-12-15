@@ -347,3 +347,14 @@ test("personal Stremio manifests preserve resource access and reject Nuvio scrip
   assert.throws(() => validateManifest({ name: "Nuvio", scrapers: [{filename:"asset.js"}] }), /Nuvio/);
   assert.throws(() => parseManifestUrl("https://user:password@addon.example/manifest.json"), /credenciales/);
 });
+
+test("upgrades Primer Latino media for Desktop without replacing other HTTP sources", () => {
+  const config = {id:"primer",name:"Primer Latino",url:"https://www.primerlatino.com/private/manifest.json",kind:"stremio",enabled:true,priority:5} as const;
+  const url = "http://media.example.com/video.mkv?token=a%2Fb&sig=1+2";
+  const secure = "https://media.example.com/video.mkv?token=a%2Fb&sig=1+2";
+  const [source] = normalizeAddonStream({url},config,0);
+  assert.equal(source.url,secure);
+  assert.equal(source.addonStream?.url,secure);
+  assert.equal(normalizeAddonStream({url:secure},config,0)[0].url,secure);
+  assert.equal(normalizeAddonStream({url},{...config,url:"https://other.example.com/manifest.json"},0)[0].url,url);
+});
