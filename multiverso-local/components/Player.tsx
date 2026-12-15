@@ -107,6 +107,7 @@ export default function Player({
   const sourcesRef=useRef(sources);sourcesRef.current=sources;
   const sourceRef=useRef<Source|undefined>(undefined);
   const playback=useRef({started:false,lastTime:0,lastAdvance:Date.now(),since:Date.now(),lastBytes:0,lastData:Date.now()});
+  const nativeOpening=useRef(false);
   const fallbackRef=useRef<(reason:string)=>void>(()=>{});
   const host = useRef<HTMLDivElement>(null);
   const [gstAudio,setGstAudio]=useState<any[]>([]),[audioIndex,setAudioIndex]=useState(0),[engineNote,setEngineNote]=useState("");
@@ -224,7 +225,7 @@ export default function Player({
       const stalled=state.started&&v&&!v.paused&&!v.ended&&now-state.lastAdvance>30000;
       const elapsed=now-state.since;
       const alternative=sourcesRef.current.some(candidate=>!attempted.current.has(candidate.id));
-      const startup=!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
+      const startup=!nativeOpening.current&&!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
         ?elapsed>(source.webPlayback?(alternative?12000:26000):(alternative?6500:18000))
         :elapsed>90000||(elapsed>45000&&now-state.lastData>20000));
       if(stalled||startup){
@@ -379,12 +380,19 @@ export default function Player({
         if(lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback&&!localUrl&&!localMkv&&playbackElement instanceof HTMLVideoElement){
           const candidate=playbackElement;
           tryingNative=true;
+          nativeOpening.current=true;
           recordDiagnosis("NATIVO-INICIO");
           const playable=await new Promise<boolean>(resolve=>{
+            const openedAt=performance.now();
+            const limit=openedAt+24000;
+            let deadline:ReturnType<typeof setTimeout>;
+            let bufferedUntil=0;
             const finish=(result:boolean)=>{
               clearTimeout(deadline);
               candidate.removeEventListener("loadeddata",ready);
               candidate.removeEventListener("error",failed);
+              candidate.removeEventListener("loadedmetadata",metadata);
+              candidate.removeEventListener("progress",progress);
               mediaRequest.signal.removeEventListener("abort",failed);
               resolve(result);
             };
@@ -393,16 +401,40 @@ export default function Player({
               if(!mediaRequest.signal.aborted)recordDiagnosis("NATIVO-ERROR",String(candidate.error?.code||0));
               finish(false);
             };
-            const deadline=setTimeout(()=>{recordDiagnosis("NATIVO-TIEMPO-AGOTADO");finish(false);},3200);
+            const extend=()=>{
+              clearTimeout(deadline);
+              deadline=setTimeout(()=>{
+                recordDiagnosis("NATIVO-TIEMPO-AGOTADO",
+                  `${Math.round(performance.now()-openedAt)} ms · readyState ${candidate.readyState} · networkState ${candidate.networkState}`);
+                finish(false);
+              },Math.max(0,Math.min(10000,limit-performance.now())));
+            };
+            const metadata=()=>{
+              recordDiagnosis("NATIVO-METADATOS",`${Math.round(performance.now()-openedAt)} ms`);
+              extend();
+            };
+            const progress=()=>{
+              const ranges=candidate.buffered;
+              const end=ranges.length?ranges.end(ranges.length-1):0;
+              if(end<=bufferedUntil)return;
+              if(!bufferedUntil)recordDiagnosis("NATIVO-DATOS");
+              bufferedUntil=end;
+              extend();
+            };
             candidate.removeAttribute("crossorigin");
             candidate.addEventListener("loadeddata",ready,{once:true});
             candidate.addEventListener("error",failed,{once:true});
+            candidate.addEventListener("loadedmetadata",metadata,{once:true});
+            candidate.addEventListener("progress",progress);
             mediaRequest.signal.addEventListener("abort",failed,{once:true});
+            extend();
             candidate.src=src;
             if(playbackPreferences.current.play)void candidate.play().catch(()=>{});
           });
           if(cancelled||instance.isDisposed())return;
+          nativeOpening.current=false;
           if(playable){tryingNative=false;return;}
+          playback.current.since=Date.now();
           candidate.pause();
           candidate.removeAttribute("src");
           candidate.load();
@@ -448,7 +480,7 @@ export default function Player({
       }}
     }
     void init();
-    return()=>{cancelled=true;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);void save();if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
+    return()=>{cancelled=true;nativeOpening.current=false;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);void save();if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
   },[source?.id,localUrl,restartVersion,localMkv]);
   useEffect(()=>{
     if(lumaWeb||!activePlayer||activePlayer.isDisposed())return;
