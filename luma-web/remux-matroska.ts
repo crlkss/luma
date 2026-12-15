@@ -68,7 +68,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
   }
 
   try {
-    const Mse=(window as Window&{ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource||window.MediaSource;
+    const engines=[(window as Window&{ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource,window.MediaSource];
     const [videoTrack,soundTracks]=await Promise.all([input.getPrimaryVideoTrack(),input.getAudioTracks()]);
     if(!videoTrack)throw Error("La fuente no contiene una pista de video.");
     const [videoConfig,videoCodec,metadataDuration]=await Promise.all([
@@ -84,8 +84,9 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
         return {url:source.url,type:"video/mp4"};
       }
     }
-    if(!Mse)throw Error("Este navegador no puede preparar el contenedor de esta edición.");
-    if(!videoCodec||!videoConfig||!Mse.isTypeSupported(`video/mp4; codecs="${videoConfig.codec}"`))
+    const Mse=videoConfig&&engines.find(engine=>engine?.isTypeSupported(`video/mp4; codecs="${videoConfig.codec}"`));
+    if(!engines.some(Boolean))throw Error("Este navegador no puede preparar el contenedor de esta edición.");
+    if(!videoCodec||!videoConfig||!Mse)
       throw Error(`Este dispositivo no admite el video ${videoConfig?.codec||"de esta edición"}. Elige otra fuente o calidad.`);
 
     const audio=await Promise.all(soundTracks.map(async track=>{

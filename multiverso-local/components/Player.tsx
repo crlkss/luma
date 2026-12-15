@@ -23,14 +23,11 @@ export default function Player({
   profile,
   playKey,
   resume,
-  preferredSourceId,
-  initialMkv,
   onClose,
   onCast,
   sourcesPending,
   sourceDiagnostics,
   mediaAdapter,
-  movi,
   onProgress,
   episodeProgress,
   nextEpisode,
@@ -43,11 +40,9 @@ export default function Player({
   playKey: string;
   resume: number;
   preferredSourceId?: string;
-  initialMkv?: File;
   sourcesPending?: boolean;
   sourceDiagnostics?: string[];
   mediaAdapter?: MediaAdapter;
-  movi?: { canOpen: (source:Source)=>boolean; open:(source:Source,position:number,file?:File)=>void };
   nuvioProviders?: string[];
   nextEpisode?: NextEpisode;
   party?: PartyPlayback;
@@ -58,7 +53,7 @@ export default function Player({
   episodeProgress?: Progress[];
 }) {
   const [restartVersion,setRestartVersion]=useState(0);
-  const [localMkv,setLocalMkv]=useState(initialMkv);
+  const [localMkv,setLocalMkv]=useState<File>();
   const localMkvInput=useRef<HTMLInputElement>(null);
   const [sourceFailures,setSourceFailures]=useState<Record<string,string>>({});
   const [activePlayer,setActivePlayer]=useState<any>(null),[subtitleError,setSubtitleError]=useState("");
@@ -120,7 +115,7 @@ export default function Player({
   const video = useRef<HTMLVideoElement>(null),
     player = useRef<any>(null),
     last = useRef(0);
-  const [selected, setSelected] = useState(()=>Math.max(0,sources.findIndex(item=>item.id===preferredSourceId))),
+  const [selected, setSelected] = useState(0),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [tracks, setTracks] = useState<any[]>([]),
@@ -319,8 +314,9 @@ export default function Player({
           });
         });
         for(const event of ["pause","seeked","ended"])instance.on(event,()=>{playback.current.lastAdvance=Date.now();playback.current.lastTime=instance.currentTime();void save();});
+        let tryingNative=false;
         instance.on("error",()=>{
-          if(cancelled)return;
+          if(cancelled||tryingNative)return;
           setLoading(false);
           const code=instance.error()?.code;
           const message=lumaWeb?({
@@ -353,6 +349,38 @@ export default function Player({
         instance.audioTracks().addEventListener("removetrack",refreshAudio);
         instance.audioTracks().addEventListener("change",refreshAudio);
         const playbackElement=instance.tech(true)?.el();
+        // Let Safari's media stack open the URL directly before asking JS for bytes.
+        if(lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback&&!localUrl&&!localMkv&&playbackElement instanceof HTMLVideoElement){
+          const candidate=playbackElement;
+          tryingNative=true;
+          const playable=await new Promise<boolean>(resolve=>{
+            const finish=(result:boolean)=>{
+              clearTimeout(deadline);
+              candidate.removeEventListener("loadeddata",ready);
+              candidate.removeEventListener("error",failed);
+              mediaRequest.signal.removeEventListener("abort",failed);
+              resolve(result);
+            };
+            const ready=()=>finish(true);
+            const failed=()=>finish(false);
+            const deadline=setTimeout(failed,3200);
+            candidate.removeAttribute("crossorigin");
+            candidate.addEventListener("loadeddata",ready,{once:true});
+            candidate.addEventListener("error",failed,{once:true});
+            mediaRequest.signal.addEventListener("abort",failed,{once:true});
+            candidate.src=src;
+            if(playbackPreferences.current.play)void candidate.play().catch(()=>{});
+          });
+          if(cancelled||instance.isDisposed())return;
+          if(playable){tryingNative=false;return;}
+          candidate.pause();
+          candidate.removeAttribute("src");
+          candidate.load();
+          instance.error(null);
+          resumeApplied=false;
+          tryingNative=false;
+          setLoading(true);
+        }
         const adapted=!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
           source:localMkv?{...source,filename:localMkv.name,provider:"Archivo local",webPlayback:"matroska"}:source,
           file:localMkv,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
@@ -650,13 +678,6 @@ export default function Player({
   }
   const listedSubtitles=[...new Map([...(requestsFromSource||[]),...webSubtitles].map(item=>[item.url,item])).values()];
   const injectedTracks=new Set(activePlayer?loadedSubs.current.get(activePlayer)?.values():undefined);
-  const errorMovi=error&&movi&&(source&&movi.canOpen(source)?source:sources.find(movi.canOpen));
-  function openMovi(item:Source,file?:File){
-    if(switchTimer.current){clearTimeout(switchTimer.current);switchTimer.current=null;}
-    video.current?.pause();
-    void save();
-    movi?.open(item,video.current?.currentTime||resumeRef.current,file);
-  }
   const webPanels=lumaWeb?{
     onSubtitlesOpen:loadWebSubtitleList,
     audio:<>
@@ -699,14 +720,8 @@ export default function Player({
         </select>
       </label>}
       {localMkv&&<p>Archivo local · {localMkv.name}</p>}
-      {sources.map((item,index)=>{
-        const useMovi=movi?.canOpen(item);
-        return <div key={item.id} className={useMovi?"web-source-actions":undefined}>
-          <PlaybackChoice label={item.provider} selected={selected===index&&!localMkv}
-            detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:"",sourceFailures[item.id]].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>
-          {useMovi&&<button type="button" className="secondary web-movi-action" onClick={()=>openMovi(item)}>Abrir en Movi Player</button>}
-        </div>;
-      })}
+      {sources.map((item,index)=><PlaybackChoice key={item.id} label={item.provider} selected={selected===index&&!localMkv}
+        detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:"",sourceFailures[item.id]].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>)}
       {sourcesPending&&<p role="status">Buscando más fuentes…</p>}
       {!!sourceDiagnostics?.length&&<details className="web-source-diagnostics">
         <summary>Resultados de los complementos</summary>
@@ -731,13 +746,11 @@ export default function Player({
           <div className="player-error">
             <AlertCircle />
             <p>{error}</p>
-            {errorMovi&&<button type="button" className="secondary web-movi-action" onClick={()=>openMovi(errorMovi)}>Abrir en Movi Player</button>}
             {lumaWeb&&mediaAdapter&&<div className="web-mkv-file">
               <button type="button" className="secondary" onClick={()=>localMkvInput.current?.click()}>Abrir un archivo MKV</button>
               <input ref={localMkvInput} hidden type="file" accept=".mkv,video/x-matroska,video/matroska" onChange={event=>{
                 const file=event.currentTarget.files?.[0];
                 if(!file)return;
-                if(movi&&source){openMovi(source,file);return;}
                 if(switchTimer.current){clearTimeout(switchTimer.current);switchTimer.current=null;}
                 awaitingSource.current="";setLocalUrl("");setLocalMkv(file);
               }}/>
