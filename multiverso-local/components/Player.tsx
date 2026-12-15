@@ -165,7 +165,13 @@ export default function Player({
   function resynchronize(){
     const v=video.current;if(!v)return;
     resumeRef.current=v.currentTime||resumeRef.current;
-    playbackPreferences.current={play:!v.paused,volume:v.volume,muted:v.muted,rate:v.playbackRate};
+    playbackPreferences.current={play:lumaWeb&&!!error||!v.paused,volume:v.volume,muted:v.muted,rate:v.playbackRate};
+    if(lumaWeb){
+      if(switchTimer.current)clearTimeout(switchTimer.current);
+      switchTimer.current=null;
+      exhausted.current=false;awaitingSource.current="";
+      if(source)attempted.current.delete(source.id);
+    }
     void save();setLoading(true);setError("");
     const url=new URL(gstMaster.current?segmentUrl(gstMaster.current,resumeRef.current):localUrl||source.url,location.href);
     // This parameter belongs only to our local manifest adapter, never a signed source URL.
@@ -226,7 +232,7 @@ export default function Player({
       const elapsed=now-state.since;
       const alternative=sourcesRef.current.some(candidate=>!attempted.current.has(candidate.id));
       const startup=!nativeOpening.current&&!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
-        ?elapsed>(source.webPlayback?(alternative?12000:26000):(alternative?6500:18000))
+        ?elapsed>(source.webPlayback?(alternative?18000:26000):(alternative?6500:18000))
         :elapsed>90000||(elapsed>45000&&now-state.lastData>20000));
       if(stalled||startup){
         fallbackRef.current(stalled?"La reproducción dejó de recibir datos":lumaWeb&&source.webPlayback?
@@ -376,9 +382,11 @@ export default function Player({
         instance.audioTracks().addEventListener("removetrack",refreshAudio);
         instance.audioTracks().addEventListener("change",refreshAudio);
         const playbackElement=instance.tech(true)?.el();
-        // Let Safari's media stack open the URL directly before asking JS for bytes.
-        if(lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback&&!localUrl&&!localMkv&&playbackElement instanceof HTMLVideoElement){
-          const candidate=playbackElement;
+        const nativeCandidate=lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback&&
+          !source.webRequestHeaders&&!localUrl&&!localMkv&&playbackElement instanceof HTMLVideoElement?playbackElement:undefined;
+        let triedNative=false;
+        async function openNative(candidate:HTMLVideoElement){
+          triedNative=true;
           tryingNative=true;
           nativeOpening.current=true;
           recordDiagnosis("NATIVO-INICIO");
@@ -429,11 +437,12 @@ export default function Player({
             mediaRequest.signal.addEventListener("abort",failed,{once:true});
             extend();
             candidate.src=src;
+            candidate.load();
             if(playbackPreferences.current.play)void candidate.play().catch(()=>{});
           });
-          if(cancelled||instance.isDisposed())return;
+          if(cancelled||instance.isDisposed())return false;
           nativeOpening.current=false;
-          if(playable){tryingNative=false;return;}
+          if(playable){tryingNative=false;return true;}
           playback.current.since=Date.now();
           candidate.pause();
           candidate.removeAttribute("src");
@@ -442,7 +451,13 @@ export default function Player({
           resumeApplied=false;
           tryingNative=false;
           setLoading(true);
+          return false;
         }
+        const nativeFirst=source.webPlayback==="probe-matroska"&&/^primer\s*latino\b/i.test(source.provider||"");
+        if(nativeCandidate&&nativeFirst&&await openNative(nativeCandidate))return;
+        if(cancelled||instance.isDisposed())return;
+
+        let adapterError:unknown;
         const adapted=!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
           source:localMkv?{...source,filename:localMkv.name,provider:"Archivo local",webPlayback:"matroska"}:source,
           file:localMkv,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
@@ -450,8 +465,17 @@ export default function Player({
           audioTrack:explicitAudio.current?.source===source.id?explicitAudio.current.id:undefined,
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
           diagnose:lumaWeb?recordDiagnosis:undefined,
-        }):undefined;
+        }).catch(error=>{adapterError=error;return undefined;}):undefined;
         if(cancelled||instance.isDisposed())return;
+        if(!adapted&&nativeCandidate&&!triedNative&&(!adapterError||
+          adapterError instanceof Error&&adapterError.name==="WebMediaReadError")){
+          if(await openNative(nativeCandidate))return;
+          if(cancelled||instance.isDisposed())return;
+          throw adapterError||Error("Safari no pudo abrir esta edición. Elige otra fuente.");
+        }
+        if(adapterError)throw adapterError;
+        if(source.webRequestHeaders&&!adapted?.url.startsWith("blob:"))
+          throw Error("Esta edición requiere cabeceras y no se pudo preparar en el navegador.");
         if(localMkv&&!adapted)throw Error("El reproductor no pudo preparar el archivo");
         if(adapted?.audio){
           setAdaptedAudio(adapted.audio);setAdaptedAudioId(adapted.audioTrack);
@@ -466,6 +490,7 @@ export default function Player({
             nativeHls&&(source.kind==="hls"||path.endsWith(".m3u8")||adapted?.type.toLowerCase().includes("mpegurl"))?"HLS-NATIVO":"REPRODUCCION-INICIO");
           instance.one("loadeddata",()=>recordDiagnosis("PRIMER-FOTOGRAMA"));
         }
+        if(adapted)playback.current.since=Date.now();
         instance.src(adapted?{src:adapted.url,type:adapted.type}:{src,type});
         if(lumaWeb&&playbackPreferences.current.play&&resumeRef.current<=0)instance.play()?.catch(()=>{});
         // With preload disabled VHS applies EXT-X-START before requesting media.
@@ -473,7 +498,7 @@ export default function Player({
         // Subtitle fetches never block the first frame.
 
       }catch(e){if(!cancelled){
-        if(lumaWeb)recordDiagnosis("PREPARACION-FALLIDA");
+        if(lumaWeb)recordDiagnosis("PREPARACION-FALLIDA",e instanceof Error&&e.name==="WebMediaReadError"?"lectura de la fuente":undefined);
         setLoading(false);
         if(localMkv||source.webPlayback)fallbackRef.current((e as Error).message);
         else setError((e as Error).message);
@@ -738,6 +763,10 @@ export default function Player({
     if(!sources[index]||selected===index&&!localMkv)return;
     resumeRef.current=video.current?.currentTime||resumeRef.current;
     if(switchTimer.current){clearTimeout(switchTimer.current);switchTimer.current=null;}
+    if(lumaWeb){
+      exhausted.current=false;awaitingSource.current="";
+      attempted.current.delete(sources[index].id);
+    }
     setSwitchNotice("");setSelected(index);setLocalUrl("");setLocalMkv(undefined);
   }
   function setWebAudio(track:MediaAudioTrack){

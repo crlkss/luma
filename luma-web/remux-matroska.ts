@@ -3,7 +3,7 @@ import {Input,BlobSource,MATROSKA,WEBM,MP4,Output,Mp4OutputFormat,NullTarget,
 import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
 import type {MediaAdapter} from "@/components/media-adapter";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
-import {boundedMediaSource,NativePlaybackRequired} from "./bounded-media-source";
+import {boundedMediaSource,NativePlaybackRequired,WebMediaReadError} from "./bounded-media-source";
 import {preferredTrack} from "@/components/series-tracks";
 
 const wait = (ms:number) => new Promise<void>(resolve=>setTimeout(resolve,ms));
@@ -35,7 +35,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
   if(signal.aborted)throw signal.reason;
   const input=new Input({
     formats:[MATROSKA,WEBM,MP4],
-    source:file?new BlobSource(file,{maxCacheSize:12*mb,useStreamReader:false}):boundedMediaSource(source.url,signal,diagnose),
+    source:file?new BlobSource(file,{maxCacheSize:12*mb,useStreamReader:false}):boundedMediaSource(source.url,signal,diagnose,source.webRequestHeaders),
   });
   let url="";
   const dispose=()=>{
@@ -51,21 +51,14 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
     if(file)throw Error("El archivo no se pudo leer como video Matroska");
-    if((error instanceof TypeError||error instanceof NativePlaybackRequired)&&
-      (source.webPlayback==="matroska"||error instanceof NativePlaybackRequired&&/matroska$/.test(error.type||""))){
-      const filename=source.filename||new URL(source.url).pathname;
-      const types=/\.webm$/i.test(filename)?["video/webm"]:["video/matroska","video/x-matroska"];
-      const native=types.find(type=>video.canPlayType(type));
-      if(native)return {url:source.url,type:native};
-      // A native player can often open a file that a web page cannot read.
-      throw Error("Luma Web no pudo leer el archivo de esta edición y este navegador no admite abrir su formato directamente");
-    }
+    if(source.webRequestHeaders&&(error instanceof TypeError||error instanceof NativePlaybackRequired||error instanceof UnsupportedInputFormatError))
+      throw new WebMediaReadError("No se pudo leer esta edición con las cabeceras que pide el proveedor.");
     if(error instanceof NativePlaybackRequired){
-      if(error.type)return {url:source.url,type:error.type};
-      return;
+      if(error.type&&!/matroska$/.test(error.type))return {url:source.url,type:error.type};
+      throw new WebMediaReadError("El servidor no entregó rangos que el navegador pueda leer.");
     }
     if(error instanceof UnsupportedInputFormatError){diagnose?.("CONTENEDOR-NO-RECONOCIDO");return;}
-    if(error instanceof TypeError)return;
+    if(error instanceof TypeError)throw new WebMediaReadError("El navegador no pudo leer los datos de esta edición.");
     throw Error(publicError(error));
   }
 
@@ -79,7 +72,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     const duration=metadataDuration??Infinity;
     diagnose?.("VIDEO-CODEC",videoConfig?.codec?.match(/^[\w.-]{1,90}$/)?.[0]||"desconocido");
     if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
-    if(!file&&format===MP4&&videoConfig&&soundTracks.length<=1){
+    if(!file&&!source.webRequestHeaders&&format===MP4&&videoConfig&&soundTracks.length<=1){
       const audioConfig=await soundTracks[0]?.getDecoderConfig();
       const codecs=[videoConfig.codec,audioConfig?.codec].filter(Boolean).join(", ");
       if((!soundTracks.length||audioConfig)&&video.canPlayType(`video/mp4; codecs="${codecs}"`)){
@@ -128,9 +121,12 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     video.disableRemotePlayback=true;
     video.setAttribute("disableremoteplayback","");
     url=URL.createObjectURL(mediaSource);
-    mediaSource.addEventListener("sourceopen",()=>void pump().catch(error=>{
-      if(!signal.aborted){diagnose?.("REMUX-FRAGMENTO-FALLIDO");onError(publicError(error));}
-    }),{once:true});
+    mediaSource.addEventListener("sourceopen",()=>{
+      diagnose?.("REMUX-ABIERTO");
+      void pump().catch(error=>{
+        if(!signal.aborted){diagnose?.("REMUX-FRAGMENTO-FALLIDO");onError(publicError(error));}
+      });
+    },{once:true,signal});
 
     async function pump(){
       if(signal.aborted)return;

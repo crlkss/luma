@@ -62,8 +62,9 @@ export function manifestUrl(value:unknown) {
   return url;
 }
 
-function isNuve(url:URL){
-  return url.hostname==="plus.nuvehub.app"||url.hostname.startsWith("plus.")&&url.hostname.endsWith(".nuvehub.app");
+function isNuve(config:WebProvider,url:URL){
+  return config.id==="943f5671-9627-433f-87db-1f11b8bb4197"||/^nuve\s*\+/i.test(config.name)||
+    url.hostname==="plus.nuvehub.app"||url.hostname.startsWith("plus.")&&url.hostname.endsWith(".nuvehub.app");
 }
 
 const stringList=(value:unknown):string[]|undefined=>Array.isArray(value)?value.filter(item=>typeof item==="string"):undefined;
@@ -133,7 +134,7 @@ export function browserSources(fetcher:typeof fetch) {
     const {data}=await request(url,signal,resource==="stream"?11500:6500);
     if(resource!=="stream")return data;
     const entries=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
-    const nuve=isNuve(url);
+    const nuve=isNuve(config,url);
     const primer=isPrimer(config,url);
     let requiresHeaders=0, insecure=0;
     const sources=entries.flatMap((stream:any,index:number)=>{
@@ -143,7 +144,12 @@ export function browserSources(fetcher:typeof fetch) {
         return [];
       }
       const headers=stream?.behaviorHints?.proxyHeaders?.request;
-      if(headers&&Object.keys(headers).length){requiresHeaders++;return [];}
+      const requestHeaders=Object.entries(headers??{});
+      const supportedHeaders=requestHeaders.every(([name,value])=>
+        ["accept","accept-language","authorization"].includes(name.toLowerCase())&&
+        typeof value==="string"&&value.length<=4096&&!/[\r\n\0]/.test(value));
+      if(!supportedHeaders){requiresHeaders++;return [];}
+      const webRequestHeaders=requestHeaders.length?Object.fromEntries(requestHeaders) as Record<string,string>:undefined;
       const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
       const mime=String(stream.behaviorHints?.mimeType||stream.mimeType||"").split(";")[0].trim().toLowerCase();
       const format=/mpegurl/.test(mime)?"hls":mime==="application/dash+xml"?"dash":
@@ -153,13 +159,15 @@ export function browserSources(fetcher:typeof fetch) {
       const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
       const multiAudio=/\b(?:dual|multi[ -]?audio|multi)\b/i.test(name+" "+(filename||""));
+      if(webRequestHeaders&&(format==="hls"||format==="dash")){requiresHeaders++;return [];}
+      const knownNative=/\.(mp4|m4v|mov)$/i.test(address.pathname)||/\.(mp4|m4v|mov)$/i.test(filename||"")||mime==="video/mp4";
       const webPlayback=format==="hls"||format==="dash"?undefined:matroska||mime==="video/x-matroska"||mime==="video/matroska"?"matroska":
-        (nuve||primer||multiAudio)?"probe-matroska":undefined;
+        (webRequestHeaders||nuve&&!knownNative||primer||multiAudio)?"probe-matroska":undefined;
       if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const edition=[name,filename,stream.resolution,stream.quality].filter(value=>typeof value==="string"||typeof value==="number").join(" ");
       const quality=Number(edition.match(/(?:^|[^\d])(480|720|1080|1440|2160)(?:p\d{0,2}\b|\b)/i)?.[1])||(/\b(?:4K|UHD)\b/i.test(edition)?2160:undefined);
       return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:primer?"Primer Latino":config.name,
-        providerId:config.id,priority:config.priority,quality,filename,webPlayback,subtitles:subtitleList(stream.subtitles),
+        providerId:config.id,priority:config.priority,quality,filename,webPlayback,webRequestHeaders,subtitles:subtitleList(stream.subtitles),
         availability:"direct"} satisfies Source];
     });
     const skipped=[

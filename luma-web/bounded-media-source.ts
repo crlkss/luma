@@ -2,6 +2,7 @@ import {CustomSource} from "mediabunny";
 
 const chunkSize=1024*1024;
 const cacheSize=12*chunkSize;
+const initialSize=256*1024;
 
 export class NativePlaybackRequired extends Error {
   constructor(readonly type?:string){
@@ -20,7 +21,13 @@ function byteLength(value:string|null){
   if(Number.isSafeInteger(length)&&length>0)return length;
 }
 
-export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:(code:string,detail?:string)=>void){
+export class WebMediaReadError extends Error {
+  name="WebMediaReadError";
+}
+
+export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:(code:string,detail?:string)=>void,
+  requestHeaders?:Record<string,string>){
+  const credentials:RequestInit={credentials:"omit",cache:"no-store",redirect:requestHeaders?"error":"follow"};
   const controller=new AbortController();
   const abort=()=>controller.abort(signal.reason);
   signal.addEventListener("abort",abort,{once:true});
@@ -32,7 +39,7 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
 
   async function readLength(url:string){
     const response=await fetch(url,{
-      method:"HEAD",cache:"no-store",credentials:"omit",signal:controller.signal,
+      ...credentials,method:"HEAD",headers:requestHeaders,signal:controller.signal,
     });
     const length=byteLength(response.headers.get("Content-Length"));
     const encoding=response.headers.get("Content-Encoding");
@@ -45,10 +52,11 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
     for(let attempt=0;;attempt++){
       try{
         const response=await fetch(effective,{
-          headers:{Range:`bytes=${start}-${end-1}`},
-          cache:"no-store",credentials:"omit",signal:controller.signal,
+          ...credentials,headers:{...requestHeaders,Range:`bytes=${start}-${end-1}`},
+          signal:controller.signal,
         }).catch(error=>{
-          if(!controller.signal.aborted)diagnose?.("HTTP-SIN-RESPUESTA","CORS, conexión, TLS o redirección bloqueada");
+          if(!controller.signal.aborted)diagnose?.("HTTP-SIN-RESPUESTA",requestHeaders?
+            "Solicitud con cabeceras · CORS, conexión o redirección":"CORS, conexión, TLS o redirección bloqueada");
           throw error;
         });
         const mime=(response.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase();
@@ -116,7 +124,7 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
     }
   }
 
-  const initial=()=>first??=range(0,chunkSize);
+  const initial=()=>first??=range(0,initialSize);
   return new CustomSource({
     prefetchProfile:"network",maxCacheSize:cacheSize,handleUnhandledError:()=>{},
     async getSize(){return (await initial()).total;},
