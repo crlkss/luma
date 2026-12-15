@@ -382,6 +382,66 @@ export function setupTvNavigation() {
             focus(target,smooth);
             if(!repeat&&document.activeElement===target&&target!==active)feedback(false);
         };
+        // Live TV is a long, grouped channel list. Keep the remote inside its
+        // simple path (navigation → search → channels) instead of letting the
+        // global spatial scorer jump back to header actions or filters.
+        const livePage=document.querySelector<HTMLElement>(".luma-live-page");
+        if(livePage&&!active.closest("dialog[open]")){
+            const channelSelector=".luma-live-channel";
+            const channel=active.closest<HTMLElement>(channelSelector);
+            const search=livePage.querySelector<HTMLInputElement>(".luma-live-search input");
+            const firstChannel=()=>livePage.querySelector<HTMLElement>(channelSelector);
+            const channelTargets=()=>candidates(livePage,node=>node.matches(channelSelector));
+            if(channel){
+                if(direction==="up"||direction==="down"){
+                    const current={node:active,rect:active.getBoundingClientRect()};
+                    const target=next(channelTargets(),current,direction);
+                    if(target){move(target);return;}
+                    if(direction==="up"){
+                        if(search)move(search);
+                        return;
+                    }
+                    const more=livePage.querySelector<HTMLButtonElement>(".luma-live-more:not(:disabled)");
+                    if(more){
+                        more.click();
+                        requestAnimationFrame(()=>{
+                            if(!active.isConnected)return;
+                            const origin={node:active,rect:active.getBoundingClientRect()};
+                            const expandedTarget=next(channelTargets(),origin,"down");
+                            if(expandedTarget)focus(expandedTarget,smooth);
+                        });
+                    }
+                    return;
+                }
+                if(direction==="left"||direction==="right"){
+                    const target=next(channelTargets(),{node:active,rect:active.getBoundingClientRect()},direction);
+                    if(target)move(target);
+                    return;
+                }
+            }else if(direction==="down"){
+                if(active.closest(".prisma-nav")){
+                    if(search)move(search);
+                    return;
+                }
+                if(active===search){
+                    const first=firstChannel();
+                    if(first)move(first);
+                    return;
+                }
+                if(livePage.contains(active)){
+                    if(search)move(search);
+                    else {
+                        const first=firstChannel();
+                        if(first)move(first);
+                    }
+                    return;
+                }
+            }else if(direction==="up"&&active===search){
+                const currentNav=document.querySelector<HTMLElement>(".prisma-nav-links [aria-current=page]");
+                if(currentNav)move(currentNav);
+                return;
+            }
+        }
         const shelf=active.closest<HTMLElement>(shelfSelector);
         const horizontal=direction==="left"||direction==="right";
         const row=active.closest<HTMLElement>(rails);

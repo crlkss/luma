@@ -1,3 +1,8 @@
+# Luma Android y TV 1.0.26
+
+- TV en vivo ahora tiene un recorrido de mando dedicado: bajar desde la navegación lleva al buscador, y desde ahí a los canales; el foco recorre la cuadrícula y revela más canales al acercarse al final.
+- TV en vivo queda despejada con un buscador arriba y los canales debajo. Los filtros y la importación de listas están reunidos en «Opciones».
+
 # Luma Android y TV 1.0.25
 
 - En TV, el foco entra directamente a los canales. La lista carga más canales antes de llegar al final y permite recorrerlos con el mando.

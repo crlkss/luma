@@ -1,7 +1,7 @@
 "use client";
 
 import {useDeferredValue,useEffect,useMemo,useRef,useState} from "react";
-import {ListVideo,Play,Radio,Search,Tv,Upload} from "lucide-react";
+import {ListVideo,Play,Radio,Search,SlidersHorizontal,Tv,Upload,X} from "lucide-react";
 import type {ProviderConfig,Source} from "@/lib/types";
 import {addonLiveChannel,liveCatalog,liveHttps,liveProvider,parseLivePlaylist,sortTvRegions,tvSort,type LiveChannel} from "@/lib/luma/live-tv";
 
@@ -94,13 +94,22 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
   const [limit,setLimit]=useState(48);
   const [playlistUrl,setPlaylistUrl]=useState("");
   const [importing,setImporting]=useState(false);
+  const [optionsOpen,setOptionsOpen]=useState(false);
   const [retry,setRetry]=useState(0);
   const playback=useRef<AbortController|null>(null);
   const importRequest=useRef<AbortController|null>(null);
+  const optionsDialog=useRef<HTMLDialogElement|null>(null);
   useEffect(()=>()=>{
     playback.current?.abort();
     importRequest.current?.abort();
   },[]);
+
+  useEffect(()=>{
+    const dialog=optionsDialog.current;
+    if(!dialog)return;
+    if(optionsOpen&&!dialog.open)dialog.showModal();
+    else if(!optionsOpen&&dialog.open)dialog.close();
+  },[optionsOpen]);
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -182,7 +191,7 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
   function storePlaylist(text:string,base?:string){
     const parsed=parseLivePlaylist(text,base);
     if(!parsed.length)throw new Error("No encontré canales HTTPS en esta lista M3U.");
-    onPlaylist(parsed);setProviderId("");setRegion("");setLimit(48);
+    onPlaylist(parsed);setProviderId("");setRegion("");setLimit(48);setOptionsOpen(false);setMessage("");
   }
   async function importUrl(){
     const url=liveHttps(playlistUrl.trim());
@@ -205,35 +214,51 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
 
   return <main className="luma-live-page">
     <header><div><h1>TV en vivo</h1><p>Canales de tus complementos y listas IPTV.</p></div>
-      <button type="button" className="secondary" onClick={onSettings}>Configurar fuentes</button>
+      <div className="luma-live-actions">
+        <button type="button" className="secondary luma-live-options-trigger" onClick={()=>setOptionsOpen(true)}>
+          <SlidersHorizontal size={17}/>Opciones{(region||providerId)&&<span className="luma-live-option-count">{Number(!!region)+Number(!!providerId)}</span>}
+        </button>
+        <button type="button" className="secondary" onClick={onSettings}>Configurar fuentes</button>
+      </div>
     </header>
-    <div className="luma-live-filters">
-      <label><Search size={18}/><input type="search" placeholder="Buscar canal" aria-label="Buscar canal" value={query}
-        onChange={event=>{setQuery(event.target.value);setLimit(48);}}/></label>
-      <select aria-label="Filtrar por zona" value={region} onChange={event=>{setRegion(event.target.value);setLimit(48);}}>
-        <option value="">Todas las zonas</option>{regions.map(item=><option key={item}>{item}</option>)}
-      </select>
-      {feeds.length>1&&<select aria-label="Filtrar por proveedor" value={providerId} onChange={event=>{setProviderId(event.target.value);setLimit(48);}}>
-        <option value="">Todos los proveedores</option>{feeds.map(([id,name])=><option key={id} value={id}>{name}</option>)}
-      </select>}
-    </div>
-    <details className="luma-live-import"><summary><ListVideo size={18}/> Importar lista IPTV</summary>
-      <form onSubmit={event=>{event.preventDefault();void importUrl();}}>
-        <input type="password" aria-label="Enlace HTTPS de la lista M3U" placeholder="Enlace HTTPS de la lista M3U" autoComplete="off"
-          value={playlistUrl} onChange={event=>setPlaylistUrl(event.target.value)}/>
-        <button className="secondary" disabled={importing||!playlistUrl.trim()}>{importing?"Abriendo…":"Cargar enlace"}</button>
-      </form>
-      <label className="luma-live-file"><Upload size={17}/> Elegir archivo M3U<input type="file" accept=".m3u,.m3u8"
-        onChange={async event=>{
-          const file=event.currentTarget.files?.[0];
-          event.currentTarget.value="";
-          if(!file)return;
-          setMessage("");
-          try{if(file.size>3_000_000)throw new Error("La lista supera los 3 MB.");storePlaylist(await file.text());}
-          catch(error){setMessage((error as Error).message);}
-        }}/></label>
-      {playlist.length>0&&<button type="button" className="secondary" onClick={()=>{onPlaylist([]);setProviderId("");setRegion("");}}>Quitar lista</button>}
-    </details>
+    <label className="luma-live-search"><Search size={19}/><input type="search" placeholder="Buscar canal" aria-label="Buscar canal" value={query}
+      onChange={event=>{setQuery(event.target.value);setLimit(48);}}/></label>
+    <dialog ref={optionsDialog} className="luma-live-options" aria-labelledby="luma-live-options-title"
+      onCancel={event=>{event.preventDefault();setOptionsOpen(false);}} onClose={()=>setOptionsOpen(false)}>
+      <header className="luma-live-options-header"><div><h2 id="luma-live-options-title">Opciones de TV</h2><p>Filtros y listas de canales</p></div>
+        <button type="button" className="luma-live-options-close" aria-label="Cerrar opciones" onClick={()=>setOptionsOpen(false)}><X size={20}/></button>
+      </header>
+      <div className="luma-live-options-body">
+        <section className="luma-live-option-section" aria-label="Filtros de canales">
+          <label>Zona<select data-tv-initial aria-label="Filtrar por zona" value={region} onChange={event=>{setRegion(event.target.value);setLimit(48);}}>
+            <option value="">Todas las zonas</option>{regions.map(item=><option key={item}>{item}</option>)}
+          </select></label>
+          {feeds.length>1&&<label>Proveedor<select aria-label="Filtrar por proveedor" value={providerId} onChange={event=>{setProviderId(event.target.value);setLimit(48);}}>
+            <option value="">Todos los proveedores</option>{feeds.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+          </select></label>}
+          {(region||providerId)&&<button type="button" className="secondary luma-live-clear-filters" onClick={()=>{setRegion("");setProviderId("");setLimit(48);}}>Limpiar filtros</button>}
+        </section>
+        <section className="luma-live-option-section luma-live-import-options" aria-labelledby="luma-live-import-title">
+          <h3 id="luma-live-import-title"><ListVideo size={17}/> Importar canales</h3>
+          <form onSubmit={event=>{event.preventDefault();void importUrl();}}>
+            <input type="url" inputMode="url" aria-label="Enlace HTTPS de la lista M3U" placeholder="Enlace HTTPS de la lista M3U" autoComplete="off"
+              value={playlistUrl} onChange={event=>setPlaylistUrl(event.target.value)}/>
+            <button type="submit" className="secondary" disabled={importing||!playlistUrl.trim()}>{importing?"Abriendo…":"Cargar enlace"}</button>
+          </form>
+          <label className="luma-live-file"><Upload size={17}/> Elegir archivo M3U<input type="file" accept=".m3u,.m3u8"
+            onChange={async event=>{
+              const file=event.currentTarget.files?.[0];
+              event.currentTarget.value="";
+              if(!file)return;
+              setMessage("");
+              try{if(file.size>3_000_000)throw new Error("La lista supera los 3 MB.");storePlaylist(await file.text());}
+              catch(error){setMessage((error as Error).message);}
+            }}/></label>
+          {message&&<p role="alert" className="luma-live-status">{message}</p>}
+          {playlist.length>0&&<button type="button" className="secondary" onClick={()=>{onPlaylist([]);setProviderId("");setRegion("");setLimit(48);}}>Quitar lista importada</button>}
+        </section>
+      </div>
+    </dialog>
     {message&&<p role="alert" className="luma-live-status">{message}</p>}
     {loading&&<p role="status" className="luma-live-status">Buscando canales…</p>}
     {!!unavailable.length&&<p className="luma-live-status">{unavailable.join(", ")} · No disponible. <button type="button" onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
