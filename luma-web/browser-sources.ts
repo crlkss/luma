@@ -126,19 +126,24 @@ export function browserSources(fetcher:typeof fetch) {
     if(resource!=="stream")return data;
     const entries=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
     const nuve=isNuve(url);
+    const primer=config.id==="943f5671-9627-433f-87db-1f11b8bb4207"||/^primer latino\b/i.test(config.name);
     const sources=entries.flatMap((stream:any,index:number)=>{
       const address=httpsUrl(stream?.url);
       const headers=stream?.behaviorHints?.proxyHeaders?.request;
       if(!address||headers&&Object.keys(headers).length)return [];
       const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
-      const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined);
+      const mime=String(stream.behaviorHints?.mimeType||stream.mimeType||"").split(";")[0].trim().toLowerCase();
+      const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined)||
+        (/mpegurl/.test(mime)?"hls":mime==="application/dash+xml"?"dash":mime==="video/mp4"?"http":undefined);
       const matroska=/\.(mkv|webm)$/i.test(address.pathname)||/\.(mkv|webm)$/i.test(filename||"");
       const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
       const multiAudio=/\b(?:dual|multi[ -]?audio|multi)\b/i.test(name+" "+(filename||""));
-      const webPlayback=matroska?"matroska":(nuve||multiAudio)&&format!=="hls"&&format!=="dash"?"probe-matroska":undefined;
+      const webPlayback=format==="hls"||format==="dash"?undefined:matroska||mime==="video/x-matroska"?"matroska":
+        (nuve||multiAudio||(primer&&!format))?"probe-matroska":undefined;
       if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
-      const quality=Number(name.match(/\b(480|720|1080|1440|2160)p\b/i)?.[1])||(/\b4K\b/i.test(name)?2160:undefined);
+      const edition=[name,filename,stream.resolution,stream.quality].filter(value=>typeof value==="string"||typeof value==="number").join(" ");
+      const quality=Number(edition.match(/(?:^|[^\d])(480|720|1080|1440|2160)(?:p\d{0,2}\b|\b)/i)?.[1])||(/\b(?:4K|UHD)\b/i.test(edition)?2160:undefined);
       return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:config.name,
         providerId:config.id,priority:config.priority,quality,filename,webPlayback,subtitles:subtitleList(stream.subtitles),
         availability:"direct"} satisfies Source];

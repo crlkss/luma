@@ -51,7 +51,9 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
   }catch(error){
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
-    if(error instanceof UnsupportedInputFormatError||error instanceof NativePlaybackRequired)return;
+    if(error instanceof UnsupportedInputFormatError||error instanceof NativePlaybackRequired||
+      (source.webPlayback==="probe-matroska"&&error instanceof TypeError&&
+        (source.providerId==="943f5671-9627-433f-87db-1f11b8bb4207"||/^primer latino\b/i.test(source.provider))))return;
     throw Error(publicError(error));
   }
 
