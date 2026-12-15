@@ -34,7 +34,7 @@ function update(buffer:SourceBuffer,signal:AbortSignal,operation:()=>void){
 export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguages,audioPreference,audioTrack,signal,onError})=>{
   if(signal.aborted)throw signal.reason;
   const input=new Input({
-    formats:source.webPlayback==="probe-matroska"?[MATROSKA,WEBM,MP4]:[MATROSKA,WEBM],
+    formats:[MATROSKA,WEBM,MP4],
     source:boundedMediaSource(source.url,signal),
   });
   let url="";
@@ -43,19 +43,22 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
     if(url)URL.revokeObjectURL(url);
   };
   signal.addEventListener("abort",dispose,{once:true});
+  let format:Awaited<ReturnType<Input["getFormat"]>>;
   try {
-    await input.getFormat();
+    format=await input.getFormat();
   }catch(error){
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
-    if(error instanceof UnsupportedInputFormatError||error instanceof NativePlaybackRequired||
-      error instanceof TypeError)return;
+    if(error instanceof NativePlaybackRequired){
+      if(error.type)return {url:source.url,type:error.type};
+      return;
+    }
+    if(error instanceof UnsupportedInputFormatError||error instanceof TypeError)return;
     throw Error(publicError(error));
   }
 
   try {
     const Mse=(window as Window&{ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource||window.MediaSource;
-    if(!Mse)throw Error("Este navegador no puede preparar el contenedor de esta edición.");
     const [videoTrack,soundTracks]=await Promise.all([input.getPrimaryVideoTrack(),input.getAudioTracks()]);
     if(!videoTrack)throw Error("La fuente no contiene una pista de video.");
     const [videoConfig,videoCodec,metadataDuration]=await Promise.all([
@@ -63,6 +66,15 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
     ]);
     const duration=metadataDuration??Infinity;
     if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
+    if(format===MP4&&videoConfig&&soundTracks.length<=1){
+      const audioConfig=await soundTracks[0]?.getDecoderConfig();
+      const codecs=[videoConfig.codec,audioConfig?.codec].filter(Boolean).join(", ");
+      if((!soundTracks.length||audioConfig)&&video.canPlayType(`video/mp4; codecs="${codecs}"`)){
+        dispose();signal.removeEventListener("abort",dispose);
+        return {url:source.url,type:"video/mp4"};
+      }
+    }
+    if(!Mse)throw Error("Este navegador no puede preparar el contenedor de esta edición.");
     if(!videoCodec||!videoConfig||!Mse.isTypeSupported(`video/mp4; codecs="${videoConfig.codec}"`))
       throw Error(`Este dispositivo no admite el video ${videoConfig?.codec||"de esta edición"}. Elige otra fuente o calidad.`);
 

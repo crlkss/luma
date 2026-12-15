@@ -260,7 +260,7 @@ export default function Player({
         host.current.appendChild(element);video.current=element;
         const src=localUrl||source.url;
         const path=new URL(src,location.href).pathname.toLowerCase();
-        const nativeHls=source.kind==="hls"&&!!element.canPlayType("application/vnd.apple.mpegurl")
+        const nativeHls=(source.kind==="hls"||path.endsWith(".m3u8")||!!source.webPlayback)&&!!element.canPlayType("application/vnd.apple.mpegurl")
           &&document.documentElement.classList.contains("luma-web");
         const type=path==="/api/playback/manifest"||(source.kind==="hls"||path.endsWith(".m3u8"))?"application/x-mpegURL":(source.kind==="dash"||path.endsWith(".mpd"))?"application/dash+xml":(path.endsWith(".webm")||source.filename?.toLowerCase().endsWith(".webm"))?"video/webm":"video/mp4";
         instance=videojs(element,{controls:false,autoplay:false,preload:path==="/api/playback/manifest"?"none":"auto",fluid:false,responsive:true,playbackRates:[.75,1,1.25,1.5,2],html5:{nativeTextTracks:nativeHls,nativeAudioTracks:nativeHls,vhs:{overrideNative:!nativeHls,enableLowInitialPlaylist:true,limitRenditionByPlayerDimensions:true}}});
@@ -300,7 +300,17 @@ export default function Player({
         instance.on("loadeddata",()=>setLoading(false));instance.on("playing",()=>{setLoading(false);playback.current.started=true;playback.current.lastAdvance=Date.now();setSwitchNotice("");});instance.on("waiting",()=>{if(waitingTimer)clearTimeout(waitingTimer);waitingTimer=setTimeout(()=>{if(!cancelled&&!instance.isDisposed()&&instance.readyState()<3)setLoading(true);},900);});
         instance.on("canplay",()=>{if(waitingTimer)clearTimeout(waitingTimer);setLoading(false);});
         for(const event of ["pause","seeked","ended"])instance.on(event,()=>{playback.current.lastAdvance=Date.now();playback.current.lastTime=instance.currentTime();void save();});
-        instance.on("error",()=>{if(!cancelled){setLoading(false);fallbackRef.current(`No se pudo abrir esta fuente (${instance.error()?.code||"sin código"})`);}});
+        instance.on("error",()=>{
+          if(cancelled)return;
+          setLoading(false);
+          const code=instance.error()?.code;
+          const message=lumaWeb?({
+            2:"El servidor dejó de entregar datos de video.",
+            3:"El navegador recibió el video, pero falló al decodificarlo.",
+            4:"El navegador no pudo abrir el formato de video de esta fuente.",
+          } as Record<number,string>)[code]:undefined;
+          fallbackRef.current(message||`No se pudo abrir esta fuente (${code||"sin código"})`);
+        });
         instance.textTracks().addEventListener("change",refresh);
         instance.textTracks().addEventListener("addtrack",()=>{
           refresh();

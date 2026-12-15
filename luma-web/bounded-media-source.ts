@@ -3,7 +3,22 @@ import {CustomSource} from "mediabunny";
 const chunkSize=1024*1024;
 const cacheSize=12*chunkSize;
 
-export class NativePlaybackRequired extends Error {}
+export class NativePlaybackRequired extends Error {
+  constructor(readonly type?:string){
+    super("El navegador debe intentar reproducir directamente esta edición.");
+  }
+}
+
+function nativeType(mime:string){
+  if(/^(?:application|audio)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/.test(mime))return "application/x-mpegURL";
+  if(["application/dash+xml","video/mp4","video/webm","video/quicktime","video/x-matroska"].includes(mime))return mime;
+}
+
+function byteLength(value:string|null){
+  if(value===null||!/^\d+$/.test(value))return;
+  const length=Number(value);
+  if(Number.isSafeInteger(length)&&length>0)return length;
+}
 
 export function boundedMediaSource(original:string,signal:AbortSignal){
   const controller=new AbortController();
@@ -12,6 +27,17 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
   if(signal.aborted)abort();
   let first:Promise<{total:number;bytes:Uint8Array}>|undefined;
   let effective=original;
+  let head: {url:string;metadata:Promise<{length:number;etag:string|null}|undefined>}|undefined;
+
+  async function readLength(url:string){
+    const response=await fetch(url,{
+      method:"HEAD",cache:"no-store",credentials:"omit",signal:controller.signal,
+    });
+    const length=byteLength(response.headers.get("Content-Length"));
+    const encoding=response.headers.get("Content-Encoding");
+    if(response.status===200&&length&&(!response.url||response.url===url)&&(!encoding||encoding==="identity"))
+      return {length,etag:response.headers.get("ETag")};
+  }
 
   async function range(start:number,end:number){
     for(let attempt=0;;attempt++){
@@ -20,22 +46,42 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
           headers:{Range:`bytes=${start}-${end-1}`},
           cache:"no-store",credentials:"omit",signal:controller.signal,
         });
-        const header=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(response.headers.get("Content-Range")||"");
-        if(response.status!==206||!header){
+        const mime=(response.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase();
+        const type=nativeType(mime);
+        if(response.status!==206||type==="application/x-mpegURL"||type==="application/dash+xml"){
           void response.body?.cancel().catch(()=>{});
           if(response.ok)
-            throw new NativePlaybackRequired("El navegador debe intentar reproducir directamente esta edición.");
+            throw new NativePlaybackRequired(type);
           if([408,429,500,502,503,504].includes(response.status))throw new TypeError("Fallo temporal en el servidor de video.");
           if(response.status===401||response.status===403)throw Error("El proveedor rechazó el enlace de video. Vuelve a buscar la fuente.");
-          throw Error("El servidor de video no permite leer tramos desde el navegador.");
+          throw Error(`El servidor de video respondió ${response.status} al solicitar un tramo.`);
         }
-        const [,head,tail,length]=header.map(Number);
-        if(head!==start||tail!==Math.min(end,length)-1||!Number.isSafeInteger(length)){
+        const rangeHeader=response.headers.get("Content-Range");
+        const match=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(rangeHeader??"");
+        const resolvedUrl=response.url.startsWith("https://")?response.url:effective;
+        let length=match?Number(match[3]):undefined;
+        if(rangeHeader===null&&mime!=="multipart/byteranges"){
+          // A CORS-enabled server can support Range without exposing Content-Range.
+          if(head?.url!==resolvedUrl)head={url:resolvedUrl,metadata:readLength(resolvedUrl).catch(()=>undefined)};
+          const metadata=await head.metadata;
+          const etag=response.headers.get("ETag");
+          if(metadata&&(!etag||!metadata.etag||etag===metadata.etag))length=metadata.length;
+          if(!length){
+            void response.body?.cancel().catch(()=>{});
+            throw new NativePlaybackRequired(type);
+          }
+        }
+        const tail=length===undefined?-1:Math.min(end,length)-1;
+        const contentLength=response.headers.get("Content-Length");
+        const encoding=response.headers.get("Content-Encoding");
+        if(!Number.isSafeInteger(length)||tail<start||mime==="multipart/byteranges"||
+          (encoding&&encoding!=="identity")||(match&&(Number(match[1])!==start||Number(match[2])!==tail))||
+          (contentLength!==null&&byteLength(contentLength)!==tail-start+1)){
           void response.body?.cancel().catch(()=>{});
           throw Error("El servidor devolvió un tramo distinto del solicitado.");
         }
         if(!response.body)throw new TypeError("El servidor interrumpió la descarga del tramo.");
-        const bytes=new Uint8Array(tail-head+1);
+        const bytes=new Uint8Array(tail-start+1);
         const body=response.body.getReader();
         let offset=0;
         try{
@@ -45,8 +91,8 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
             bytes.set(value,offset);offset+=value.length;
           }
         }finally{void body.cancel().catch(()=>{});}
-        if(response.url.startsWith("https://"))effective=response.url;
-        return {total:length,bytes};
+        effective=resolvedUrl;
+        return {total:length!,bytes};
       }catch(error){
         if(controller.signal.aborted)throw controller.signal.reason;
         if(attempt||!(error instanceof TypeError))throw error;

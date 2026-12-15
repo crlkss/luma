@@ -138,14 +138,15 @@ export function browserSources(fetcher:typeof fetch) {
       if(headers&&Object.keys(headers).length){requiresHeaders++;return [];}
       const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
       const mime=String(stream.behaviorHints?.mimeType||stream.mimeType||"").split(";")[0].trim().toLowerCase();
-      const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined)||
-        (/mpegurl/.test(mime)?"hls":mime==="application/dash+xml"?"dash":mime==="video/mp4"?"http":undefined);
+      const format=/mpegurl/.test(mime)?"hls":mime==="application/dash+xml"?"dash":
+        sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined)||
+        (mime==="video/mp4"?"http":undefined);
       const matroska=/\.(mkv|webm)$/i.test(address.pathname)||/\.(mkv|webm)$/i.test(filename||"");
       const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
       const multiAudio=/\b(?:dual|multi[ -]?audio|multi)\b/i.test(name+" "+(filename||""));
       const webPlayback=format==="hls"||format==="dash"?undefined:matroska||mime==="video/x-matroska"?"matroska":
-        (nuve||multiAudio||(primer&&!format))?"probe-matroska":undefined;
+        (nuve||primer||multiAudio)?"probe-matroska":undefined;
       if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const edition=[name,filename,stream.resolution,stream.quality].filter(value=>typeof value==="string"||typeof value==="number").join(" ");
       const quality=Number(edition.match(/(?:^|[^\d])(480|720|1080|1440|2160)(?:p\d{0,2}\b|\b)/i)?.[1])||(/\b(?:4K|UHD)\b/i.test(edition)?2160:undefined);
