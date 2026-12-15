@@ -812,17 +812,20 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         try{updateTorrent();}
         catch(org.json.JSONException invalid){recover(position,autoplay);return;}
         final TorrentPlayback current=torrent;
-        var network=new OkHttpDataSource.Factory(app.net.client);
+        // Media servers often redirect a secure resolver URL to an HTTP CDN.
+        // Keep this policy local to playback; catalog/API clients still require HTTPS.
+        okhttp3.HttpUrl origin=okhttp3.HttpUrl.parse(source.toString());
+        var mediaBuilder=app.net.client.newBuilder().followRedirects(true).followSslRedirects(true);
         JSONObject selected=selectedSource();
         JSONObject headers=selected==null?null:selected.optJSONObject("requestHeaders");
         String configuredPlexToken="";
         if(selected!=null&&PlexLibrary.ID.equals(selected.optString("providerId")))
             try{configuredPlexToken=app.plex.fileToken(okhttp3.HttpUrl.parse(source.toString()));}catch(Exception ignored){}
         final String plexToken=configuredPlexToken;
-        if((headers!=null||!plexToken.isEmpty())&&"https".equals(source.getScheme())){
-            okhttp3.HttpUrl origin=okhttp3.HttpUrl.parse(source.toString());
-            var builder=plexToken.isEmpty()?app.net.client.newBuilder():app.net.plexTransport(origin);
-            var mediaClient=builder.addNetworkInterceptor(chain->{
+        if(!plexToken.isEmpty()&&origin!=null)mediaBuilder=app.net.plexTransport(origin)
+            .followRedirects(true).followSslRedirects(true);
+        if((headers!=null||!plexToken.isEmpty())&&origin!=null){
+            mediaBuilder.addNetworkInterceptor(chain->{
                 var request=chain.request().newBuilder();
                 var target=chain.request().url();
                 if(target.scheme().equals(origin.scheme())&&target.host().equals(origin.host())&&target.port()==origin.port()){
@@ -832,11 +835,17 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                         if(java.util.Set.of("accept","user-agent","referer","origin").contains(name.toLowerCase(java.util.Locale.ROOT))&&
                             value.length()<=512&&value.matches("[ -~]+"))request.header(name,value);
                     }
+                }else{
+                    // OkHttp can carry custom headers into a cross-origin redirect. Strip
+                    // source credentials and provider headers before the redirected request.
+                    request.removeHeader("Authorization").removeHeader("Cookie")
+                        .removeHeader("X-Plex-Token").removeHeader("X-Plex-Client-Identifier");
+                    if(headers!=null)for(var names=headers.keys();names.hasNext();)request.removeHeader(names.next());
                 }
                 return chain.proceed(request.build());
-            }).build();
-            network=new OkHttpDataSource.Factory(mediaClient);
+            });
         }
+        var network=new OkHttpDataSource.Factory(mediaBuilder.build());
         initialTransfer=new InitialMediaTransfer(source);
         network.setTransferListener(initialTransfer);
         var factory=new DefaultDataSource.Factory(this,network);

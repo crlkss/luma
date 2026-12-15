@@ -6,7 +6,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:label="Luma" android:icon="@drawable/ic_luma"
         android:banner="@drawable/luma_tv_banner"
-        android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/LumaTheme">
+        android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@style/LumaTheme">
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates" android:exported="false"
             android:grantUriPermissions="true">

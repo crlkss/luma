@@ -29,8 +29,7 @@ function privateIp(value){
 function destination(input,previous){
  let url;
  try{url=new URL(input,previous);}catch{throw problem("invalid-format");}
- if(!["http:","https:"].includes(url.protocol)||url.username||url.password||
-    (previous?.protocol==="https:"&&url.protocol!=="https:"))throw problem("provider-restriction");
+ if(!["http:","https:"].includes(url.protocol)||url.username||url.password)throw problem("provider-restriction");
  return url;
 }
 function open(url,config,range,signal,agents){
@@ -57,7 +56,7 @@ function open(url,config,range,signal,agents){
 }
 async function get(config,url,range,signal,agents){
  const redirects=[];
- for(let n=0;n<=5;n++){
+ for(let n=0;n<=10;n++){
    signal.throwIfAborted();
    const expiry=signedExpiry(url);
    if((config.expiresAt&&Date.now()>=config.expiresAt)||(expiry&&Date.now()>=expiry))throw problem("expired");
@@ -71,7 +70,7 @@ async function get(config,url,range,signal,agents){
    if(redirectCodes.has(status)){
      const location=response.headers.location;
      response.destroy();
-     if(!location||n===5)throw problem("redirect-invalid",status);
+     if(!location||n===10)throw problem("redirect-invalid",status);
      redirects.push(status);
      url=destination(location,url);
      continue;

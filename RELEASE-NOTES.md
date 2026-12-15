@@ -1,3 +1,8 @@
+# Luma Android y TV 1.0.28
+
+- El reproductor sigue redirecciones HTTP 301/302/303/307/308 entre servidores, incluso cuando el CDN de video responde por HTTP después de un enlace HTTPS. Se limita el recorrido para evitar bucles y las cabeceras del proveedor se mantienen en su origen.
+- Desktop también sigue estas redirecciones en su proxy multimedia, con hasta 10 saltos y bloqueo de destinos locales o privados.
+
 # Luma Android y TV 1.0.27
 
 - Las fuentes lentas ya no se descartan a los 5,5 segundos en TV. El reproductor espera más y conserva la espera mientras sigan llegando datos, con un límite para no quedarse cargando indefinidamente.
