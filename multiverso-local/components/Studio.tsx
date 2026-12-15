@@ -752,7 +752,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     if(detailSources.current?.key===searchKey&&detailSources.current.expires>Date.now())return;
     detailSources.current?.abort.abort();
     const abort=new AbortController();
-    const entry:{key:string;expires:number;available:Source[];abort:AbortController;promise:ReturnType<typeof resolveFast>;notify?:(sources:Source[])=>void}={key:searchKey,abort,expires:Date.now()+45_000,available:[] as Source[],promise:resolveFast({key,type:item.type,imdb:item.imdb,title:item.title,year:Number(item.year)||undefined,alternateTitles:item.originalTitle?[item.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage},sources=>{
+    const entry:{key:string;expires:number;available:Source[];abort:AbortController;promise:ReturnType<typeof resolveFast>;notify?:(sources:Source[])=>void}={key:searchKey,abort,expires:Date.now()+45_000,available:[] as Source[],promise:resolveFast({key,type:item.type,imdb:item.imdb,tmdbId:item.tmdbId,title:item.title,year:Number(item.year)||undefined,alternateTitles:item.originalTitle?[item.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage},sources=>{
       entry.available=sources;
       entry.notify?.(sources);
     },abort.signal)};
@@ -840,7 +840,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     if(!next||!nextKey||!playingMedia)return Promise.resolve([]);
     if(preparedEpisode.current?.key===nextKey)return preparedEpisode.current.promise;
     const request={
-      key:nextKey,type:"tv",imdb:playingMedia.imdb,title:playingMedia.title,year:Number(playingMedia.year)||undefined,alternateTitles:playingMedia.originalTitle?[playingMedia.originalTitle]:undefined,season:next.season_number,
+      key:nextKey,type:"tv",imdb:playingMedia.imdb,tmdbId:playingMedia.tmdbId,title:playingMedia.title,year:Number(playingMedia.year)||undefined,alternateTitles:playingMedia.originalTitle?[playingMedia.originalTitle]:undefined,season:next.season_number,
       episode:next.episode_number,maxQuality:1080,preferredLanguage:targetAudio(playingMedia,nextKey),
     };
     preparedEpisode.current?.abort.abort();
@@ -874,7 +874,10 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     const signal=search.signal;
     try {
       let full = details?.id===m.id&&details.type===m.type&&details.imdb ? details : m;
-      if (!full.imdb && m.id < 1e12) full = await api(metadataPath(`detail/${m.type}/${m.id}`,m));
+      if (!full.imdb && m.id < 1e12){
+        try{full=await api(metadataPath(`detail/${m.type}/${m.id}`,m));}
+        catch(error){if(!web||!full.tmdbId)throw error;}
+      }
       if(requestVersion!==resolveVersion.current)return;
       const completed=advanceFrom||(previous&&isFinished(previous,"tv")?previous:undefined);
       if(completed){
@@ -902,7 +905,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       let earlyStarted=false;
       let candidates:Source[]=[];
       const episode=pickedEpisode??(nextKey===key?next:episodes.find(item=>selected?.id===m.id&&item.season_number===s&&item.episode_number===ep));
-      const playbackMedia={...m,imdb:full.imdb,originalLanguage:full.originalLanguage??m.originalLanguage,originalTitle:full.originalTitle??m.originalTitle,seasons:full.seasons??m.seasons,platform:playbackPlatform,playbackEpisode:episode};
+      const playbackMedia={...m,imdb:full.imdb,tmdbId:full.tmdbId??m.tmdbId,originalLanguage:full.originalLanguage??m.originalLanguage,originalTitle:full.originalTitle??m.originalTitle,seasons:full.seasons??m.seasons,platform:playbackPlatform,playbackEpisode:episode};
       const prepared=preparedEpisode.current;
       if(prepared&&prepared.key!==key){prepared.abort.abort();preparedEpisode.current=null;}
       const preparedSources=prepared?.key===key&&prepared.sources ? currentSources(prepared.sources) : [];
@@ -914,7 +917,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         return;
       }
       const preferredLanguage=targetAudio(playbackMedia,key);
-      const request={key,type:m.type,imdb:full.imdb,title:m.title,year:Number(full.year||m.year)||undefined,alternateTitles:full.originalTitle?[full.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage};
+      const request={key,type:m.type,imdb:full.imdb,tmdbId:playbackMedia.tmdbId,title:m.title,year:Number(full.year||m.year)||undefined,alternateTitles:full.originalTitle?[full.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage};
       const warmed=detailSources.current;
       const sameSource=(a:Source,b:Source)=>a.id===b.id||
         Boolean(a.url&&b.url&&httpIdentity(a)===httpIdentity(b)&&a.fileIdx===b.fileIdx&&(!web||
@@ -2283,6 +2286,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           onCast={!activeParty&&castPlayback(playing.media,playing.key,0)?openCastSender:undefined}
           preferredSourceId={playing.preferredSourceId}
           sourcesPending={playing.sourcesPending}
+          sourceDiagnostics={web&&playKey===playing.key?sourceErrors:undefined}
           nuvioProviders={providers.filter(provider=>provider.kind==="nuvio-plugin"&&provider.enabled).map(provider=>provider.name)}
           nextEpisode={next&&nextKey&&activeParty?.playKey!==playing.key?{
             episode:next,loadSources:loadNextSources,

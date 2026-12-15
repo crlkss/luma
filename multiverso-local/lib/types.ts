@@ -10,6 +10,7 @@ export type Media = {
   rating: number;
   platform?: Platform;
   imdb?: string;
+  tmdbId?: number;
   metadataSource?: "tvdb";
   originalLanguage?: string;
   originalTitle?: string;

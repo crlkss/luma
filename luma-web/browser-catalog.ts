@@ -95,6 +95,7 @@ export function browserCatalog(fetcher:typeof fetch) {
       const seasonsList=Array.from(seasons,([season_number,episode_count])=>({season_number,episode_count,
         name:season_number?`Temporada ${season_number}`:"Especiales"}));
       return {...base,...seen,...local,id,imdb:base?.imdb||local?.imdb||seen?.imdb,
+        tmdbId:base?.tmdbId??seen?.tmdbId??local?.tmdbId??(!cinemetaImdb(id)&&seen?id:undefined),
         seasons:local?.seasons||seen?.seasons||(seasonsList.length?seasonsList:undefined)};
     },
     async season(id:number,season:number,params:URLSearchParams,signal:AbortSignal){

@@ -223,10 +223,11 @@ export function installBrowserApi() {
           if(!item)return error("No se encontró el conector.");
           if(action==="provider-toggle"){
             if(body.enabled&&item.kind==="stremio"){
-              const {manifest:_,name:__,...validated}=await sources.inspect(item.url,signal);
+              const checkedUrl=item.url;
+              const {manifest:_,name:__,...validated}=await sources.inspect(checkedUrl,signal);
               store=currentStore();
               item=store.providers.find(config=>config.id===body.id);
-              if(!item||item.url!==validated.url)return error("La fuente cambió mientras se comprobaba.");
+              if(!item||item.url!==checkedUrl)return error("La fuente cambió mientras se comprobaba.");
               Object.assign(item,validated);
             }
             item.enabled=!!body.enabled;

@@ -70,8 +70,8 @@ function addonType(config:WebProvider,id:string,types:string[],wanted="stream"){
   if(!config.addonResources)return wanted==="stream"?types[0]:undefined;
   const allowed=(type:string,resource:AddonResource)=>{
     const name=typeof resource==="string"?resource:resource.name;
-    const resourceTypes=typeof resource==="string"?config.addonTypes:resource.types??config.addonTypes;
-    const prefixes=typeof resource==="string"?config.addonPrefixes:resource.idPrefixes??config.addonPrefixes;
+    const resourceTypes=typeof resource==="string"?config.addonTypes:resource.types;
+    const prefixes=typeof resource==="string"?config.addonPrefixes:resource.idPrefixes;
     return name===wanted&&(!resourceTypes?.length||resourceTypes.includes(type))
       &&(!prefixes?.length||prefixes.some(prefix=>id.startsWith(prefix)));
   };
@@ -79,8 +79,8 @@ function addonType(config:WebProvider,id:string,types:string[],wanted="stream"){
 }
 
 export function browserSources(fetcher:typeof fetch) {
-  async function request(url:URL,signal:AbortSignal) {
-    const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),6500);
+  async function request(url:URL,signal:AbortSignal,timeoutMs=6500) {
+    const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),timeoutMs);
     const cancel=()=>controller.abort(signal.reason);
     if(signal.aborted)cancel();
     signal.addEventListener("abort",cancel,{once:true});
@@ -122,15 +122,20 @@ export function browserSources(fetcher:typeof fetch) {
       resource,encodeURIComponent(type),encodeURIComponent(id).replaceAll("%3A",":"),
       ...(args.length?[args.join("&")]:[]),
     ].join("/")+".json");
-    const {data}=await request(url,signal);
+    const {data}=await request(url,signal,resource==="stream"?11500:6500);
     if(resource!=="stream")return data;
     const entries=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
     const nuve=isNuve(url);
     const primer=config.id==="943f5671-9627-433f-87db-1f11b8bb4207"||/^primer latino\b/i.test(config.name);
+    let requiresHeaders=0, insecure=0;
     const sources=entries.flatMap((stream:any,index:number)=>{
       const address=httpsUrl(stream?.url);
+      if(!address){
+        if(typeof stream?.url==="string"&&stream.url.startsWith("http://"))insecure++;
+        return [];
+      }
       const headers=stream?.behaviorHints?.proxyHeaders?.request;
-      if(!address||headers&&Object.keys(headers).length)return [];
+      if(headers&&Object.keys(headers).length){requiresHeaders++;return [];}
       const filename=typeof stream.behaviorHints?.filename==="string"?stream.behaviorHints.filename:undefined;
       const mime=String(stream.behaviorHints?.mimeType||stream.mimeType||"").split(";")[0].trim().toLowerCase();
       const format=sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined)||
@@ -148,13 +153,16 @@ export function browserSources(fetcher:typeof fetch) {
         providerId:config.id,priority:config.priority,quality,filename,webPlayback,subtitles:subtitleList(stream.subtitles),
         availability:"direct"} satisfies Source];
     });
-    const message=entries.length&&!sources.length
-      ? entries.every((stream:any)=>stream?.infoHash)?"Devolvió torrents. Este complemento necesita enlaces HTTPS de video para la web.":
-        "Este complemento devolvió enlaces externos o fuentes que requieren un reproductor nativo."
-      :"";
+    const skipped=[
+      requiresHeaders?requiresHeaders+" con cabeceras que el reproductor web no puede enviar":"",
+      insecure?insecure+" sin HTTPS":"",
+      !sources.length&&entries.length&&entries.every(stream=>!!stream?.infoHash)?"El complemento devolvió torrents. La web necesita video por HTTPS.":"",
+    ].filter(Boolean);
+    const message=skipped.length?skipped.join(" · "):entries.length&&!sources.length?
+      "El complemento devolvió enlaces externos o fuentes para un reproductor nativo.":"";
     return {sources,message,externalOnly:entries.some((entry:any)=>!!entry?.externalUrl)&&!sources.length};
   }
-  async function resolve(query:{key:string;imdb?:string;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
+  async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
     providers:WebProvider[], library:Media[],signal:AbortSignal,onEarly?:(sources:Source[])=>void) {
     const {key,imdb,type,season,episode}=query;
     const suffix=type==="tv"?`:${season}:${episode}`:"";
@@ -195,42 +203,60 @@ export function browserSources(fetcher:typeof fetch) {
     }
     const errors:{provider:string;message:string}[]=[];
     let earlyTimer:ReturnType<typeof setTimeout>|undefined;
-    let offered=false;
     const scheduleEarly=()=>{
-      if(!onEarly||offered||earlyTimer||!combined.some(source=>compatibilityHint(source)>=0))return;
+      if(!onEarly||earlyTimer||!combined.some(source=>compatibilityHint(source)>=0))return;
       earlyTimer=setTimeout(()=>{
-        offered=true;
+        earlyTimer=undefined;
         if(!signal.aborted)onEarly(ranked());
       },160);
     };
-    if(imdb&&/^tt\d{7,10}$/.test(imdb)){
-      const videoId=imdb+suffix;
-      const matches=providers.flatMap(config=>{
-        if(!config.enabled||config.kind!=="stremio"||!config.url)return [];
-        const resourceType=addonType(config,videoId,type==="tv"?["series","anime"]:["movie"]);
-        return resourceType?[{config,resourceType}]:[];
-      });
-      scheduleEarly();
-      try {
-        await Promise.all(matches.map(async({config,resourceType})=>{
-          const provider=config.name;
-          try{
-            const result=await addon(config,"stream",resourceType,videoId,signal);
-            combined.push(...result.sources);
-            if(result.message)errors.push({provider,message:result.message});
-            else if(!result.sources.length)errors.push({provider,message:"No encontró una edición para este título o episodio."});
-            scheduleEarly();
-          }catch(reason){
-            if(!signal.aborted)errors.push({provider,message:reason instanceof Error?reason.message:"No se pudo consultar el complemento."});
+    const types=type==="tv"?["series","anime"]:["movie"];
+    const ids:string[]=[];
+    if(imdb&&/^tt\d{7,12}$/.test(imdb))ids.push(imdb+suffix);
+    if(Number.isSafeInteger(query.tmdbId)&&query.tmdbId!>0)ids.push("tmdb:"+query.tmdbId+suffix);
+    const active=providers.filter(config=>config.enabled&&config.kind==="stremio"&&config.url&&
+      (!config.addonResources||config.addonResources.some(resource=>(typeof resource==="string"?resource:resource.name)==="stream")));
+    scheduleEarly();
+    try{
+      await Promise.all(active.map(async config=>{
+        const provider=config.name;
+        const routes=ids.flatMap(id=>{
+          if(id.startsWith("tmdb:")){
+            const prefixes=[
+              ...(config.addonPrefixes??[]),
+              ...(config.addonResources??[]).flatMap(resource=>typeof resource!=="string"&&resource.name==="stream"?resource.idPrefixes??[]:[]),
+            ];
+            if(!prefixes.some(prefix=>prefix.startsWith("tmdb")&&id.startsWith(prefix)))return [];
           }
-        }));
-        if(signal.aborted)throw signal.reason;
-      } finally {
-        if(earlyTimer)clearTimeout(earlyTimer);
-      }
-    } else if(!combined.length&&providers.some(item=>item.enabled&&item.kind==="stremio"&&item.url&&
-       (!item.addonResources||item.addonResources.some(resource=>(typeof resource==="string"?resource:resource.name)==="stream")))){
-      errors.push({provider:"Catálogo",message:"Falta el identificador IMDb que usan las fuentes de este título."});
+          const resourceType=addonType(config,id,types);
+          return resourceType?[{id,resourceType}]:[];
+        });
+        if(!routes.length){
+          errors.push({provider,message:ids.length?"El complemento no anuncia compatibilidad con el identificador de este título.":
+            "No hay un identificador IMDb o TMDB para este título."});
+          return;
+        }
+        let message="";
+        for(const {id,resourceType} of routes){
+          if(signal.aborted)return;
+          try{
+            const result=await addon(config,"stream",resourceType,id,signal);
+            message=result.message||message;
+            if(result.sources.length){
+              combined.push(...result.sources);
+              if(result.message)errors.push({provider,message:result.message});
+              scheduleEarly();
+              return;
+            }
+          }catch(reason){
+            message=reason instanceof Error?reason.message:"No se pudo consultar el complemento.";
+          }
+        }
+        if(!signal.aborted)errors.push({provider,message:message||"No encontró una edición para este título o episodio."});
+      }));
+      if(signal.aborted)throw signal.reason;
+    }finally{
+      if(earlyTimer)clearTimeout(earlyTimer);
     }
     return {sources:ranked(),errors,done:true};
   }

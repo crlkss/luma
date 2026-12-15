@@ -55,6 +55,7 @@ export function normalizeCinemeta(meta: CinemetaItem, type: Media["type"]): Medi
   return {
     id: imdbBase + Number(meta.id.slice(2)),
     imdb: meta.id,
+    tmdbId: /^[1-9][0-9]{0,8}$/.test(String(meta.moviedb_id))?Number(meta.moviedb_id):undefined,
     type,
     title: meta.name,
     overview: meta.description || "",

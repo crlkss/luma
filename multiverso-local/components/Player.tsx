@@ -26,6 +26,7 @@ export default function Player({
   onClose,
   onCast,
   sourcesPending,
+  sourceDiagnostics,
   mediaAdapter,
   onProgress,
   episodeProgress,
@@ -40,6 +41,7 @@ export default function Player({
   resume: number;
   preferredSourceId?: string;
   sourcesPending?: boolean;
+  sourceDiagnostics?: string[];
   mediaAdapter?: MediaAdapter;
   nuvioProviders?: string[];
   nextEpisode?: NextEpisode;
@@ -661,6 +663,10 @@ export default function Player({
       {sources.map((item,index)=><PlaybackChoice key={item.id} label={item.provider} selected={selected===index}
         detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:""].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>)}
       {sourcesPending&&<p role="status">Buscando más fuentes…</p>}
+      {!!sourceDiagnostics?.length&&<details className="web-source-diagnostics">
+        <summary>Resultados de los complementos</summary>
+        <ul>{sourceDiagnostics.map(message=><li key={message}>{message}</li>)}</ul>
+      </details>}
       {!!error&&<button className="native-track" type="button" onClick={resynchronize}>Reintentar esta fuente</button>}
     </>,
   }:undefined;
