@@ -41,6 +41,7 @@
 @media (hover:hover) { .luma-live-channel:hover { background: #26262a; } }
 .luma-live-page :is(button,summary,select):focus-visible { outline: 2px solid #eee; outline-offset: 2px; }
 .luma-tv .luma-live-channel { min-height: 78px; }
+.luma-tv .luma-live-group { content-visibility: visible; contain-intrinsic-block-size: auto; }
 .luma-tv .luma-live-page :is(button,summary,select):focus { outline: 2px solid #eee; outline-offset: 2px; }
 @media (max-width: 550px) {
   .luma-live-page > header { align-items: flex-start; flex-direction: column; gap: 10px; }

@@ -131,6 +131,21 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
     return channels.filter(channel=>(!region||channel.region===region||(region==="México"&&channel.region==="Guadalajara · Jalisco"))&&(!providerId||channel.provider.id===providerId)&&
       (!needle||normalized([channel.name,channel.channelNumber,channel.region,channel.group].join(" ")).includes(needle)));
   },[channels,region,providerId,search]);
+
+  // Android TV routes keep the top navigation focused while the page changes.
+  // Move focus into the channel grid once it is ready so the remote can browse
+  // channels immediately instead of getting stranded among the page controls.
+  useEffect(()=>{
+    if(!document.documentElement.classList.contains("luma-tv")||loading||!shown.length)return;
+    const active=document.activeElement;
+    if(active instanceof HTMLElement&&active.closest("dialog[open]"))return;
+    if(active instanceof HTMLElement&&!active.closest(".prisma-nav")&&active!==document.body)return;
+    const first=document.querySelector<HTMLElement>(".luma-live-page .luma-live-channel");
+    if(!first)return;
+    first.focus({preventScroll:true});
+    first.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+  },[loading,shown.length]);
+
   const groups=useMemo(()=>{
     const result=new Map<string,LiveChannel[]>();
     for(const channel of shown.slice(0,limit)){
@@ -139,6 +154,14 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
     }
     return [...result];
   },[shown,limit]);
+  const visibleIndex=useMemo(()=>new Map(shown.slice(0,limit).map((channel,index)=>[
+    channel.provider.id+":"+channel.id,index,
+  ])),[shown,limit]);
+
+  function revealChannelsOnFocus(channel:LiveChannel){
+    const index=visibleIndex.get(channel.provider.id+":"+channel.id);
+    if(index!==undefined&&index>=limit-12&&limit<shown.length)setLimit(value=>Math.min(shown.length,value+48));
+  }
 
   async function tune(channel:LiveChannel){
     playback.current?.abort();
@@ -220,7 +243,7 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
       <h2><Radio size={17}/>{zone}</h2>
       <div className="luma-live-channels">{entries.map(channel=>{
         const key=channel.provider.id+":"+channel.id;
-        return <button type="button" key={key} onClick={()=>void tune(channel)} aria-busy={playing===key} className="luma-live-channel">
+        return <button type="button" key={key} onFocus={()=>revealChannelsOnFocus(channel)} onClick={()=>void tune(channel)} aria-busy={playing===key} className="luma-live-channel">
           <span className="luma-live-logo">{channel.logo?<img src={channel.logo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
             onError={event=>{event.currentTarget.hidden=true;}}/>:null}<Tv size={22}/></span>
           <span><strong>{channel.name}</strong><small>{playing===key?"Sintonizando…":channel.provider.name}</small></span>

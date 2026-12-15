@@ -4,3 +4,4 @@ local.properties
 *.jks
 *.p12
 node_modules/
+web/dist/
