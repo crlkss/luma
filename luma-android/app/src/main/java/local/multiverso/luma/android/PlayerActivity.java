@@ -112,12 +112,21 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private volatile boolean softwarePreferred;
     private final java.util.Set<String> retriedCodecs=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Runnable hideGesture=()->gestureFeedback.setVisibility(View.GONE);
-    private final Runnable startupTimeout=()->{
+    private final Runnable startupTimeout=this::onStartupTimeout;
+    private void onStartupTimeout(){
         if(player!=null&&!stopped&&!rendered&&player.getPlayWhenReady()){
+            long elapsed=SystemClock.elapsedRealtime()-firstFrameSince;
+            long maximum=torrent==null?60_000:120_000;
+            if(elapsed<maximum&&initialTransfer!=null&&initialTransfer.hasRecentNetworkProgress(
+                SystemClock.elapsedRealtime(),7_000)){
+                handler.postDelayed(startupTimeout,5_000);
+                return;
+            }
+            playbackFailure=sourceIdentity()+" no entregó imagen tras "+Math.max(1,elapsed/1000)+" s.";
             recordSourceHealth(false);
             recover(sourceStartPosition,true);
         }
-    };
+    }
     private final Runnable bufferTimeout=()->{
         if(player==null||stopped||!rendered||!player.getPlayWhenReady()||
             player.getPlaybackState()!=Player.STATE_BUFFERING||attempts>=4)return;
@@ -853,9 +862,49 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             loading.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);player.prepare();
             if(autoplay){
                 boolean fallback=hasAlternative();
-                handler.postDelayed(startupTimeout,current==null?(fallback?(television?5500:7500):11000):(fallback?15000:25000));
+                long startupWindow=current==null?(fallback?(television?15_000:12_000):25_000)
+                    :(fallback?30_000:45_000);
+                handler.postDelayed(startupTimeout,startupWindow);
             }
         }catch(Exception invalid){recover(position,autoplay);}
+    }
+
+    private String sourceIdentity(){
+        JSONObject selected=selectedSource();
+        String label=selected==null?"":selected.optString("provider").trim();
+        if(label.isEmpty()&&selected!=null)label=selected.optString("name").trim();
+        if(label.isEmpty()&&source!=null)label=source.getHost();
+        if(label.isEmpty())label="La fuente";
+        label=label.replaceAll("[\\r\\n\\t]"," ").trim();
+        return label.length()>56?label.substring(0,56):label;
+    }
+
+    private String describePlaybackError(PlaybackException error){
+        String reason="error de Media3 "+error.errorCode;
+        Throwable cause=error;
+        for(int depth=0;cause!=null&&depth<8;depth++,cause=cause.getCause()){
+            if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException response){
+                int code=response.responseCode;
+                reason=switch(code){
+                    case 401,403 -> "el servidor rechazó la solicitud (HTTP "+code+")";
+                    case 404 -> "el servidor no encontró el archivo (HTTP 404)";
+                    case 416 -> "el servidor rechazó el rango solicitado (HTTP 416)";
+                    case 429 -> "el servidor limitó las solicitudes (HTTP 429)";
+                    default -> "respuesta HTTP "+code;
+                };
+                break;
+            }
+            if(cause instanceof java.net.UnknownHostException){reason="no se pudo resolver el servidor";break;}
+            if(cause instanceof javax.net.ssl.SSLException){reason="falló la conexión TLS";break;}
+            if(cause instanceof java.net.SocketTimeoutException||cause instanceof java.io.InterruptedIOException){
+                reason="se agotó el tiempo de conexión o lectura";break;
+            }
+            if(cause instanceof androidx.media3.common.ParserException){
+                reason="Media3 no pudo interpretar el contenedor o manifiesto";break;
+            }
+            if(cause instanceof java.io.EOFException){reason="la respuesta llegó incompleta";break;}
+        }
+        return sourceIdentity()+": "+reason+".";
     }
 
     private JSONObject selectedSource(){
@@ -1088,6 +1137,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         private final Uri initialUri;
         private long requestedAt=-1;
         private volatile long firstByteMs=-1;
+        private volatile long lastNetworkByteAt=-1;
 
         InitialMediaTransfer(Uri uri) {
             initialUri=uri;
@@ -1098,16 +1148,22 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }
         @Override public void onTransferStart(DataSource data,DataSpec request,boolean network) {}
         @Override public void onBytesTransferred(DataSource data,DataSpec request,boolean network,int bytes) {
-            if(network&&bytes>0&&requestedAt>=0&&firstByteMs<0&&initialUri.equals(request.uri))
-                firstByteMs=SystemClock.elapsedRealtime()-requestedAt;
+            if(network&&bytes>0){
+                long now=SystemClock.elapsedRealtime();
+                lastNetworkByteAt=now;
+                if(requestedAt>=0&&firstByteMs<0&&initialUri.equals(request.uri))firstByteMs=now-requestedAt;
+            }
         }
         @Override public void onTransferEnd(DataSource data,DataSpec request,boolean network) {}
+        boolean hasRecentNetworkProgress(long now,long withinMs){return lastNetworkByteAt>0&&now-lastNetworkByteAt<withinMs;}
     }
     @Override public void onPlayerError(PlaybackException error){
         if(player==null||stopped)return;
         long position=player.getCurrentPosition();boolean wasPlaying=player.getPlayWhenReady();
         boolean decodingError=error.errorCode>=4001&&error.errorCode<=4006;
-        if(decodingError)playbackFailure="El dispositivo no pudo decodificar esta edición.";
+        playbackFailure=decodingError?sourceIdentity()+": el dispositivo no pudo decodificar esta edición."
+            :describePlaybackError(error);
+        android.util.Log.w("LumaPlayback",playbackFailure);
         if(decodingError&&error instanceof ExoPlaybackException renderer&&renderer.rendererFormat!=null){
             String mime=renderer.rendererFormat.sampleMimeType;
             if(mime!=null&&!softwarePreferred&&FfmpegLibrary.supportsFormat(mime)&&retriedCodecs.add(mime)){

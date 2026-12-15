@@ -1,3 +1,8 @@
+# Luma Android y TV 1.0.27
+
+- Las fuentes lentas ya no se descartan a los 5,5 segundos en TV. El reproductor espera más y conserva la espera mientras sigan llegando datos, con un límite para no quedarse cargando indefinidamente.
+- Si una fuente falla, el mensaje identifica la causa disponible: rechazo HTTP, DNS, TLS, tiempo de espera, respuesta incompleta o contenedor/manifiesto.
+
 # Luma Android y TV 1.0.26
 
 - TV en vivo ahora tiene un recorrido de mando dedicado: bajar desde la navegación lleva al buscador, y desde ahí a los canales; el foco recorre la cuadrícula y revela más canales al acercarse al final.
