@@ -21,6 +21,7 @@ export function browserFamily(fetcher:typeof fetch) {
   let active:Account|undefined;
   let lastSync=0;
   let revision=0;
+  let familyVersion=0;
   let data=newDocuments();
   let sync:Promise<void>|undefined;
   let timer:number|undefined;
@@ -77,7 +78,7 @@ export function browserFamily(fetcher:typeof fetch) {
     const current=code;
     if(!current)return;
     const next=await fetchRoster(current,signal);
-    if(code===current){members=next;await persistGroup();}
+    if(code===current){members=next;familyVersion++;await persistGroup();}
   }
   async function reconcileLogin(nextCode:string,id:string,signal:AbortSignal) {
     if(!code||code===nextCode||members.some(profile=>profile.id===id))return;
@@ -93,7 +94,7 @@ export function browserFamily(fetcher:typeof fetch) {
     if(!values.selected||!values.token)throw Error("No se pudo abrir el perfil.");
     if(values.code)setCode(values.code);
     active=values;
-    revision=0;lastSync=0;data=newDocuments();
+    revision=0;lastSync=0;data=newDocuments();familyVersion++;
   }
   const authorized=(account:Account,values:object,action:string,signal?:AbortSignal)=>
     rpc({...values,action,code,profileId:account.selected,token:account.token},signal);
@@ -119,7 +120,7 @@ export function browserFamily(fetcher:typeof fetch) {
           if(row.data===null)delete data[row.kind][row.id];
           else try{Object.assign(data[row.kind],{[row.id]:JSON.parse(row.data)});}catch{}
         }
-        if(received.length)revision=received[received.length-1].revision;
+        if(received.length){revision=received[received.length-1].revision;familyVersion++;}
         if(received.length<200&&!outbox?.size){lastSync=Date.now();return;}
       }
     })();
@@ -139,7 +140,7 @@ export function browserFamily(fetcher:typeof fetch) {
   })),...local];
   return {
     ready,profiles,isCloud:(id:string)=>active?.selected===id||members.some(item=>item.id===id),
-    connected:()=>!!code,records:recordSet,
+    connected:()=>!!code,records:recordSet,version:()=>familyVersion,
     queue(id:string,kind:DocumentKind,key:string,value:unknown) {
       require(id);
       const row={kind,id:key,data:value===null?null:JSON.stringify(value),authoredAt:Date.now()};
@@ -234,7 +235,7 @@ export function browserFamily(fetcher:typeof fetch) {
           return {...await authorized(require(values.profileId),values,action,signal),configured:true,connected:true};
         }
       }
-      return {connected:!!code,configured:true,selected,profiles:profiles(local),lastSync:lastSync||undefined};
+      return {connected:!!code,configured:true,selected,profiles:profiles(local),lastSync:lastSync||undefined,familyVersion};
     }
   };
 }

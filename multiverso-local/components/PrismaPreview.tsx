@@ -181,6 +181,7 @@ export function ContinuePreview({media,enabled,children}:{
   const visual=useRef<HTMLDivElement>(null);
   const [hover,setHover]=useState(false);
   useEffect(()=>{
+    if(!enabled){setHover(false);return;}
     const card=visual.current?.closest(".continue-card");
     if(!card)return;
     let timeout:number|undefined;
@@ -202,10 +203,10 @@ export function ContinuePreview({media,enabled,children}:{
       card.removeEventListener("pointerleave",leave);
       card.removeEventListener("pointercancel",leave);
     };
-  },[]);
+  },[enabled]);
   return <div className="continue-visual" ref={visual} data-preview-engaged={enabled&&hover}>
     {children}
-    <PrismaPreview media={media} delay={420} active={enabled&&hover}/>
+    {enabled&&<PrismaPreview media={media} delay={420} active={hover}/>}
   </div>;
 }
 

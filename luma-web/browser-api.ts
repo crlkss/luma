@@ -57,11 +57,13 @@ export function installBrowserApi() {
       if(request.method==="GET"){
         switch(action){
           case "state": {
+            const publicLibrary=await catalog.library().catch(()=>[]);
             const profiles=roster();
             const profile=profiles.find(item=>item.id===params.get("profile"))||profiles[0];
             const items=profile.needsPin?emptyRecords():records(store,profile.id);
             return Response.json({profiles,profileId:profile.id,needsPin:!!profile.needsPin,
-              setupPending:!store.seen,familyLinked:family.connected(),providers:store.providers,library:[...store.library,...await catalog.library().catch(()=>[])],
+              setupPending:!store.seen,familyLinked:family.connected(),familyVersion:family.version(),
+              providers:store.providers,library:[...store.library,...publicLibrary],
               progress:Object.values(items.progress),watchlist:Object.values(items.watchlist),watchnotes:Object.values(items.watchnotes)});
           }
           case "status": return Response.json({tmdb:false,tvdbConfigured:false,region:"MX"});

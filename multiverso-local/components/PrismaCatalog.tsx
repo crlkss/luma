@@ -250,11 +250,12 @@ const Poster=memo(function Poster({media, onOpen}: {media: Media; onOpen: (media
   const original=media.poster||media.backdrop||"";
   const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   const {ref,ready,load}=useTvPoster(television);
-  const art=television||touchWeb()?resizeTmdb(original,"w342"):original;
+  const phone=touchWeb();
+  const art=television||phone?resizeTmdb(original,"w342"):original;
   return <button ref={ref} className="prisma-poster" onFocus={television?load:undefined} onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}`}>
     {ready&&<Artwork src={art}/>}
     <span className="prisma-poster-title">{media.title}</span>
-    {!television&&<span className="prisma-poster-overlay" aria-hidden="true">
+    {!television&&!phone&&<span className="prisma-poster-overlay" aria-hidden="true">
       <span className="prisma-poster-open"><Info size={23}/></span>
       <strong>{media.title}</strong>
       <small>{[media.year,media.rating>0?`★ ${media.rating.toFixed(1)}`:null].filter(Boolean).join(" · ")}</small>

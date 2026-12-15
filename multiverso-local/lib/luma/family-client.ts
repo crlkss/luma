@@ -9,6 +9,7 @@ type FamilyStatus = {
   profiles?: Profile[];
   parties?: Party[];
   lastSync?: number;
+  familyVersion?: number;
   error?: string;
   rememberError?: boolean;
   code?: string;

@@ -24,7 +24,7 @@ import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,revealDetail,touchWeb} from "./CatalogMotion";
 import {ContinuePreview,DetailPreview} from "./PrismaPreview";
 import {homeDiscoveryCategories,platformCollections} from "@/lib/home-discovery";
-import { lazy, startTransition, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {flushSync} from "react-dom";
 import {
   ArrowLeft,
@@ -154,7 +154,7 @@ function Modal({
   const closing=useRef<ReturnType<typeof setTimeout>|null>(null);
   function dismiss(){
     if(busy)return;
-    if(matchMedia("(prefers-reduced-motion: reduce)").matches){close();return;}
+    if(touchWeb()||matchMedia("(prefers-reduced-motion: reduce)").matches){close();return;}
     if(closing.current)return;
     ref.current?.classList.add("menu-leaving");
     closing.current=setTimeout(close,150);
@@ -319,9 +319,13 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const creatingPartyRef=useRef(false);
   const activeParty=parties.find(room=>room.host===watchingParty);
   const ownCloudProfile=profiles.find(item=>item.id===profile&&item.cloud&&item.locked&&!item.needsPin);
-  const groupInbox=useGroupInbox(profile,!!ownCloudProfile&&profileChosen&&socialReady);
-  const roomInvites=parties.filter(room=>room.invited);
-  const messageCount=groupInbox?.groups.reduce((count,group)=>count+groupUnread(profile,group),0)??0;
+  // Profile snapshots replace their objects on refresh. Only a change in
+  // authentication should restart the background poll.
+  const cloudProfileOpen=!!ownCloudProfile;
+  const compactWeb=web&&touchWeb();
+  const groupInbox=useGroupInbox(profile,cloudProfileOpen&&profileChosen&&socialReady,compactWeb?9000:5000);
+  const roomInvites=useMemo(()=>parties.filter(room=>room.invited),[parties]);
+  const messageCount=useMemo(()=>groupInbox?.groups.reduce((count,group)=>count+groupUnread(profile,group),0)??0,[groupInbox,profile]);
   const inviteCount=roomInvites.length+(groupInbox?.groups.filter(group=>!group.accepted).length??0);
   const socialAlerts=useRef<{profile:string;invites:Set<string>;messages:Set<string>}|null>(null);
   useEffect(()=>{
@@ -354,7 +358,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   },[profile]);
   useEffect(()=>{
     if(!familyLinked||!profileChosen||!ownCloudProfile||!socialReady)return;
-    let active=true,busy=false;
+    let active=true,busy=false,lastRooms:string|undefined;
     const refresh=async()=>{
       if(!active||busy||document.hidden||pendingPartyWrites.current)return;
       busy=true;
@@ -362,12 +366,18 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       const current=()=>active&&partyProfile.current===profile&&revision===partyRevision.current;
       try{
         const result=await getParties(profile,"party-list");
-        if(current()){setParties(result);setPartySync("ready");}
+        if(current()){
+          // serverTime advances even when the lobby has not changed. The active
+          // room still needs that clock for playback synchronization.
+          const fingerprint=watchingParty?undefined:JSON.stringify(result.map(({serverTime,...room})=>room));
+          if(fingerprint===undefined||fingerprint!==lastRooms){setParties(result);lastRooms=fingerprint;}
+          setPartySync("ready");
+        }
       }catch{if(current())setPartySync("error");}
       finally{busy=false;}
     };
     void refresh();
-    const timer=window.setInterval(refresh,watchingParty?750:panel==="party"?2200:4200);
+    const timer=window.setInterval(refresh,watchingParty?750:panel==="party"?2200:compactWeb?8500:4200);
     const visible=()=>{if(!document.hidden)void refresh();};
     window.addEventListener("focus",visible);
     document.addEventListener("visibilitychange",visible);
@@ -376,7 +386,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       window.removeEventListener("focus",visible);
       document.removeEventListener("visibilitychange",visible);
     };
-  },[familyLinked,profileChosen,!!ownCloudProfile,profile,watchingParty,panel==="party",socialReady]);
+  },[familyLinked,profileChosen,!!ownCloudProfile,profile,watchingParty,panel==="party",socialReady,compactWeb]);
   async function playParty(room:Party){
     const [, , s, ep]=room.playKey.split(":");
     setWatchingParty(room.host);
@@ -398,6 +408,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     finally{creatingPartyRef.current=false;setCreatingParty(false);}
   }
   const stateVersion=useRef(0);
+  const renderedFamilyVersion=useRef<{profile:string;version:number}|undefined>(undefined);
   const detailVersion = useRef(0);
   const detailOpening=useRef<DOMRect>(undefined);
   const resolveVersion = useRef(0);
@@ -412,6 +423,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     try {
       const d = await api(`state?profile=${encodeURIComponent(profile)}${rosterOnly?"&roster=1":""}`);
       if(version!==stateVersion.current)return;
+      if(typeof d.familyVersion==="number")renderedFamilyVersion.current={profile:d.profileId??profile,version:d.familyVersion};
       const usableProfiles:Profile[]=Array.isArray(d.profiles)?d.profiles.filter((item:any)=>item&&typeof item.id==="string"&&
         /^[\w-]{1,80}$/.test(item.id)&&typeof item.name==="string"&&item.name.trim().length>0):[];
       setProfiles([...new Map(usableProfiles.map(item=>[item.id,item])).values()]);
@@ -461,7 +473,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     if(television&&profilesLoaded&&!profileChosen)tvDiagnostic("profile-picker");
   },[television,profilesLoaded,profileChosen]);
   useEffect(() => {
-    if(!familyLinked||!socialReady||(television&&!profileChosen))return;
+    if(!familyLinked||!socialReady||((television||web)&&!profileChosen))return;
     let cancelled=false;
     let pending=false;
     const sync=async()=>{
@@ -471,8 +483,10 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         const result=await familyRequest("refresh",{profileId:profileChosen?profile:undefined});
         if(cancelled)return;
         const current=result.profiles?.find(item=>item.id===profile);
-        if(profileChosen&&(current?.needsPin||(!current&&ownCloudProfile)))setProfileChosen(false);
-        await loadState();
+        if(profileChosen&&(current?.needsPin||(!current&&cloudProfileOpen)))setProfileChosen(false);
+        const rendered=renderedFamilyVersion.current;
+        if(!web||result.familyVersion===undefined||rendered?.profile!==profile||rendered?.version!==result.familyVersion)
+          await loadState();
       }catch{/* Local playback and lists remain available during an outage. */}
       finally{pending=false;}
     };
@@ -485,7 +499,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       window.removeEventListener("focus",sync);
       window.removeEventListener("online",sync);
     };
-  },[familyLinked,profile,profileChosen,socialReady,ownCloudProfile]);
+  },[familyLinked,profile,profileChosen,socialReady,cloudProfileOpen,web,television]);
   useEffect(() => {
     setProfile(localStorage.getItem("multiverso-profile") || "default");
     setSoundEffects(localStorage.getItem("prisma:sound-effects")!=="off");
@@ -1176,8 +1190,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     return()=>window.removeEventListener("keydown",shortcut);
   },[profileChosen,playing]);
   const normalizeTitle=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").toLocaleLowerCase("es");
-  const term=normalizeTitle(collectionQuery.trim());
-  const titleMatches=(media:Media)=>normalizeTitle(media.title).includes(term);
+  const filteredQuery=useDeferredValue(collectionQuery);
+  const term=normalizeTitle(filteredQuery.trim());
+  const titleMatches=(media:Media)=>!term||normalizeTitle(media.title).includes(term);
   function detailPlaybackPlatform(media:Media){
     return media.platform??(globalSearch?undefined:platform??undefined);
   }
@@ -1289,9 +1304,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     </details>;
   }
   const detailTheme=theme==="prisma"?"prisma":selected?.platform||platform||theme;
-  const historyItems=recentHistory.filter(record=>titleMatches(record.media)&&
-    (!onlyInProgress||!isFinished(record,record.media.type)));
-  const listItems=watchlist.filter(titleMatches);
+  const historyItems=useMemo(()=>recentHistory.filter(record=>titleMatches(record.media)&&
+    (!onlyInProgress||!isFinished(record,record.media.type))),[recentHistory,onlyInProgress,term]);
+  const listItems=useMemo(()=>watchlist.filter(titleMatches),[watchlist,term]);
   function playHistory(record:Progress,restart=false){
     const [, , season,episode]=record.key.split(":");
     void resolve(record.media,record.season??(season?Number(season):undefined),
@@ -1332,7 +1347,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   return (
     <>
       <div className="prisma-app" data-view={globalSearch?"search":platform?"platform":homeCategory?"category":homeTab}>
-      <PrismaSounds quietStart={television}/>
+      <PrismaSounds quietStart={television||compactWeb}/>
       {releaseNotice.open && releaseNotice.release && <LumaReleaseNotice release={releaseNotice.release} close={()=>releaseNotice.setOpen(false)}/>}
       <LumaUpdatePrompt update={lumaUpdate} visible={!releaseNotice.open && !setupGuide && !panel && !playing && !openingPlayback && !selected}/>
 
@@ -1503,7 +1518,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                     const resume=()=>void playHistory(record);
                     return <li key={mediaKey(media)}>
                       <article className="continue-card">
-                        <ContinuePreview media={media} enabled={!television&&!(selected||panel||playing||openingPlayback)}>
+                        <ContinuePreview media={media} enabled={!television&&!compactWeb&&!(selected||panel||playing||openingPlayback)}>
                         <button className="continue-cover" onClick={television?()=>void open(media):resume}
                           aria-label={`${television?"Ver ficha de":finished?"Siguiente episodio de":"Continuar"} ${media.title}`}>
                           <Artwork src={media.backdrop||media.poster}/>
@@ -2117,7 +2132,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           >
             <div className="detail-art">
               <Artwork src={details.backdrop||details.poster} eager />
-              {!television&&<DetailPreview media={details}/>}
+              {!television&&!compactWeb&&<DetailPreview media={details}/>}
               <div className="detail-art-shade"/>
               <h2>{detailTheme==="prisma"?<CoverTitle key={mediaKey(details)} media={details} enabled/>:details.title}</h2>
             </div>

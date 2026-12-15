@@ -58,12 +58,11 @@ export default function PrismaSounds({quietStart=false}:{quietStart?:boolean}={}
     }catch{}
 
     const onClick=(event:MouseEvent)=>{
-      if(!enabled())return;
       const node=event.target as Element|null;
       if(!node?.closest)return;
       if(node.closest(".cinema-player,.native-cinema,.video-js,[data-player-controls]")&&!node.closest(".luma-room-tools"))return;
       const control=node.closest("button,[role=button]");
-      if(!control||control.matches(":disabled,[aria-disabled=true]"))return;
+      if(!control||control.matches(":disabled,[aria-disabled=true]")||!enabled())return;
       const isTab=!!control.closest(".prisma-nav-links");
       if(isTab&&control.getAttribute("aria-current")==="page")return;
       if(quietStart&&!event.isTrusted)return;
@@ -84,7 +83,12 @@ export default function PrismaSounds({quietStart=false}:{quietStart?:boolean}={}
       if(!enabled()||!cues[sound])return;
       cues[sound].forEach((frequency,index)=>tone(frequency,.12,.018,index*.065));
     };
-    const unlock=()=>{if(enabled())void getContext()?.resume().catch(()=>{});};
+    const unlock=(event:PointerEvent)=>{
+      if(context?.state==="running")return;
+      const node=event.target;
+      if(quietStart&&!(node instanceof Element&&node.closest("button,[role=button]")))return;
+      if(enabled())void getContext()?.resume().catch(()=>{});
+    };
     const onRelease=()=>{
       if(!enabled())return;
       const audio=getContext();

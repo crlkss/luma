@@ -8,30 +8,39 @@ import LumaChat from "./LumaChat";
 const READ_PREFIX="luma:group-read:";
 function lastRead(profile:string,group:string){return localStorage.getItem(READ_PREFIX+profile+":"+group)??"";}
 export function groupUnread(profile:string,group:SocialGroup){
-  return (group.recent??[]).filter(message=>message.at>lastRead(profile,group.id)).length;
+  if(!group.recent?.length)return 0;
+  const readThrough=lastRead(profile,group.id);
+  return group.recent.filter(message=>message.at>readThrough).length;
 }
 
-export function useGroupInbox(profile:string,enabled:boolean){
+export function useGroupInbox(profile:string,enabled:boolean,interval=5000){
   const [state,setState]=useState<{profile:string;groups:SocialGroup[];error:string}>();
   useEffect(()=>{
     if(!enabled)return;
-    let active=true,inFlight=false;
+    let active=true,inFlight=false,lastGroups:string|undefined;
     const refresh=async()=>{
       if(inFlight||document.hidden)return;
       inFlight=true;
       try{
         const {groups=[]}=await socialRequest(profile,"list");
-        if(active)setState({profile,groups,error:""});
+        if(active){
+          const fingerprint=JSON.stringify(groups);
+          if(fingerprint!==lastGroups){setState({profile,groups,error:""});lastGroups=fingerprint;}
+        }
       }catch(cause){
-        if(active)setState(previous=>({profile,groups:previous?.profile===profile?previous.groups:[],error:(cause as Error).message}));
+        lastGroups=undefined;
+        const error=(cause as Error).message;
+        if(active)setState(previous=>previous?.profile===profile&&previous.error===error?previous:
+          {profile,groups:previous?.profile===profile?previous.groups:[],error});
       }finally{inFlight=false;}
     };
     void refresh();
-    const timer=setInterval(refresh,5000);
+    const timer=setInterval(refresh,interval);
     document.addEventListener("visibilitychange",refresh);
-    window.addEventListener("luma:group-read",refresh);
-    return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("luma:group-read",refresh);};
-  },[profile,enabled]);
+    const updateRead=()=>setState(previous=>previous?.profile===profile?{...previous}:previous);
+    window.addEventListener("luma:group-read",updateRead);
+    return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("luma:group-read",updateRead);};
+  },[profile,enabled,interval]);
   return enabled&&state?.profile===profile?state:undefined;
 }
 
