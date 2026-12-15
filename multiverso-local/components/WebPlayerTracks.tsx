@@ -1,26 +1,6 @@
-import {Check, ExternalLink} from "lucide-react";
+import {Check} from "lucide-react";
 import type {Source} from "@/lib/types";
 import {trackLabel,trackLanguage} from "@/lib/track-language.cjs";
-import {isPrimerLatino} from "@/lib/stremio-presets";
-
-export const vlcAppStore="https://apps.apple.com/mx/app/vlc-media-player/id650377962";
-
-export function primerVlcLink(source:Source|undefined,device:Pick<Navigator,"userAgent"|"maxTouchPoints">){
-  if(!source||source.kind==="torrent"||!isPrimerLatino(source.providerId,source.provider))return;
-  const {userAgent,maxTouchPoints}=device;
-  if(!/iPhone|iPad|iPod/i.test(userAgent)&&!(/Macintosh/i.test(userAgent)&&maxTouchPoints>1))return;
-  try{
-    const url=new URL(source.url);
-    if(url.protocol==="https:"&&!url.username&&!url.password)
-      return "vlc-x-callback://x-callback-url/stream?url="+encodeURIComponent(url.href);
-  }catch{}
-}
-
-export function PrimerVlcAction({link,label="Abrir en VLC",onOpen}:{link:string;label?:string;onOpen:()=>void}){
-  return <a className="secondary web-vlc-action" href={link} onClick={onOpen}>
-    <ExternalLink size={16} aria-hidden="true"/> {label}
-  </a>;
-}
 
 export type WebSubtitle=NonNullable<Source["subtitles"]>[number];
 const variants:Record<string,string>={pob:"Portugués de Brasil",zht:"Chino tradicional",zhe:"Chino simplificado",scc:"Serbio",slo:"Eslovaco"};

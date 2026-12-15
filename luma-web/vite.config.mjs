@@ -48,6 +48,10 @@ export default defineConfig({
       for (const file of ["manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png"])
         this.emitFile({type:"asset",fileName:file,source:fs.readFileSync(path.join(root,file))});
       this.emitFile({type:"asset",fileName:".nojekyll",source:""});
+      this.emitFile({type:"asset",fileName:"licenses/movi-player.txt",
+        source:"Movi Player 0.4.1 source and build: https://github.com/MrUjjwalG/movi-player/tree/eaaa3088aba65454176a180ece2a2ef2af513fa3\n"+
+          "FFmpeg 9.0.2 source: https://github.com/FFmpeg/FFmpeg/tree/n9.0.2\n\n"+
+          fs.readFileSync(path.join(root,"node_modules/movi-player/LICENSE"),"utf8")});
       this.emitFile({type:"asset",fileName:"licenses/mediabunny.txt",
         source:"Mediabunny 1.66.7 · https://github.com/Vanilagy/mediabunny/tree/v1.66.7\n\n"+
           fs.readFileSync(path.join(root,"node_modules/mediabunny/LICENSE"),"utf8")});

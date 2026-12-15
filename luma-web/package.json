@@ -7,6 +7,7 @@
     "@mediabunny/ac3": "1.66.7",
     "@mediabunny/dts": "1.66.7",
     "@mediabunny/truehd": "1.66.7",
-    "mediabunny": "1.66.7"
+    "mediabunny": "1.66.7",
+    "movi-player": "0.4.1"
   }
 }
