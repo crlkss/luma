@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {Search,X,ArrowUpRight} from "lucide-react";
 import {Artwork} from "./Primitives";
 import {Media,Platform,mediaKey} from "@/lib/types";
+import {catalogProgram} from "@/lib/luma/catalog-programs";
 import {PosterGrid, PrismaSpotlight} from "./PrismaCatalog";
 
 type Service={name:string;mode:string;platform?:Platform};
@@ -39,7 +40,7 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
         if(!response.ok)throw new Error(result.error||"La búsqueda falló.");
         if(abort.signal.aborted)return;
         setPages(result.totalPages);
-        setItems(previous=>[...new Map([...previous,...result.items as Hit[]].map(hit=>[mediaKey(hit.media),hit])).values()]);
+        setItems(previous=>[...new Map([...previous,...(result.items as Hit[]).filter(hit=>!catalogProgram(hit.media))].map(hit=>[mediaKey(hit.media),hit])).values()]);
       }catch(e){if(!abort.signal.aborted)setError((e as Error).message);}
       finally{if(!abort.signal.aborted)setLoading(false);}
     },page===1?280:0);

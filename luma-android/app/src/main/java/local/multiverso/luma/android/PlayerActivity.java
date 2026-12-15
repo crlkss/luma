@@ -1356,6 +1356,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }catch(RuntimeException ignored){}
     }
     private void save(boolean force){
+        if(media!=null&&media.optBoolean("live"))return;
         if(providerNotice)return;
         if(player==null||media.optLong("id")<=0||player.getDuration()<=0)return;
         long now=SystemClock.elapsedRealtime();

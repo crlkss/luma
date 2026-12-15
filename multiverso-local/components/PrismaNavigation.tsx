@@ -5,8 +5,8 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
 const tabs = [
   ["home", "Inicio", Home],
-  ["movie", "Películas", Film],
-  ["tv", "Series", Tv],
+  ["movie", "Catálogo", Film],
+  ["live", "TV", Tv],
   ["list", "Mi lista", Bookmark],
   ["community", "Comunidad", UsersRound],
   ["search", "Buscar", Search],
@@ -19,7 +19,8 @@ export default function PrismaNavigation({ active, onSelect, television = false 
   onSelect: (tab: Tab) => void;
   television?: boolean;
 }) {
-  if(television)return <nav className="prisma-nav-links tv-nav-links" aria-label="Principal">
+  const touchWeb=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-web")&&matchMedia("(pointer: coarse), (max-width: 700px)").matches;
+  if(television||touchWeb)return <nav className={"prisma-nav-links "+(television?"tv-nav-links":"touch-nav-links")} aria-label="Principal">
     {tabs.map(([value,label,Icon])=><button key={value} type="button" aria-label={label}
       aria-current={active===value?"page":undefined} onClick={()=>onSelect(value)}>
       <Icon aria-hidden="true"/><span className="prisma-nav-label">{label}</span>

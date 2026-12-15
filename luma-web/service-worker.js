@@ -22,8 +22,16 @@ self.addEventListener("fetch", event => {
       await cache.match(home) || fetch(request)));
     return;
   }
-  if (shellSet.has(request.url)) {
-    event.respondWith(caches.open(shellCache).then(async cache =>
-      await cache.match(request) || fetch(request)));
+  const asset = new URL(request.url).pathname.slice(new URL(home).pathname.length);
+  if (shellSet.has(request.url) || /^(?:assets\/[A-Za-z0-9_.-]+|profile-avatars\/[A-Za-z0-9_.-]+\.png)$/.test(asset)) {
+    const pending = caches.open(shellCache).then(async cache => {
+      const cached = await cache.match(request);
+      if (cached) return {response:cached};
+      const response = await fetch(request);
+      const storage = response.ok ? cache.put(request,response.clone()) : undefined;
+      return {response,storage};
+    });
+    event.respondWith(pending.then(({response})=>response));
+    event.waitUntil(pending.then(({storage})=>storage).catch(()=>{}));
   }
 });

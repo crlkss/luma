@@ -1,4 +1,5 @@
 import type { Episode, Media } from "./types";
+import {catalogProgramGenres} from "./luma/catalog-programs";
 
 const imdbBase = 100_000_000_000;
 const imdbPattern = /^tt\d{7,10}$/;
@@ -50,7 +51,7 @@ export function genreId(genre: string, type: Media["type"]) {
 }
 
 export function normalizeCinemeta(meta: CinemetaItem, type: Media["type"]): Media | undefined {
-  if (!imdbPattern.test(meta?.id) || !meta.name || meta.adult || meta.genres?.includes("Adult")) return;
+  if (!imdbPattern.test(meta?.id) || !meta.name || meta.adult || meta.genres?.includes("Adult") || (type==="tv"&&catalogProgramGenres(meta.genres))) return;
   return {
     id: imdbBase + Number(meta.id.slice(2)),
     imdb: meta.id,

@@ -9,6 +9,7 @@ export const webStreamrMbgDefault = {
 
 export const stremioPresets: ProviderConfig[] = [
  {id:"943f5671-9627-433f-87db-1f11b8bb4197",name:"Nuve+",kind:"stremio",url:"",priority:6,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"En NuveHub, inicia sesión y copia tu enlace personal de Stremio."},
+ {id:"943f5671-9627-433f-87db-1f11b8bb4210",name:"Nuve Deluxe · TV",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"Abre NuveHub y copia el manifiesto personal de Nuve Deluxe o Nuve AIO con acceso a TV. Si tu complemento conectado ya publica sus canales, aparecen en TV."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4198",name:"Addon LATAM",kind:"stremio",url:"",priority:6,enabled:false,builtin:true,configureUrl:"https://addonlatampagina.duckdns.org/",setupNote:"Inicia sesión con Google y copia el enlace de tu complemento."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4199",name:"DeepFlix",kind:"stremio",url:"https://mg.homelabx.qzz.io/manifest.json",priority:5,enabled:false,builtin:true,setupNote:"Complemento Stremio opcional para películas y series."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4194",name:"YukiStreams · HTTP",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,configureUrl:"https://stremio.yukistreams.xyz/configure",setupNote:"Elige reproducción directa en YukiStreams y pega tu manifest.json."},

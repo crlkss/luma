@@ -4,8 +4,10 @@ import {flushSync} from "react-dom";
 
 const motionPreference = "(prefers-reduced-motion: reduce)";
 
+export const touchWeb = ()=>typeof document!=="undefined"&&document.documentElement.classList.contains("luma-web")&&matchMedia("(pointer: coarse), (max-width: 700px)").matches;
+
 export function navigateWithMotion(update:()=>void) {
-  if(!document.startViewTransition||document.documentElement.classList.contains("luma-android")||
+  if(touchWeb()||!document.startViewTransition||document.documentElement.classList.contains("luma-android")||
     matchMedia(motionPreference).matches||document.querySelector("dialog[open]")){
     update();
     return;
@@ -14,7 +16,7 @@ export function navigateWithMotion(update:()=>void) {
 }
 
 export function revealDetail(art:HTMLElement, from:DOMRect) {
-  if(matchMedia(motionPreference).matches)return;
+  if(touchWeb()||matchMedia(motionPreference).matches)return;
   const to=art.getBoundingClientRect();
   if(!to.width||!to.height||!from.width||!from.height)return;
   const x=from.left+from.width/2-to.left-to.width/2;

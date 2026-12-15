@@ -20,6 +20,7 @@ export type Media = {
   brands?: string[];
   seasons?: { season_number: number; name: string; episode_count: number }[];
   episodes?: Episode[];
+  live?: boolean;
   playbackEpisode?: Pick<Episode,"name"|"overview"|"season_number"|"episode_number">;
 };
 export type Episode = {

@@ -24,7 +24,13 @@ function load():Store {
 export function installBrowserApi() {
   const externalFetch=window.fetch.bind(window);
   const catalog=browserCatalog(externalFetch), sources=browserSources(externalFetch), family=browserFamily(externalFetch);
-  const commit=(data:Store)=>localStorage.setItem(storageKey,JSON.stringify(data));
+  let cachedStore:Store|undefined;
+  window.addEventListener("storage",event=>{if(event.key===storageKey||event.key===null)cachedStore=undefined;});
+  const currentStore=()=>cachedStore??=load();
+  const commit=(data:Store)=>{
+    try{localStorage.setItem(storageKey,JSON.stringify(data));cachedStore=data;}
+    catch(error){cachedStore=undefined;throw error;}
+  };
   const records=(data:Store,id:string)=>family.isCloud(id)?family.records(id):data.data[id]??=emptyRecords();
   const error=(message:string,status=400)=>Response.json({error:message},{status});
   const ok=()=>Response.json({ok:true});
@@ -45,7 +51,7 @@ export function installBrowserApi() {
     const page=Math.min(100,Math.max(1,Number(params.get("page"))||1));
     if(["state","family","profile","progress","watchlist","watchnote"].includes(action))await family.ready;
     if(signal.aborted)throw signal.reason;
-    let store=load();
+    let store=currentStore();
     const roster=()=>family.profiles(store.profiles);
     try{
       if(request.method==="GET"){
@@ -122,7 +128,7 @@ export function installBrowserApi() {
       }
       if(request.method!=="POST")return error("Método no disponible.",405);
       const body=await request.json();
-      store=load();
+      store=currentStore();
       switch(action){
         case "family": return Response.json(await family.request(body,store.profiles,signal));
         case "resolve": {
@@ -193,7 +199,7 @@ export function installBrowserApi() {
             return error("Usa un complemento Stremio o un enlace de video HTTPS.");
           if(item.kind==="stremio"){
             const {manifest:_,...validated}=await sources.inspect(item.url,signal);
-            store=load();
+            store=currentStore();
             const existing=store.providers.find(config=>config.kind==="stremio"&&config.url===validated.url&&config.id!==item.id);
             if(old&&existing)return error(`Ese complemento ya aparece como ${existing.name}.`);
             Object.assign(item,validated,{addonPlatform:"stremio",enabled:true});
@@ -216,7 +222,7 @@ export function installBrowserApi() {
           if(action==="provider-toggle"){
             if(body.enabled&&item.kind==="stremio"){
               const {manifest:_,name:__,...validated}=await sources.inspect(item.url,signal);
-              store=load();
+              store=currentStore();
               item=store.providers.find(config=>config.id===body.id);
               if(!item||item.url!==validated.url)return error("La fuente cambió mientras se comprobaba.");
               Object.assign(item,validated);

@@ -1,0 +1,233 @@
+"use client";
+
+import {useDeferredValue,useEffect,useMemo,useRef,useState} from "react";
+import {ListVideo,Play,Radio,Search,Tv,Upload} from "lucide-react";
+import type {ProviderConfig,Source} from "@/lib/types";
+import {addonLiveChannel,liveCatalog,liveHttps,liveProvider,parseLivePlaylist,sortTvRegions,tvSort,type LiveChannel} from "@/lib/luma/live-tv";
+
+type Catalog={id:string;type:string;name?:string;extra?:{name:string;isRequired?:boolean;options?:string[]}[]};
+type AddonRequest={resource:"manifest"|"catalog"|"meta"|"stream";type?:string;id?:string;extra?:Record<string,string>};
+
+async function addon<T>(provider:string,{resource,type="",id="",extra}:AddonRequest,signal:AbortSignal):Promise<T>{
+  const response=await fetch("/api/addon",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({provider,resource,type,id,extra}),signal});
+  if(!response.ok)throw new Error("No se pudo consultar el complemento.");
+  return response.json();
+}
+
+async function channelsFor(provider:Pick<ProviderConfig,"id"|"name">,signal:AbortSignal){
+  const manifest=await addon<{catalogs?:Catalog[]}>(provider.id,{resource:"manifest"},signal);
+  const catalogs=Array.isArray(manifest.catalogs)?manifest.catalogs.filter(item=>item&&liveCatalog(item)).slice(0,12):[];
+  const channels:LiveChannel[]=[];
+  for(let index=0;index<catalogs.length;index+=3){
+    if(signal.aborted)break;
+    const batch=await Promise.allSettled(catalogs.slice(index,index+3).map(async catalog=>{
+      const known=catalog.extra?.find(item=>item.name==="genre"&&item.isRequired);
+      if(known&&!Array.isArray(known.options))return [];
+      const genres=known?.options?.filter(value=>typeof value==="string").slice(0,20)??[];
+      const prefer=(value:string)=>/mexico|méxico|guadalajara|jalisco|gdl/i.test(value)?0:1;
+      genres.sort((a,b)=>prefer(a)-prefer(b));
+      const selections=known?genres.slice(0,8):[undefined];
+      const results:LiveChannel[]=[];
+      for(const genre of selections){
+        if(signal.aborted)break;
+        const data=await addon<{metas?:unknown[]}>(provider.id,{resource:"catalog",type:catalog.type,id:catalog.id,
+          extra:genre?{genre}:undefined},signal);
+        if(!Array.isArray(data.metas))continue;
+        const group=genre||catalog.name;
+        results.push(...data.metas.slice(0,1000).flatMap(meta=>addonLiveChannel(meta,{...catalog,name:group},provider)??[]));
+      }
+      return results;
+    }));
+    channels.push(...batch.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]).slice(0,1500-channels.length));
+    if(channels.length>=1500)break;
+    if(batch.every(reply=>reply.status==="rejected")&&index+3>=catalogs.length&&!channels.length)
+      throw new Error("Los canales del complemento no están disponibles.");
+  }
+  return channels;
+}
+
+async function channelSources(channel:LiveChannel,signal:AbortSignal){
+  if(channel.stream)return [channel.stream];
+  const type=channel.type!;
+  const direct=await addon<{sources?:Source[]}>(channel.provider.id,{resource:"stream",type,id:channel.id},signal).catch(()=>null);
+  const allowed=(sources:Source[]|undefined)=>(sources??[]).filter(source=>source.kind!=="torrent"&&liveHttps(source.url));
+  const streams=allowed(direct?.sources);
+  if(streams.length||signal.aborted)return streams;
+  const response=await addon<{meta?:{videos?:{id?:string}[]}}>(channel.provider.id,{resource:"meta",type,id:channel.id},signal);
+  const video=response.meta?.videos?.find(item=>typeof item.id==="string"&&item.id!==channel.id);
+  if(!video?.id)return [];
+  return allowed((await addon<{sources?:Source[]}>(channel.provider.id,{resource:"stream",type,id:video.id},signal)).sources);
+}
+
+async function readPlaylist(response:Response){
+  if(!response.ok||Number(response.headers.get("content-length"))>3_000_000)throw new Error("Esta lista no se pudo abrir.");
+  const reader=response.body?.getReader();
+  if(!reader)return response.text();
+  const decoder=new TextDecoder();
+  let bytes=0,text="";
+  try{
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)return text+decoder.decode();
+      bytes+=value.length;
+      if(bytes>3_000_000){await reader.cancel();throw new Error("La lista supera los 3 MB.");}
+      text+=decoder.decode(value,{stream:true});
+    }
+  }finally{reader.releaseLock();}
+}
+
+export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}:{
+  providers:ProviderConfig[]; playlist:LiveChannel[]; onPlaylist:(channels:LiveChannel[])=>void; onSettings:()=>void; onPlay:(channel:LiveChannel,sources:Source[])=>void;
+}){
+  const configured=JSON.stringify(providers.filter(liveProvider).map(({id,name,url})=>({id,name,url})));
+  const active=useMemo(():Pick<ProviderConfig,"id"|"name">[]=>JSON.parse(configured),[configured]);
+  const [remote,setRemote]=useState<LiveChannel[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [unavailable,setUnavailable]=useState<string[]>([]);
+  const [playing,setPlaying]=useState<string>();
+  const [message,setMessage]=useState("");
+  const [query,setQuery]=useState("");
+  const search=useDeferredValue(query);
+  const [region,setRegion]=useState("");
+  const [providerId,setProviderId]=useState("");
+  const [limit,setLimit]=useState(48);
+  const [playlistUrl,setPlaylistUrl]=useState("");
+  const [importing,setImporting]=useState(false);
+  const [retry,setRetry]=useState(0);
+  const playback=useRef<AbortController|null>(null);
+  const importRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{
+    playback.current?.abort();
+    importRequest.current?.abort();
+  },[]);
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    setRemote([]);setUnavailable([]);setLoading(active.length>0);
+    if(!active.length)return;
+    let remaining=active.length;
+    for(const provider of active){
+      void channelsFor(provider,controller.signal).then(channels=>{
+        if(!controller.signal.aborted)setRemote(previous=>[...previous,...channels]);
+      }).catch(()=>{
+        if(!controller.signal.aborted)setUnavailable(previous=>[...previous,provider.name]);
+      }).finally(()=>{
+        if(!--remaining&&!controller.signal.aborted)setLoading(false);
+      });
+    }
+    return()=>controller.abort();
+  },[active,retry]);
+
+  const channels=useMemo(()=>{
+    const unique=new Map([...remote,...playlist].map(channel=>[channel.provider.id+":"+channel.id,channel]));
+    return [...unique.values()].sort((a,b)=>sortTvRegions(a.region,b.region)||tvSort.compare(a.channelNumber||a.name,b.channelNumber||b.name));
+  },[remote,playlist]);
+  const regions=useMemo(()=>[...new Set(channels.map(channel=>channel.region))],[channels]);
+  const feeds=useMemo(()=>[...new Map(channels.map(channel=>[channel.provider.id,channel.provider.name])).entries()],[channels]);
+  const shown=useMemo(()=>{
+    const normalized=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
+    const needle=normalized(search.trim());
+    return channels.filter(channel=>(!region||channel.region===region||(region==="México"&&channel.region==="Guadalajara · Jalisco"))&&(!providerId||channel.provider.id===providerId)&&
+      (!needle||normalized([channel.name,channel.channelNumber,channel.region,channel.group].join(" ")).includes(needle)));
+  },[channels,region,providerId,search]);
+  const groups=useMemo(()=>{
+    const result=new Map<string,LiveChannel[]>();
+    for(const channel of shown.slice(0,limit)){
+      if(!result.has(channel.region))result.set(channel.region,[]);
+      result.get(channel.region)!.push(channel);
+    }
+    return [...result];
+  },[shown,limit]);
+
+  async function tune(channel:LiveChannel){
+    playback.current?.abort();
+    const request=new AbortController();
+    playback.current=request;
+    setPlaying(channel.provider.id+":"+channel.id);setMessage("");
+    try{
+      const sources=await channelSources(channel,request.signal);
+      if(request.signal.aborted)return;
+      if(!sources.length)throw new Error("El complemento no devolvió vídeo HTTPS compatible para este canal.");
+      onPlay(channel,sources);
+    }catch(error){
+      if(!request.signal.aborted)setMessage(error instanceof Error?error.message:"No se pudo sintonizar el canal.");
+    }finally{
+      if(!request.signal.aborted)setPlaying(undefined);
+    }
+  }
+  function storePlaylist(text:string,base?:string){
+    const parsed=parseLivePlaylist(text,base);
+    if(!parsed.length)throw new Error("No encontré canales HTTPS en esta lista M3U.");
+    onPlaylist(parsed);setProviderId("");setRegion("");setLimit(48);
+  }
+  async function importUrl(){
+    const url=liveHttps(playlistUrl.trim());
+    if(!url){setMessage("Usa el enlace HTTPS de tu lista M3U.");return;}
+    setImporting(true);setMessage("");
+    const request=new AbortController();
+    importRequest.current=request;
+    const timer=window.setTimeout(()=>request.abort(),12000);
+    try{
+      const response=await fetch(url,{signal:request.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+      storePlaylist(await readPlaylist(response),response.url||url.href);
+      setPlaylistUrl("");
+    }catch{
+      setMessage("No se pudo leer el enlace. Si el servidor bloquea al navegador, importa el archivo M3U.");
+    }finally{
+      window.clearTimeout(timer);
+      if(importRequest.current===request){importRequest.current=null;setImporting(false);}
+    }
+  }
+
+  return <main className="luma-live-page">
+    <header><div><h1>TV en vivo</h1><p>Canales de tus complementos y listas IPTV.</p></div>
+      <button type="button" className="secondary" onClick={onSettings}>Configurar fuentes</button>
+    </header>
+    <div className="luma-live-filters">
+      <label><Search size={18}/><input type="search" placeholder="Buscar canal" aria-label="Buscar canal" value={query}
+        onChange={event=>{setQuery(event.target.value);setLimit(48);}}/></label>
+      <select aria-label="Filtrar por zona" value={region} onChange={event=>{setRegion(event.target.value);setLimit(48);}}>
+        <option value="">Todas las zonas</option>{regions.map(item=><option key={item}>{item}</option>)}
+      </select>
+      {feeds.length>1&&<select aria-label="Filtrar por proveedor" value={providerId} onChange={event=>{setProviderId(event.target.value);setLimit(48);}}>
+        <option value="">Todos los proveedores</option>{feeds.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+      </select>}
+    </div>
+    <details className="luma-live-import"><summary><ListVideo size={18}/> Importar lista IPTV</summary>
+      <form onSubmit={event=>{event.preventDefault();void importUrl();}}>
+        <input type="password" aria-label="Enlace HTTPS de la lista M3U" placeholder="Enlace HTTPS de la lista M3U" autoComplete="off"
+          value={playlistUrl} onChange={event=>setPlaylistUrl(event.target.value)}/>
+        <button className="secondary" disabled={importing||!playlistUrl.trim()}>{importing?"Abriendo…":"Cargar enlace"}</button>
+      </form>
+      <label className="luma-live-file"><Upload size={17}/> Elegir archivo M3U<input type="file" accept=".m3u,.m3u8"
+        onChange={async event=>{
+          const file=event.currentTarget.files?.[0];
+          event.currentTarget.value="";
+          if(!file)return;
+          setMessage("");
+          try{if(file.size>3_000_000)throw new Error("La lista supera los 3 MB.");storePlaylist(await file.text());}
+          catch(error){setMessage((error as Error).message);}
+        }}/></label>
+      {playlist.length>0&&<button type="button" className="secondary" onClick={()=>{onPlaylist([]);setProviderId("");setRegion("");}}>Quitar lista</button>}
+    </details>
+    {message&&<p role="alert" className="luma-live-status">{message}</p>}
+    {loading&&<p role="status" className="luma-live-status">Buscando canales…</p>}
+    {!!unavailable.length&&<p className="luma-live-status">{unavailable.join(", ")} · No disponible. <button type="button" onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
+    {!loading&&!shown.length&&<div className="luma-live-empty"><Tv size={32}/><h2>{channels.length?"No hay canales con estos filtros":"Aún no hay canales disponibles"}</h2>
+      <p>{channels.length?"Prueba con otro nombre o zona.":"Configura un complemento con TV en vivo o importa tu lista IPTV."}</p></div>}
+    {groups.map(([zone,entries])=><section className="luma-live-group" key={zone} aria-label={zone}>
+      <h2><Radio size={17}/>{zone}</h2>
+      <div className="luma-live-channels">{entries.map(channel=>{
+        const key=channel.provider.id+":"+channel.id;
+        return <button type="button" key={key} onClick={()=>void tune(channel)} aria-busy={playing===key} className="luma-live-channel">
+          <span className="luma-live-logo">{channel.logo?<img src={channel.logo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+            onError={event=>{event.currentTarget.hidden=true;}}/>:null}<Tv size={22}/></span>
+          <span><strong>{channel.name}</strong><small>{playing===key?"Sintonizando…":channel.provider.name}</small></span>
+          <Play size={16} aria-hidden="true"/>
+        </button>;
+      })}</div>
+    </section>)}
+    {shown.length>limit&&<button className="secondary luma-live-more" onClick={()=>setLimit(value=>value+48)}>Más canales</button>}
+  </main>;
+}

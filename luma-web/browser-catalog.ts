@@ -1,5 +1,6 @@
 import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCinemeta,stremioType,type CinemetaItem} from "@/lib/cinemeta-format";
 import type {Media} from "@/lib/types";
+import {catalogProgram} from "@/lib/luma/catalog-programs";
 
 type Snapshot = {library:Media[];platforms:Record<string,Media[]>};
 const endpoint = "https://v3-cinemeta.strem.io/";
@@ -64,7 +65,7 @@ export function browserCatalog(fetcher:typeof fetch) {
       const {platforms}=await readSnapshot();
       const data=platforms[`${platform}:${type}:${sort}`]||[];
       const items=page===1&&supported.includes(facet)?
-        data.filter(item=>!query||normalize(item.title).includes(normalize(query))):[];
+        data.filter(item=>!catalogProgram(item)&&(!query||normalize(item.title).includes(normalize(query)))):[];
       return {items,totalPages:1,demo:false};
     },
     async search(query:string,page:number,signal:AbortSignal) {

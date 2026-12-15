@@ -218,6 +218,7 @@ export default function Player({
   const progressCallback = useRef(onProgress);
   progressCallback.current=onProgress;
   async function save() {
+    if(media.live)return;
     const v = video.current;
     if (!v || !Number.isFinite(v.duration) || v.duration <= 0 || v.readyState<1) return;
     const parts=playKey.split(":");

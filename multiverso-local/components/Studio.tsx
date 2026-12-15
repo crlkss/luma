@@ -1,7 +1,8 @@
 "use client";
 import WatchList from "./WatchList";
 import PrismaNavigation, {LiquidSwitch} from "./PrismaNavigation";
-import Community from "./Community";
+import {catalogProgram} from "@/lib/luma/catalog-programs";
+import type {LiveChannel} from "@/lib/luma/live-tv";
 import type {CommunityMedia} from "@/lib/luma/community";
 import ProfilePicker, {ProfileAvatar} from "./ProfilePicker";
 import {familyRequest} from "@/lib/luma/family-client";
@@ -17,10 +18,11 @@ import AddonInstall from "./AddonInstall";
 import LumaLibrarySetting from "./LumaLibrarySetting";
 import RecommendationShelves from "./RecommendationShelves";
 import GlobalSearch from "./GlobalSearch";
-import {navigateWithMotion,revealDetail} from "./CatalogMotion";
+import {navigateWithMotion,revealDetail,touchWeb} from "./CatalogMotion";
 import {ContinuePreview,DetailPreview} from "./PrismaPreview";
 import {homeDiscoveryCategories,platformCollections} from "@/lib/home-discovery";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {flushSync} from "react-dom";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -57,7 +59,7 @@ import { demo, playbackExample } from "@/lib/demo";
 import AddonBrowser from "./AddonBrowser";
 import CoverTitle from "./experiences/CoverTitle";
 import { Artwork, Shelf } from "./Primitives";
-import Player from "./Playback";
+
 import {PlaybackPending} from "./PlaybackLoading";
 import {LumaDiscordSetting,useLumaDiscord} from "./LumaDiscord";
 import PrismaSounds from "./PrismaSounds";
@@ -76,9 +78,13 @@ import {CatalogContinuation, CategoryCatalog, type DiscoveryShelf, DiscoveryShel
 
 import type {HomeDiscoveryCategory} from "@/lib/home-discovery";
 
+const Community=lazy(()=>import("./Community"));
+const LiveTV=lazy(()=>import("./LiveTV"));
+const Player=lazy(()=>import("./Playback"));
+
 type CatalogType = Media["type"];
 type Theme = "prisma" | Platform;
-type HomeTab = "home" | "history" | "list" | "community" | CatalogType;
+type HomeTab = "home" | "history" | "list" | "community" | "live" | CatalogType;
 type DiscoveryPage = {items: Media[]; page: number; totalPages: number; demo: boolean};
 const themeKey = "prisma:theme";
 const emptyDiscovery = (type: CatalogType): DiscoveryPage => ({
@@ -521,7 +527,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       return await response.json() as Omit<DiscoveryPage,"page">;
     })).then(([movie,tv])=>{
       if(!abort.signal.aborted){
-        setDiscovery({movie:{...movie,page:1},tv:{...tv,page:1}});
+        startTransition(()=>setDiscovery({movie:{...movie,page:1},tv:{...tv,page:1}}));
         if(television)tvDiagnostic("catalog-ready");
       }
     }).catch(error=>{if(!abort.signal.aborted)setDiscoveryError(error.message);});
@@ -688,7 +694,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       if(push)history.pushState({},"",id?`?platform=${id}`:location.pathname);
       window.scrollTo({top:0});
     };
-    if(currentPlatform.current&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+    if(currentPlatform.current&&!touchWeb()&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
       setPlatformLeaving(true);
       platformChange.current=setTimeout(commit,170);
     }else commit();
@@ -751,7 +757,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
 
   async function open(m: Media) {
     setPartyDraft(undefined);
-    const poster=document.activeElement?.closest(".prisma-poster");
+    const poster=touchWeb()?null:document.activeElement?.closest(".prisma-poster");
     detailOpening.current=television?undefined:poster?.getBoundingClientRect();
     if(television)tvDiagnostic("title-detail");
     const version = ++detailVersion.current;
@@ -1069,6 +1075,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const View = platform&&theme!=="prisma" ? experiences[platform] : null;
   const [globalSearch,setGlobalSearch]=useState(false);
   const [homeTab,setHomeTab]=useState<HomeTab>("home");
+  const [iptv,setIptv]=useState<{profile:string;channels:LiveChannel[]}>();
   useLumaDiscord(!profileChosen||panel==="profiles"?null:
     panel==="settings"||panel==="party"||panel==="library"?panel:
     selected?"details":globalSearch?"search":platform?"catalog":
@@ -1085,10 +1092,16 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     window.scrollTo({top:0});
   }
   function navigateHome(tab:HomeTab){
-    if(!globalSearch&&!platform&&!homeCategory&&homeTab===tab)return;
+    if(!globalSearch&&!platform&&!homeCategory&&(homeTab===tab||(tab==="movie"&&homeTab==="tv")))return;
     const change=()=>{changeHomeTab(tab);changePlatform(null,true);};
     if(television)change();
     else navigateWithMotion(change);
+  }
+  function playLiveChannel(channel:LiveChannel,sources:Source[]){
+    const digest=Array.from(channel.provider.id+":"+channel.id).reduce((hash,character)=>(Math.imul(hash,31)+character.charCodeAt(0))>>>0,7);
+    setWatchingParty(undefined);
+    setPlaying({media:{id:9_100_000_000_000+digest,live:true,type:"movie",title:channel.name,overview:"",poster:channel.logo||"",backdrop:"",year:"",rating:0},
+      sources,key:"live:"+digest,restart:true});
   }
   function openCommunityMedia(attachment:CommunityMedia){
     const {season,episode,seconds,...catalog}=attachment;
@@ -1097,6 +1110,12 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     else void open(media);
   }
   const focusHomeSearch=()=>{
+    if(touchWeb()){
+      flushSync(()=>setGlobalSearch(true));
+      window.scrollTo({top:0,behavior:"instant"});
+      document.getElementById("home-search-input")?.focus({preventScroll:true});
+      return;
+    }
     setGlobalSearch(true);
     window.scrollTo({top:0});
     requestAnimationFrame(()=>document.getElementById("home-search-input")?.focus());
@@ -1278,7 +1297,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         <button className="prisma-brand" aria-label="Volver al inicio de Luma" onClick={()=>navigateHome("home")}>
           <img src="/prisma-mark.svg" width={27} height={27} alt=""/><span>luma.</span>
         </button>
-        <PrismaNavigation television={television} active={globalSearch?"search":!platform?homeTab:undefined}
+        <PrismaNavigation television={television} active={globalSearch?"search":!platform?(homeTab==="tv"?"movie":homeTab):undefined}
           onSelect={tab=>tab==="search"?focusHomeSearch():navigateHome(tab)}/>
         <div className="prisma-nav-tools">
           <button title="Historial" aria-label="Historial" aria-current={!globalSearch&&!platform&&homeTab==="history"?"page":undefined}
@@ -1295,7 +1314,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           <WindowControls/>
         </div>
       </header>
-      <div key={globalSearch?"search":homeCategory?.category.id||platform||homeTab} className={`platform-transition${platformLeaving?" is-leaving":""}`}>
+      <div key={globalSearch?"search":homeCategory?.category.id||platform||(homeTab==="tv"||homeTab==="movie"?"catalog":homeTab)} className={`platform-transition${platformLeaving?" is-leaving":""}`}>
       {globalSearch?<main className="prisma-search minimal-home">
         <GlobalSearch compact open={open} close={()=>setGlobalSearch(false)} explore={<div className="search-explore">
           <section aria-label="Explorar géneros">
@@ -1362,13 +1381,15 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             )}
           </div>
         </>
-      ) : !platform&&homeTab==="community"&&activeProfile?<Community key={profile} profile={activeProfile} watchlist={watchlist}
-        progress={progress} onProfiles={()=>setPanel("profiles")} onOpen={openCommunityMedia}/>
+      ) : !platform&&homeTab==="live"?<Suspense fallback={<p className="luma-live-loading" role="status">Abriendo TV…</p>}>
+        <LiveTV key={profile} providers={providers} playlist={iptv?.profile===profile?iptv.channels:[]} onPlaylist={channels=>setIptv({profile,channels})} onSettings={()=>{setSettingsTab("sources");setPanel("settings");}} onPlay={playLiveChannel}/>
+      </Suspense> : !platform&&homeTab==="community"&&activeProfile?<Suspense fallback={null}><Community key={profile} profile={activeProfile} watchlist={watchlist}
+        progress={progress} onProfiles={()=>setPanel("profiles")} onOpen={openCommunityMedia}/></Suspense>
         : platform||homeTab==="movie"||homeTab==="tv"?(()=>{
         const type=platform?(providerType??(filtered.some(media=>media.type==="movie")?"movie":"tv")):homeTab as CatalogType;
         const catalog=discovery[type];
         const provider=platforms.find(item=>item.id===platform);
-        const results=platform?mergeCatalog(filtered.filter(media=>media.type===type)):catalog.items;
+        const results=(platform?mergeCatalog(filtered.filter(media=>media.type===type)):catalog.items).filter(media=>!catalogProgram(media));
         const loading=platform?busy:!catalog.page&&!discoveryError;
         const providerPage=providerPages?.key===providerQueryKey?providerPages.pages[type]:undefined;
         const continuation=platform?{
@@ -1381,12 +1402,12 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         return <main className="prisma-grid-page" data-provider-catalog={provider?.id} style={provider?{"--catalog-accent":provider.accent} as React.CSSProperties:undefined}>
           <header className="prisma-grid-heading">
             {provider&&<ProviderLogo provider={provider.id}/>}
-            <h1>{provider?.name??catalogTypeLabels[type]}</h1>
+            <h1>{provider?.name??"Catálogo"}</h1>
           </header>
           {provider&&!busy&&!isDemo&&<div className="prisma-platform-collections">
             {(["tv","movie"] as const).map(kind=><PosterShelf key={kind}
               title={`Top 10 · ${catalogTypeLabels[kind]} en ${provider.name}`}
-              items={mergeCatalog(items.filter(media=>media.type===kind)).slice(0,10)} onOpen={open} ranked/>)}
+              items={mergeCatalog(items.filter(media=>media.type===kind&&!catalogProgram(media))).slice(0,10)} onOpen={open} ranked/>)}
             <p className="prisma-ranking-source">Por popularidad en TMDB</p>
             <DiscoveryShelves provider={provider.id} categories={platformCollections(provider.id,provider.name)}
               onOpen={open} onBrowse={(category,shelf)=>{
@@ -1395,9 +1416,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               }}/>
           </div>}
           {provider&&<h2 className="prisma-platform-all">Todo el catálogo</h2>}
-          {provider&&<LiquidSwitch className="prisma-type-switch" label="Tipo de catálogo" value={type}
+          <LiquidSwitch className="prisma-type-switch" label="Tipo de catálogo" value={type}
             options={(['movie','tv'] as const).map(value=>({value,label:catalogTypeLabels[value]}))}
-            onChange={setProviderType}/>}
+            onChange={value=>{if(platform)setProviderType(value);else changeHomeTab(value);}}/>
           {!platform&&discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={()=>setDiscoveryRetry(value=>value+1)}>Reintentar</button></p>}
           {results.length>0&&<PosterGrid items={results} onOpen={open}/>}
           {loading&&(results.length?<p className="prisma-catalog-status" role="status">Cargando catálogo…</p>:<PosterSkeleton/>)}
@@ -1475,7 +1496,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               <ProvidersRow onOpen={enter}/>
               {(["movie","tv"] as const).map(type=><PosterShelf key={type}
                 title={discovery[type].demo?`${catalogTypeLabels[type]} para explorar`:`${catalogTypeLabels[type]} populares`}
-                items={discovery[type].items} onOpen={open} onMore={()=>changeHomeTab(type)}
+                items={discovery[type].items.filter(media=>!catalogProgram(media))} onOpen={open} onMore={()=>changeHomeTab(type)}
                 pagination={{more:discovery[type].page>0&&discovery[type].page<discovery[type].totalPages,
                   loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
               {watchnotes?.profile===profile&&(!television||socialReady)&&<RecommendationShelves key={profile} progress={progress}
@@ -1789,7 +1810,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             }}><Link2 size={17}/> {nuve.url?"Editar Nuve+":"Conectar Nuve+"}</button>
           </div>}
           <div className="prisma-settings-links">
-            {providers.filter(provider=>provider.builtin&&["Primer Latino","TorBox · AIOStreams","AIOStreams"].includes(provider.name)).map(provider=>
+            {providers.filter(provider=>provider.builtin&&["Nuve Deluxe · TV","Primer Latino","TorBox · AIOStreams","AIOStreams"].includes(provider.name)).map(provider=>
               <button type="button" className="secondary" key={provider.id} onClick={()=>{
                 setConnectorError("");
                 setConnectorEditor(provider);
@@ -2188,6 +2209,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         setOpeningPlayback(null);
       }}/>}
       {playing && (
+        <Suspense fallback={<PlaybackPending onCancel={()=>setPlaying(null)}/>}>
         <Player
           key={playing.key}
           media={playing.media}
@@ -2228,6 +2250,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             setPlaying(null);
           }}
         />
+        </Suspense>
       )}
     </>
   );

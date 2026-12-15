@@ -6,6 +6,10 @@ import {homeDiscoveryCategories,seasonalCollection,type HomeDiscoveryCategory} f
 import {type Media, type Platform, mediaKey, platforms} from "@/lib/types";
 import {Artwork} from "./Primitives";
 import CoverTitle,{logoFor} from "./experiences/CoverTitle";
+import {touchWeb} from "./CatalogMotion";
+import {catalogProgram} from "@/lib/luma/catalog-programs";
+
+const resizeTmdb=(src:string,width:string)=>src.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)\//,(_,base)=>base+width+"/");
 
 export const catalogTypeLabels = {movie: "Películas", tv: "Series"} as const;
 
@@ -42,9 +46,9 @@ type SpotlightProps = {
   position?: {index: number; total: number; nextMedia?:Media; select: (index:number) => void; next: () => void};
 };
 
-function spotlightScene(props: SpotlightProps) {
+function spotlightScene(props: SpotlightProps, phone=false) {
   const {media}=props;
-  return {key:mediaKey(media),src:media.backdrop||media.poster,poster:!media.backdrop,props,logo:undefined as string|null|undefined};
+  return {key:mediaKey(media),src:phone?resizeTmdb(media.backdrop||media.poster,media.backdrop?"w780":"w500"):media.backdrop||media.poster,poster:!media.backdrop,props,logo:undefined as string|null|undefined};
 }
 
 function decodeArtwork(src: string) {
@@ -62,12 +66,13 @@ export function PrismaSpotlight(props: SpotlightProps) {
   const {position,autoRotate=false,suspended=false}=props;
   const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   const requestedKey=mediaKey(props.media);
+  const phone=typeof document!=="undefined"&&touchWeb();
   const requestedSrc=props.media.backdrop||props.media.poster;
   const requested=useRef(props);
   const parallaxFrame=useRef<number|undefined>(undefined);
   useEffect(()=>()=>cancelAnimationFrame(parallaxFrame.current??0),[]);
   requested.current=props;
-  const [scene,setScene]=useState(()=>spotlightScene(props));
+  const [scene,setScene]=useState(()=>spotlightScene(props,phone));
   const [outgoing,setOutgoing]=useState<ReturnType<typeof spotlightScene>|null>(null);
   const [focusInside,setFocusInside]=useState(false);
   const [pageVisible,setPageVisible]=useState(true);
@@ -80,7 +85,7 @@ export function PrismaSpotlight(props: SpotlightProps) {
 
   useEffect(()=>{
     if(!waiting||suspended||outgoing)return;
-    const pending=spotlightScene(requested.current);
+    const pending=spotlightScene(requested.current,phone);
     let active=true;
     let logo:string|null=null;
     const logoReady=prepareLogo(pending.props.media).then(url=>{logo=url;});
@@ -89,7 +94,7 @@ export function PrismaSpotlight(props: SpotlightProps) {
       active=false;
       const animate=!!src&&!!scene.src&&src!==scene.src&&!reducedMotion;
       setOutgoing(animate?scene:null);
-      setScene({...pending,src:src||"",poster:src===pending.props.media.poster,logo,props:requested.current});
+      setScene({...pending,src:src||"",poster:pending.poster||src===pending.props.media.poster,logo,props:requested.current});
     };
     let logoTimer:number|undefined;
     const deadline=window.setTimeout(()=>commit(null),3200);
@@ -104,7 +109,7 @@ export function PrismaSpotlight(props: SpotlightProps) {
       void logoReady.then(()=>{window.clearTimeout(logoTimer);commit(src);});
     });
     return()=>{active=false;window.clearTimeout(deadline);window.clearTimeout(logoTimer);};
-  },[waiting,suspended,requestedKey,requestedSrc,scene,outgoing,reducedMotion]);
+  },[waiting,suspended,requestedKey,requestedSrc,scene,outgoing,reducedMotion,phone]);
 
   useEffect(()=>{
     if(!outgoing)return;
@@ -114,11 +119,11 @@ export function PrismaSpotlight(props: SpotlightProps) {
 
   useEffect(()=>{
     const media=position?.nextMedia;
-    if(!media||!autoRotate||!pageVisible||suspended)return;
+    if(phone||!media||!autoRotate||!pageVisible||suspended)return;
     const src=media.backdrop||media.poster;
     if(src)void decodeArtwork(src);
     void prepareLogo(media);
-  },[autoRotate,pageVisible,position?.nextMedia,suspended]);
+  },[autoRotate,pageVisible,position?.nextMedia,suspended,phone]);
 
   useEffect(()=>{
     const visibility=()=>setPageVisible(document.visibilityState==="visible");
@@ -197,7 +202,7 @@ export function PrismaSpotlight(props: SpotlightProps) {
         const current=index===displayedIndex;
         const className=current?"is-current":index<(displayedIndex??0)?"is-past":"";
         const marker=<span className="prisma-spotlight-marker">
-          {current&&autoRotate&&!reducedMotion&&<i className={paused||!pageVisible?"is-paused":""}
+          {current&&autoRotate&&!phone&&!reducedMotion&&<i className={paused||!pageVisible?"is-paused":""}
             onAnimationEnd={()=>{if(!waiting)position.next();}}/>}
         </span>;
         const label=`Portada ${index+1} de ${position.total}`;
@@ -245,7 +250,7 @@ const Poster=memo(function Poster({media, onOpen}: {media: Media; onOpen: (media
   const original=media.poster||media.backdrop||"";
   const television=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv");
   const {ref,ready,load}=useTvPoster(television);
-  const art=television?original?.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)\//,"$1w342/"):original;
+  const art=television||touchWeb()?resizeTmdb(original,"w342"):original;
   return <button ref={ref} className="prisma-poster" onFocus={television?load:undefined} onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}`}>
     {ready&&<Artwork src={art}/>}
     <span className="prisma-poster-title">{media.title}</span>
@@ -321,11 +326,11 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
     if(!node)return;
     const remaining=node.scrollWidth-node.clientWidth-node.scrollLeft;
     const left=node.scrollLeft>2,right=remaining>2;
-    setEdges(previous=>previous.left===left&&previous.right===right?previous:{left,right});
+    if(!touchWeb())setEdges(previous=>previous.left===left&&previous.right===right?previous:{left,right});
     return remaining;
   }
   useEffect(()=>{
-    if(television||!rail.current)return;
+    if(television||touchWeb()||!rail.current)return;
     measure();
     if(advanceAfterPage.current){
       advanceAfterPage.current=false;
@@ -361,6 +366,7 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
       <h2>{onMore?<button onClick={onMore}>{title} <ChevronRight size={17}/></button>:title}</h2>
     </header>
     <div className="prisma-shelf-window" data-edge={hovered||undefined} onPointerMove={television?undefined:event=>{
+      if(event.pointerType==="touch"||touchWeb())return;
       const box=event.currentTarget.getBoundingClientRect();
       const zone=Math.min(100,box.width/4);
       setHovered(event.clientX-box.left<=zone?"left":box.right-event.clientX<=zone?"right":null);
@@ -385,7 +391,7 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
       event.preventDefault();
       scroll(event.key==="ArrowLeft"?-1:1);
     }}>
-      {items.map((media,index)=><li key={mediaKey(media)} className={ranked?"ranked-poster":undefined}>
+      {items.filter(item=>!catalogProgram(item)).map((media,index)=><li key={mediaKey(media)} className={ranked?"ranked-poster":undefined}>
         {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}<Poster media={media} onOpen={openPoster}/></li>)}
     </ul>
     {!television&&edges.left&&<button className="prisma-shelf-edge left" onClick={()=>scroll(-1)}
@@ -405,7 +411,7 @@ async function readDiscovery(category:HomeDiscoveryCategory,page:number,signal:A
   const response=await fetch((provider?"/api/catalog?":"/api/discovery?")+query,{signal});
   if(!response.ok)throw new Error("No se pudo cargar el catálogo.");
   const data=await response.json();
-  return {items:data.items as Media[],page,totalPages:data.totalPages as number};
+  return {items:(data.items as Media[]).filter(item=>!catalogProgram(item)),page,totalPages:data.totalPages as number};
 }
 
 export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inicio",provider}:{
@@ -502,7 +508,7 @@ export function PosterGrid({items,onOpen,availability,ranked=false}: {
 }) {
   const openPoster=usePosterAction(onOpen);
   return <ul className="prisma-poster-grid">
-    {items.map((media,index)=>{
+    {items.filter(item=>!catalogProgram(item)).map((media,index)=>{
       const key=mediaKey(media);
       const link=availability?.get(key);
       return <li key={key} className={ranked?"ranked-poster":undefined}>
