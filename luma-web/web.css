@@ -225,3 +225,5 @@
   .luma-web .prisma-app .prisma-cinema-shelves > :is(.prisma-shelf,.prisma-recommendations) { content-visibility: auto; contain-intrinsic-block-size: auto 220px; }
   .luma-web .prisma-app .result-main { min-height: 58px; }
 }
+.luma-web .cinema-player .player-error:has(.web-mkv-file){z-index:4}
+.luma-web .web-mkv-file button{pointer-events:auto;margin-top:12px}

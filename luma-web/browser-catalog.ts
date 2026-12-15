@@ -1,11 +1,29 @@
 import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCinemeta,stremioType,type CinemetaItem} from "@/lib/cinemeta-format";
 import type {Media} from "@/lib/types";
 import {catalogProgram} from "@/lib/luma/catalog-programs";
+import {gatewayRead} from "@/lib/catalog-gateway";
 
 type Snapshot = {library:Media[];platforms:Record<string,Media[]>};
 const endpoint = "https://v3-cinemeta.strem.io/";
 const normalize = (value:string) => value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
 const cached = new Map<string,{until:number;data:unknown}>();
+const imdbId=/^tt\d{7,10}$/;
+const externalIds=new Map<string,string>();
+
+export async function browserImdb(type:Media["type"],id:number,signal:AbortSignal){
+  if(!Number.isSafeInteger(id)||id<1||id>999999999||signal.aborted)return;
+  const key=`${type}/${id}/external_ids`;
+  if(externalIds.has(key))return externalIds.get(key);
+  try{
+    const response=await gatewayRead("tmdb",key,undefined,3500);
+    if(!response.ok||signal.aborted)return;
+    const {imdb_id}=await response.json();
+    if(typeof imdb_id!=="string"||!imdbId.test(imdb_id))return;
+    if(externalIds.size>=128)externalIds.delete(externalIds.keys().next().value!);
+    externalIds.set(key,imdb_id);
+    return imdb_id;
+  }catch{}
+}
 
 export function browserCatalog(fetcher:typeof fetch) {
   let snapshot:Promise<Snapshot>|undefined;
@@ -36,7 +54,8 @@ export function browserCatalog(fetcher:typeof fetch) {
     const local=data?.library.find(item=>item.id===id&&item.type===type);
     const seen=Object.values(data?.platforms??{}).flat().find(item=>item.id===id&&item.type===type);
     const requestedImdb=params.get("imdb")??"";
-    let imdb=/^tt\d{7,10}$/.test(requestedImdb)?requestedImdb:cinemetaImdb(id)||local?.imdb;
+    let imdb=imdbId.test(requestedImdb)?requestedImdb:cinemetaImdb(id)||local?.imdb||seen?.imdb;
+    if(!imdb)imdb=await browserImdb(type,id,signal);
     if (!imdb && (seen || params.get("title"))) {
       const query=seen?.originalTitle||seen?.title||params.get("title")||"";
       const candidates=await list(type,"top",`search=${encodeURIComponent(query)}`,signal);

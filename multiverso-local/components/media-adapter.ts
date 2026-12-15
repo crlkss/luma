@@ -5,6 +5,7 @@ export type MediaAudioTrack={id:number;language:string;label:string;codec:string
 
 export type MediaAdapter = (input:{
   source: Source;
+  file?: File;
   video: HTMLVideoElement;
   resume: number;
   audioLanguages: string[];

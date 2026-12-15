@@ -53,6 +53,9 @@ export default function Player({
   episodeProgress?: Progress[];
 }) {
   const [restartVersion,setRestartVersion]=useState(0);
+  const [localMkv,setLocalMkv]=useState<File>();
+  const localMkvInput=useRef<HTMLInputElement>(null);
+  const [sourceFailures,setSourceFailures]=useState<Record<string,string>>({});
   const [activePlayer,setActivePlayer]=useState<any>(null),[subtitleError,setSubtitleError]=useState("");
   const [externalSubs,setExternalSubs]=useState<{url:string;lang:string;label:string}[]>([]);
   const seriesTracks=useRef(readSeriesTracks(profile,playKey));
@@ -168,7 +171,12 @@ export default function Player({
   }
   function nextSource(reason:string){
     if(switchTimer.current||exhausted.current)return;
-    const current=sourceRef.current;if(current)attempted.current.add(current.id);
+    const current=sourceRef.current;
+    if(localMkv){exhausted.current=true;setLoading(false);setError(reason);return;}
+    if(current){
+      attempted.current.add(current.id);
+      if(lumaWeb)setSourceFailures(previous=>previous[current.id]===reason?previous:{...previous,[current.id]:reason});
+    }
     const next=sourcesRef.current.findIndex(candidate=>!attempted.current.has(candidate.id));
     if(next<0&&pendingSources.current){
       awaitingSource.current=reason;setSwitchNotice("Buscando otra fuente…");return;
@@ -212,7 +220,7 @@ export default function Player({
       }catch{}finally{busy=false;}
     },1500);
     return()=>{cancelled=true;clearInterval(timer);};
-  },[source?.id,files.length]);
+  },[source?.id,files.length,localMkv]);
   useLayoutEffect(()=>{dialog.current?.showModal();},[]);
   useEffect(() => {
     const saved=localStorage.getItem("multiverso.torrserver");
@@ -250,7 +258,7 @@ export default function Player({
     setError("");setLoading(true);setTracks([]);setText([]);setQuality("auto");setNativeAudio([]);
     setAdaptedAudio([]);setAdaptedAudioId(undefined);setAudioNotice("");
     if(!source)return;
-    if(source.kind==="torrent"&&!localUrl){setLoading(false);return;}
+    if(source.kind==="torrent"&&!localUrl&&!localMkv){setLoading(false);return;}
     async function init(){
       try{
         const videojs=(await loadVideoJS()).default;
@@ -279,7 +287,7 @@ export default function Player({
           })));
         };
         instance.on("loadedmetadata",()=>{
-          if(lumaWeb&&nuveNotice(source,instance.duration())){
+          if(lumaWeb&&!localMkv&&nuveNotice(source,instance.duration())){
             instance.pause();setLoading(false);fallbackRef.current(nuveNoticeMessage);return;
           }
           if(!resumeApplied){resumeApplied=true;
@@ -299,6 +307,12 @@ export default function Player({
         });
         instance.on("loadeddata",()=>setLoading(false));instance.on("playing",()=>{setLoading(false);playback.current.started=true;playback.current.lastAdvance=Date.now();setSwitchNotice("");});instance.on("waiting",()=>{if(waitingTimer)clearTimeout(waitingTimer);waitingTimer=setTimeout(()=>{if(!cancelled&&!instance.isDisposed()&&instance.readyState()<3)setLoading(true);},900);});
         instance.on("canplay",()=>{if(waitingTimer)clearTimeout(waitingTimer);setLoading(false);});
+        if(lumaWeb&&!localMkv)instance.one("playing",()=>{
+          setSourceFailures(previous=>{
+            if(!previous[source.id])return previous;
+            const healed={...previous};delete healed[source.id];return healed;
+          });
+        });
         for(const event of ["pause","seeked","ended"])instance.on(event,()=>{playback.current.lastAdvance=Date.now();playback.current.lastTime=instance.currentTime();void save();});
         instance.on("error",()=>{
           if(cancelled)return;
@@ -334,13 +348,15 @@ export default function Player({
         instance.audioTracks().addEventListener("removetrack",refreshAudio);
         instance.audioTracks().addEventListener("change",refreshAudio);
         const playbackElement=instance.tech(true)?.el();
-        const adapted=!localUrl&&source.webPlayback?await mediaAdapter?.({
-          source,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
+        const adapted=!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
+          source:localMkv?{...source,filename:localMkv.name,provider:"Archivo local",webPlayback:"matroska"}:source,
+          file:localMkv,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
           audioPreference:seriesTracks.current.audio,
           audioTrack:explicitAudio.current?.source===source.id?explicitAudio.current.id:undefined,
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
         }):undefined;
         if(cancelled||instance.isDisposed())return;
+        if(localMkv&&!adapted)throw Error("El reproductor no pudo preparar el archivo");
         if(adapted?.audio){
           setAdaptedAudio(adapted.audio);setAdaptedAudioId(adapted.audioTrack);
           if(explicitAudio.current?.source===source.id){
@@ -357,13 +373,13 @@ export default function Player({
 
       }catch(e){if(!cancelled){
         setLoading(false);
-        if(source.webPlayback)fallbackRef.current((e as Error).message);
+        if(localMkv||source.webPlayback)fallbackRef.current((e as Error).message);
         else setError((e as Error).message);
       }}
     }
     void init();
     return()=>{cancelled=true;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);void save();if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
-  },[source?.id,localUrl,restartVersion]);
+  },[source?.id,localUrl,restartVersion,localMkv]);
   useEffect(()=>{
     if(lumaWeb||!activePlayer||activePlayer.isDisposed())return;
     for(const sub of [...(source?.subtitles||[]),...externalSubs])void addSubtitle(sub.url,sub.lang,sub.label,activePlayer).catch(e=>{if(!activePlayer.isDisposed())setSubtitleError((e as Error).message);});
@@ -617,10 +633,10 @@ export default function Player({
   }
   useLoadingBack(loading,()=>onClose());
   function chooseSource(index:number){
-    if(!sources[index]||selected===index)return;
+    if(!sources[index]||selected===index&&!localMkv)return;
     resumeRef.current=video.current?.currentTime||resumeRef.current;
     if(switchTimer.current){clearTimeout(switchTimer.current);switchTimer.current=null;}
-    setSwitchNotice("");setSelected(index);setLocalUrl("");
+    setSwitchNotice("");setSelected(index);setLocalUrl("");setLocalMkv(undefined);
   }
   function setWebAudio(track:MediaAudioTrack){
     if(adaptedAudioId===track.id||!source)return;
@@ -670,8 +686,9 @@ export default function Player({
             .sort((a,b)=>b.height-a.height).map(track=><option key={track.id} value={track.id}>{track.height}p</option>)}
         </select>
       </label>}
-      {sources.map((item,index)=><PlaybackChoice key={item.id} label={item.provider} selected={selected===index}
-        detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:""].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>)}
+      {localMkv&&<p>Archivo local · {localMkv.name}</p>}
+      {sources.map((item,index)=><PlaybackChoice key={item.id} label={item.provider} selected={selected===index&&!localMkv}
+        detail={[item.quality?`${item.quality}p`:"",item.name!==item.provider?item.name:"",sourceFailures[item.id]].filter(Boolean).join(" · ")} onClick={()=>chooseSource(index)}/>)}
       {sourcesPending&&<p role="status">Buscando más fuentes…</p>}
       {!!sourceDiagnostics?.length&&<details className="web-source-diagnostics">
         <summary>Resultados de los complementos</summary>
@@ -696,6 +713,15 @@ export default function Player({
           <div className="player-error">
             <AlertCircle />
             <p>{error}</p>
+            {lumaWeb&&mediaAdapter&&<div className="web-mkv-file">
+              <button type="button" className="secondary" onClick={()=>localMkvInput.current?.click()}>Abrir un archivo MKV</button>
+              <input ref={localMkvInput} hidden type="file" accept=".mkv,video/x-matroska,video/matroska" onChange={event=>{
+                const file=event.currentTarget.files?.[0];
+                if(!file)return;
+                if(switchTimer.current){clearTimeout(switchTimer.current);switchTimer.current=null;}
+                awaitingSource.current="";setLocalUrl("");setLocalMkv(file);
+              }}/>
+            </div>}
           </div>
         )}
       </div>

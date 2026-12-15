@@ -876,7 +876,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       let full = details?.id===m.id&&details.type===m.type&&details.imdb ? details : m;
       if (!full.imdb && m.id < 1e12){
         try{full=await api(metadataPath(`detail/${m.type}/${m.id}`,m));}
-        catch(error){if(!web||!full.tmdbId)throw error;}
+        catch(error){if(!web)throw error;}
       }
       if(requestVersion!==resolveVersion.current)return;
       const completed=advanceFrom||(previous&&isFinished(previous,"tv")?previous:undefined);
@@ -964,7 +964,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         if(warmed?.notify===onSources)warmed.notify=undefined;
       }
       if(requestVersion!==resolveVersion.current)return;
-      if ((pickedEpisode||playing) && !result.sources.length && !candidates.length) throw new Error("No hay fuentes disponibles para este episodio.");
+      if ((!web&&pickedEpisode||playing) && !result.sources.length && !candidates.length) throw new Error("No hay fuentes disponibles para este episodio.");
       if(earlyStarted&&!result.sources.length)result={...result,sources:candidates};
       setPlayKey(key);
       setSourceList(result.sources);
@@ -2252,6 +2252,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                     className="secondary"
                     onClick={() => {
                       setSelected(null);
+                      setSettingsTab("sources");
                       setPanel("settings");
                     }}
                   >

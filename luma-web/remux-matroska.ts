@@ -1,4 +1,4 @@
-import {Input,MATROSKA,WEBM,MP4,Output,Mp4OutputFormat,NullTarget,
+import {Input,BlobSource,MATROSKA,WEBM,MP4,Output,Mp4OutputFormat,NullTarget,
   AudioSampleSource,EncodedAudioPacketSource,EncodedVideoPacketSource,EncodedPacketSink,UnsupportedInputFormatError} from "mediabunny";
 import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
 import type {MediaAdapter} from "@/components/media-adapter";
@@ -31,11 +31,11 @@ function update(buffer:SourceBuffer,signal:AbortSignal,operation:()=>void){
   });
 }
 
-export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguages,audioPreference,audioTrack,signal,onError})=>{
+export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLanguages,audioPreference,audioTrack,signal,onError})=>{
   if(signal.aborted)throw signal.reason;
   const input=new Input({
     formats:[MATROSKA,WEBM,MP4],
-    source:boundedMediaSource(source.url,signal),
+    source:file?new BlobSource(file,{maxCacheSize:12*mb,useStreamReader:false}):boundedMediaSource(source.url,signal),
   });
   let url="";
   const dispose=()=>{
@@ -49,6 +49,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
   }catch(error){
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
+    if(file)throw Error("El archivo no se pudo leer como video Matroska");
     if((error instanceof TypeError||error instanceof NativePlaybackRequired)&&
       (source.webPlayback==="matroska"||error instanceof NativePlaybackRequired&&/matroska$/.test(error.type||""))){
       const filename=source.filename||new URL(source.url).pathname;
@@ -75,7 +76,7 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
     ]);
     const duration=metadataDuration??Infinity;
     if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
-    if(format===MP4&&videoConfig&&soundTracks.length<=1){
+    if(!file&&format===MP4&&videoConfig&&soundTracks.length<=1){
       const audioConfig=await soundTracks[0]?.getDecoderConfig();
       const codecs=[videoConfig.codec,audioConfig?.codec].filter(Boolean).join(", ");
       if((!soundTracks.length||audioConfig)&&video.canPlayType(`video/mp4; codecs="${codecs}"`)){

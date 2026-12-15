@@ -2,6 +2,14 @@ import index from "../multiverso-local/media-library/index.json";
 import type {Media, ProviderConfig, Source} from "@/lib/types";
 import {compareSources} from "@/lib/source-ranking";
 import type {AddonResource,WebProvider} from "./stremio-settings";
+import {cinemetaImdb} from "@/lib/cinemeta-format";
+import {browserImdb} from "./browser-catalog";
+
+const primerId="943f5671-9627-433f-87db-1f11b8bb4207";
+function isPrimer(config:WebProvider,url?:URL){
+  return config.id===primerId||/^primer\s*latino\b/i.test(config.name)||
+    !!url&&["primerlatino.com","www.primerlatino.com"].includes(url.hostname);
+}
 
 export const libraryProvider:ProviderConfig = {
   id:"luma-open-library",name:"Luma · Cine abierto",url:"",kind:"catalog-http",
@@ -137,7 +145,7 @@ export function browserSources(fetcher:typeof fetch) {
     if(resource!=="stream")return data;
     const entries=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
     const nuve=isNuve(url);
-    const primer=config.id==="943f5671-9627-433f-87db-1f11b8bb4207"||/^primer latino\b/i.test(config.name);
+    const primer=isPrimer(config,url);
     let requiresHeaders=0, insecure=0;
     const sources=entries.flatMap((stream:any,index:number)=>{
       const address=httpsUrl(stream?.url)||(primer?primerMediaUrl(stream?.url):undefined);
@@ -176,7 +184,13 @@ export function browserSources(fetcher:typeof fetch) {
   }
   async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
     providers:WebProvider[], library:Media[],signal:AbortSignal,onEarly?:(sources:Source[])=>void) {
-    const {key,imdb,type,season,episode}=query;
+    const {key,type,season,episode}=query;
+    const legacyId=Number(key.split(":")[1]);
+    const active=providers.filter(config=>config.enabled&&config.kind==="stremio"&&config.url&&
+      (!config.addonResources||config.addonResources.some(resource=>(typeof resource==="string"?resource:resource.name)==="stream")));
+    const validTmdbId=(id:unknown):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0&&id<=999999999;
+    const tmdbId=validTmdbId(query.tmdbId)?query.tmdbId:validTmdbId(legacyId)?legacyId:undefined;
+    const imdb=query.imdb||cinemetaImdb(legacyId)||(tmdbId&&active.length?await browserImdb(type,tmdbId,signal):undefined);
     const suffix=type==="tv"?`:${season}:${episode}`:"";
     const licenseMatch=library.find(item=>item.type===type&&item.imdb&&item.imdb===imdb);
     const licensedByKey:Record<string,{id:string;name:string;url:string;quality:number;sizeBytes?:number;languages?:string[];subtitles?:Source["subtitles"]}[]>=index.titles;
@@ -225,9 +239,10 @@ export function browserSources(fetcher:typeof fetch) {
     const types=type==="tv"?["series","anime"]:["movie"];
     const ids:string[]=[];
     if(imdb&&/^tt\d{7,12}$/.test(imdb))ids.push(imdb+suffix);
-    if(Number.isSafeInteger(query.tmdbId)&&query.tmdbId!>0)ids.push("tmdb:"+query.tmdbId+suffix);
-    const active=providers.filter(config=>config.enabled&&config.kind==="stremio"&&config.url&&
-      (!config.addonResources||config.addonResources.some(resource=>(typeof resource==="string"?resource:resource.name)==="stream")));
+    if(tmdbId)ids.push("tmdb:"+tmdbId+suffix);
+    if(!active.some(config=>isPrimer(config,httpsUrl(config.url)))&&providers.some(config=>isPrimer(config))){
+      errors.push({provider:"Primer Latino",message:"No está activo en esta instalación de Luma Web. Revisa Ajustes → Fuentes → Complementos Stremio."});
+    }
     scheduleEarly();
     try{
       await Promise.all(active.map(async config=>{

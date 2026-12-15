@@ -71,11 +71,12 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
             throw new NativePlaybackRequired(type);
           }
         }
-        const tail=length===undefined?-1:Math.min(end,length)-1;
+        const maximumTail=length===undefined?-1:Math.min(end,length)-1;
+        const tail=match?Number(match[2]):maximumTail;
         const contentLength=response.headers.get("Content-Length");
         const encoding=response.headers.get("Content-Encoding");
-        if(!Number.isSafeInteger(length)||tail<start||mime==="multipart/byteranges"||
-          (encoding&&encoding!=="identity")||(match&&(Number(match[1])!==start||Number(match[2])!==tail))||
+        if(!Number.isSafeInteger(length)||!Number.isSafeInteger(tail)||tail<start||tail>maximumTail||
+          mime==="multipart/byteranges"||(encoding&&encoding!=="identity")||(match&&Number(match[1])!==start)||
           (contentLength!==null&&byteLength(contentLength)!==tail-start+1)){
           void response.body?.cancel().catch(()=>{});
           throw Error("El servidor devolvió un tramo distinto del solicitado.");

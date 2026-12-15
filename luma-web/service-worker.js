@@ -17,9 +17,14 @@ self.addEventListener("fetch", event => {
   const {request} = event;
   if (request.method !== "GET" || !request.url.startsWith(home)) return;
   if (request.mode === "navigate") {
-    // Keep the document and its hashed scripts from the same deployment.
-    event.respondWith(caches.open(shellCache).then(async cache =>
-      await cache.match(home) || fetch(request)));
+    // Use the newest document online. Keep the worker's own shell for offline launches.
+    event.respondWith(fetch(request,{cache:"no-cache"}).then(response=>{
+      if(!response.ok)throw Error("App shell unavailable");
+      return response;
+    }).catch(async ()=>{
+      const cache=await caches.open(shellCache);
+      return await cache.match(home)||Response.error();
+    }));
     return;
   }
   const asset = new URL(request.url).pathname.slice(new URL(home).pathname.length);
