@@ -194,7 +194,6 @@ final class MobileProviders {
         String lookup = series?imdb+":"+season+":"+episode:imdb;
         String tmdbLookup = addonTmdbId(key);
         boolean imdbAvailable = imdb.matches("tt[0-9]{7,10}");
-        String preferredLanguage = body.optString("preferredLanguage");
         var tasks = new ArrayList<Callable<JSONArray>>();
         if(app.plex.connected())tasks.add(()->app.plex.resolve(body));
         JSONArray list=list();
@@ -262,11 +261,9 @@ final class MobileProviders {
             var complete=new ExecutorCompletionService<JSONArray>(providers);
             var pending=new ArrayList<Future<JSONArray>>();
             for(var task:tasks)pending.add(complete.submit(task));
-            long deadline=android.os.SystemClock.elapsedRealtime()+5500;
+            // Starting playback early does not complete the search for alternatives.
+            long deadline=android.os.SystemClock.elapsedRealtime()+10500;
             long fastStart=early!=null&&hasDirect(found)?android.os.SystemClock.elapsedRealtime()+450:Long.MAX_VALUE;
-            Set<String> playableOrigins=new HashSet<>();
-            Set<String> preferredOrigins=new HashSet<>();
-            for(int i=0;i<found.length();i++)playableOrigins.add(found.getJSONObject(i).optString("providerId"));
             try{
                 int checked=0;
                 while(checked<tasks.size()){
@@ -285,18 +282,12 @@ final class MobileProviders {
                         for(int i=0;i<candidates.length();i++){
                             JSONObject source=candidates.getJSONObject(i);
                             found.put(source);
-                            if(!"torrent".equals(source.optString("kind"))&&source.optInt("quality",0)>=720){
-                                playableOrigins.add(source.optString("providerId"));
-                                if(hasPreferredAudio(source, preferredLanguage)) preferredOrigins.add(source.optString("providerId"));
-                            }
                         }
                         if(early!=null){
                             if(offerDirect(candidates,body,leadingPriority,true,early))early=null;
                             else if(fastStart==Long.MAX_VALUE&&hasDirect(candidates))
                                 fastStart=android.os.SystemClock.elapsedRealtime()+450;
                         }
-                        if(preferredOrigins.size()>=2)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+600);
-                        else if(playableOrigins.size()>=3)deadline=Math.min(deadline,android.os.SystemClock.elapsedRealtime()+1000);
                     }catch(ExecutionException|CancellationException ignored){}
                 }
             }finally{
@@ -448,7 +439,7 @@ final class MobileProviders {
         for (int i=0;i<batch.length();i++) {
             JSONObject stream=batch.optJSONObject(i);
             if(stream==null||external.optBoolean(i))continue;
-            String url=Catalog.artwork(stream.optString("url"));
+            String url=addonMediaUrl(provider,stream.optString("url"));
             String hash=stream.optString("infoHash");
             if(url.isBlank()&&!hash.matches("(?i)[0-9a-f]{40}"))continue;
             String title=stream.optString("title",stream.optString("description",stream.optString("name","Fuente")));
@@ -482,6 +473,17 @@ final class MobileProviders {
             result.put(row);
         }
         return result;
+    }
+
+    static String addonMediaUrl(JSONObject provider,String address){
+        String secure=Catalog.artwork(address);
+        if(!secure.isBlank())return secure;
+        HttpUrl manifest=HttpUrl.parse(provider.optString("url"));
+        HttpUrl media=HttpUrl.parse(address);
+        if(manifest==null||!manifest.isHttps()||media==null||!media.username().isEmpty()||!media.password().isEmpty())return "";
+        String host=manifest.host();
+        if(!host.equals("primerlatino.com")&&!host.equals("www.primerlatino.com"))return "";
+        return media.newBuilder().scheme("https").build().toString();
     }
 
     private static boolean cineHack(JSONObject provider){
