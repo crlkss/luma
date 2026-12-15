@@ -13,4 +13,5 @@ export type MediaAdapter = (input:{
   audioTrack?:number;
   signal: AbortSignal;
   onError: (message:string)=>void;
+  diagnose?: (code:string,detail?:string)=>void;
 })=>Promise<{url:string;type:string;audio?:MediaAudioTrack[];audioTrack?:number}|undefined>;

@@ -20,13 +20,14 @@ function byteLength(value:string|null){
   if(Number.isSafeInteger(length)&&length>0)return length;
 }
 
-export function boundedMediaSource(original:string,signal:AbortSignal){
+export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:(code:string,detail?:string)=>void){
   const controller=new AbortController();
   const abort=()=>controller.abort(signal.reason);
   signal.addEventListener("abort",abort,{once:true});
   if(signal.aborted)abort();
   let first:Promise<{total:number;bytes:Uint8Array}>|undefined;
   let effective=original;
+  let reportedRange=false;
   let head: {url:string;metadata:Promise<{length:number;etag:string|null}|undefined>}|undefined;
 
   async function readLength(url:string){
@@ -35,6 +36,7 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
     });
     const length=byteLength(response.headers.get("Content-Length"));
     const encoding=response.headers.get("Content-Encoding");
+    diagnose?.("HTTP-HEAD",String(response.status));
     if(response.status===200&&length&&(!response.url||response.url===url)&&(!encoding||encoding==="identity"))
       return {length,etag:response.headers.get("ETag")};
   }
@@ -45,9 +47,16 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
         const response=await fetch(effective,{
           headers:{Range:`bytes=${start}-${end-1}`},
           cache:"no-store",credentials:"omit",signal:controller.signal,
+        }).catch(error=>{
+          if(!controller.signal.aborted)diagnose?.("HTTP-SIN-RESPUESTA","CORS, conexión, TLS o redirección bloqueada");
+          throw error;
         });
         const mime=(response.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase();
         const type=nativeType(mime);
+        if(!reportedRange||response.status!==206){
+          diagnose?.("HTTP-RANGO",`${response.status}${type?` · ${type}`:""} · Content-Range ${response.headers.has("Content-Range")?"visible":"ausente u oculto"}`);
+          reportedRange=true;
+        }
         if(response.status!==206||type==="application/x-mpegURL"||type==="application/dash+xml"){
           void response.body?.cancel().catch(()=>{});
           if(response.ok)
@@ -62,11 +71,15 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
         let length=match?Number(match[3]):undefined;
         if(rangeHeader===null&&mime!=="multipart/byteranges"){
           // A CORS-enabled server can support Range without exposing Content-Range.
-          if(head?.url!==resolvedUrl)head={url:resolvedUrl,metadata:readLength(resolvedUrl).catch(()=>undefined)};
+          if(head?.url!==resolvedUrl)head={url:resolvedUrl,metadata:readLength(resolvedUrl).catch(()=>{
+            if(!controller.signal.aborted)diagnose?.("HTTP-HEAD-SIN-RESPUESTA");
+            return undefined;
+          })};
           const metadata=await head.metadata;
           const etag=response.headers.get("ETag");
           if(metadata&&(!etag||!metadata.etag||etag===metadata.etag))length=metadata.length;
           if(!length){
+            diagnose?.("RANGO-TAMANO-DESCONOCIDO");
             void response.body?.cancel().catch(()=>{});
             throw new NativePlaybackRequired(type);
           }
@@ -79,6 +92,7 @@ export function boundedMediaSource(original:string,signal:AbortSignal){
           mime==="multipart/byteranges"||(encoding&&encoding!=="identity")||(match&&Number(match[1])!==start)||
           (contentLength!==null&&byteLength(contentLength)!==tail-start+1)){
           void response.body?.cancel().catch(()=>{});
+          diagnose?.("RANGO-INVALIDO");
           throw Error("El servidor devolvió un tramo distinto del solicitado.");
         }
         if(!response.body)throw new TypeError("El servidor interrumpió la descarga del tramo.");

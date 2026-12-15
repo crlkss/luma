@@ -31,11 +31,11 @@ function update(buffer:SourceBuffer,signal:AbortSignal,operation:()=>void){
   });
 }
 
-export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLanguages,audioPreference,audioTrack,signal,onError})=>{
+export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLanguages,audioPreference,audioTrack,signal,onError,diagnose})=>{
   if(signal.aborted)throw signal.reason;
   const input=new Input({
     formats:[MATROSKA,WEBM,MP4],
-    source:file?new BlobSource(file,{maxCacheSize:12*mb,useStreamReader:false}):boundedMediaSource(source.url,signal),
+    source:file?new BlobSource(file,{maxCacheSize:12*mb,useStreamReader:false}):boundedMediaSource(source.url,signal,diagnose),
   });
   let url="";
   const dispose=()=>{
@@ -46,6 +46,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
   let format:Awaited<ReturnType<Input["getFormat"]>>;
   try {
     format=await input.getFormat();
+    diagnose?.("CONTENEDOR",format===MP4?"MP4":format===WEBM?"WebM":"MKV");
   }catch(error){
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
@@ -63,7 +64,8 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
       if(error.type)return {url:source.url,type:error.type};
       return;
     }
-    if(error instanceof UnsupportedInputFormatError||error instanceof TypeError)return;
+    if(error instanceof UnsupportedInputFormatError){diagnose?.("CONTENEDOR-NO-RECONOCIDO");return;}
+    if(error instanceof TypeError)return;
     throw Error(publicError(error));
   }
 
@@ -75,6 +77,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
       videoTrack.getDecoderConfig(),videoTrack.getCodec(),input.getDurationFromMetadata(),
     ]);
     const duration=metadataDuration??Infinity;
+    diagnose?.("VIDEO-CODEC",videoConfig?.codec?.match(/^[\w.-]{1,90}$/)?.[0]||"desconocido");
     if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
     if(!file&&format===MP4&&videoConfig&&soundTracks.length<=1){
       const audioConfig=await soundTracks[0]?.getDecoderConfig();
@@ -86,8 +89,10 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     }
     const Mse=videoConfig&&engines.find(engine=>engine?.isTypeSupported(`video/mp4; codecs="${videoConfig.codec}"`));
     if(!engines.some(Boolean))throw Error("Este navegador no puede preparar el contenedor de esta edición.");
-    if(!videoCodec||!videoConfig||!Mse)
+    if(!videoCodec||!videoConfig||!Mse){
+      diagnose?.("VIDEO-CODEC-NO-ADMITIDO");
       throw Error(`Este dispositivo no admite el video ${videoConfig?.codec||"de esta edición"}. Elige otra fuente o calidad.`);
+    }
 
     const audio=await Promise.all(soundTracks.map(async track=>{
       const [codec,language,name]=await Promise.all([
@@ -112,7 +117,10 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
         if(converted){sound=item;break;}
       }
     }
-    if(soundTracks.length&&!sound)throw Error("Este dispositivo no admite las pistas de audio de esta edición.");
+    if(soundTracks.length&&!sound){
+      diagnose?.("AUDIO-CODEC-NO-ADMITIDO",options.map(item=>item.codec).join(", "));
+      throw Error("Este dispositivo no admite las pistas de audio de esta edición.");
+    }
     const mime=`video/mp4; codecs="${[videoConfig.codec,converted?"mp4a.40.2":soundConfig?.codec].filter(Boolean).join(", ")}"`;
     if(signal.aborted)throw signal.reason;
 
@@ -121,7 +129,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     video.setAttribute("disableremoteplayback","");
     url=URL.createObjectURL(mediaSource);
     mediaSource.addEventListener("sourceopen",()=>void pump().catch(error=>{
-      if(!signal.aborted)onError(publicError(error));
+      if(!signal.aborted){diagnose?.("REMUX-FRAGMENTO-FALLIDO");onError(publicError(error));}
     }),{once:true});
 
     async function pump(){

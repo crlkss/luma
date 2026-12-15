@@ -56,6 +56,9 @@ export default function Player({
   const [localMkv,setLocalMkv]=useState<File>();
   const localMkvInput=useRef<HTMLInputElement>(null);
   const [sourceFailures,setSourceFailures]=useState<Record<string,string>>({});
+  const [diagnosisCopy,setDiagnosisCopy]=useState("");
+  const diagnosis=useRef<string[]>([]);
+  const diagnosisId=useRef("");
   const [activePlayer,setActivePlayer]=useState<any>(null),[subtitleError,setSubtitleError]=useState("");
   const [externalSubs,setExternalSubs]=useState<{url:string;lang:string;label:string}[]>([]);
   const seriesTracks=useRef(readSeriesTracks(profile,playKey));
@@ -171,6 +174,9 @@ export default function Player({
   }
   function nextSource(reason:string){
     if(switchTimer.current||exhausted.current)return;
+    if(lumaWeb)recordDiagnosis("FUENTE-FALLIDA",
+      reason.includes("tardó")||reason.includes("consiguió iniciar")?"inicio agotado":
+        reason.includes("dejó de recibir")?"reproducción detenida":undefined);
     const current=sourceRef.current;
     if(localMkv){exhausted.current=true;setLoading(false);setError(reason);return;}
     if(current){
@@ -186,6 +192,20 @@ export default function Player({
     resumeRef.current=video.current?.currentTime||resumeRef.current;void save();
     setSwitchNotice(`${reason}. Cambiando a la siguiente fuente (${next+1}/${sourcesRef.current.length})…`);
     switchTimer.current=setTimeout(()=>{switchTimer.current=null;setLocalUrl("");setSelected(next);},lumaWeb?220:1600);
+  }
+  function recordDiagnosis(code:string,detail?:string){
+    diagnosis.current.push(`${new Date().toISOString()} ${code}${detail?" · "+detail:""}`);
+    if(diagnosis.current.length>65)diagnosis.current.shift();
+  }
+  function diagnosisText(){
+    return [`Luma Web · diagnóstico ${diagnosisId.current}`,`Título: ${media.title} (${playKey})`,
+      navigator.userAgent,...diagnosis.current].join("\n");
+  }
+  async function copyDiagnosis(){
+    try{
+      await navigator.clipboard.writeText(diagnosisText());
+      setDiagnosisCopy("Diagnóstico copiado");
+    }catch{setDiagnosisCopy(diagnosisText());}
   }
   fallbackRef.current=nextSource;
   useEffect(()=>{
@@ -259,6 +279,11 @@ export default function Player({
     setAdaptedAudio([]);setAdaptedAudioId(undefined);setAudioNotice("");
     if(!source)return;
     if(source.kind==="torrent"&&!localUrl&&!localMkv){setLoading(false);return;}
+    if(lumaWeb){
+      diagnosisId.current||=crypto.randomUUID().slice(0,8);
+      const provider=(source.provider||"").replace(/https?:\/\/\S+/gi,"").replace(/[\r\n]/g," ").slice(0,60);
+      recordDiagnosis("INTENTO",`${provider} · ${source.kind}${source.quality?` · ${source.quality}p`:""}`);
+    }
     async function init(){
       try{
         const videojs=(await loadVideoJS()).default;
@@ -319,6 +344,7 @@ export default function Player({
           if(cancelled||tryingNative)return;
           setLoading(false);
           const code=instance.error()?.code;
+          if(lumaWeb)recordDiagnosis("NAVEGADOR-ERROR",String(code||0));
           const message=lumaWeb?({
             2:"El servidor dejó de entregar datos de video.",
             3:"El navegador recibió el video, pero falló al decodificarlo.",
@@ -353,6 +379,7 @@ export default function Player({
         if(lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback&&!localUrl&&!localMkv&&playbackElement instanceof HTMLVideoElement){
           const candidate=playbackElement;
           tryingNative=true;
+          recordDiagnosis("NATIVO-INICIO");
           const playable=await new Promise<boolean>(resolve=>{
             const finish=(result:boolean)=>{
               clearTimeout(deadline);
@@ -361,9 +388,12 @@ export default function Player({
               mediaRequest.signal.removeEventListener("abort",failed);
               resolve(result);
             };
-            const ready=()=>finish(true);
-            const failed=()=>finish(false);
-            const deadline=setTimeout(failed,3200);
+            const ready=()=>{recordDiagnosis("NATIVO-PRIMER-FOTOGRAMA");finish(true);};
+            const failed=()=>{
+              if(!mediaRequest.signal.aborted)recordDiagnosis("NATIVO-ERROR",String(candidate.error?.code||0));
+              finish(false);
+            };
+            const deadline=setTimeout(()=>{recordDiagnosis("NATIVO-TIEMPO-AGOTADO");finish(false);},3200);
             candidate.removeAttribute("crossorigin");
             candidate.addEventListener("loadeddata",ready,{once:true});
             candidate.addEventListener("error",failed,{once:true});
@@ -387,6 +417,7 @@ export default function Player({
           audioPreference:seriesTracks.current.audio,
           audioTrack:explicitAudio.current?.source===source.id?explicitAudio.current.id:undefined,
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
+          diagnose:lumaWeb?recordDiagnosis:undefined,
         }):undefined;
         if(cancelled||instance.isDisposed())return;
         if(localMkv&&!adapted)throw Error("El reproductor no pudo preparar el archivo");
@@ -398,6 +429,11 @@ export default function Player({
             else setAudioNotice("No se pudo abrir esa pista de audio. Se mantuvo una pista compatible.");
           }
         }
+        if(lumaWeb){
+          recordDiagnosis(adapted?.url.startsWith("blob:")?"REMUX-ENTREGADO":
+            nativeHls&&(source.kind==="hls"||path.endsWith(".m3u8")||adapted?.type.toLowerCase().includes("mpegurl"))?"HLS-NATIVO":"REPRODUCCION-INICIO");
+          instance.one("loadeddata",()=>recordDiagnosis("PRIMER-FOTOGRAMA"));
+        }
         instance.src(adapted?{src:adapted.url,type:adapted.type}:{src,type});
         if(lumaWeb&&playbackPreferences.current.play&&resumeRef.current<=0)instance.play()?.catch(()=>{});
         // With preload disabled VHS applies EXT-X-START before requesting media.
@@ -405,6 +441,7 @@ export default function Player({
         // Subtitle fetches never block the first frame.
 
       }catch(e){if(!cancelled){
+        if(lumaWeb)recordDiagnosis("PREPARACION-FALLIDA");
         setLoading(false);
         if(localMkv||source.webPlayback)fallbackRef.current((e as Error).message);
         else setError((e as Error).message);
@@ -728,6 +765,9 @@ export default function Player({
         <ul>{sourceDiagnostics.map(message=><li key={message}>{message}</li>)}</ul>
       </details>}
       {!!error&&<button className="native-track" type="button" onClick={resynchronize}>Reintentar esta fuente</button>}
+      <button className="native-track" type="button" onClick={()=>void copyDiagnosis()}>Copiar diagnóstico</button>
+      {diagnosisCopy.includes("\n")?<textarea readOnly value={diagnosisCopy} aria-label="Informe de diagnóstico"/>:
+        diagnosisCopy&&<p role="status">{diagnosisCopy}</p>}
     </>,
   }:undefined;
   return (
@@ -746,6 +786,11 @@ export default function Player({
           <div className="player-error">
             <AlertCircle />
             <p>{error}</p>
+            {lumaWeb&&<div className="web-mkv-file">
+              <button className="secondary" type="button" onClick={()=>void copyDiagnosis()}>Copiar diagnóstico</button>
+              {diagnosisCopy.includes("\n")?<textarea readOnly value={diagnosisCopy} aria-label="Informe de diagnóstico"/>:
+                diagnosisCopy&&<p role="status">{diagnosisCopy}</p>}
+            </div>}
             {lumaWeb&&mediaAdapter&&<div className="web-mkv-file">
               <button type="button" className="secondary" onClick={()=>localMkvInput.current?.click()}>Abrir un archivo MKV</button>
               <input ref={localMkvInput} hidden type="file" accept=".mkv,video/x-matroska,video/matroska" onChange={event=>{
