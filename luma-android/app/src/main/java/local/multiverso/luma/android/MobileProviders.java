@@ -72,7 +72,8 @@ final class MobileProviders {
         for (int i=0;i<saved.length();i++) {
             JSONObject record = saved.getJSONObject(i);
             String id = record.getString("id");
-            if(OLD_LIBRARY_IDS.contains(id))continue;
+            if(OLD_LIBRARY_IDS.contains(id) &&
+                (!rows.containsKey(id) || !rows.get(id).optString("kind").equals(record.optString("kind"))))continue;
             if(LIBRARY_ID.equals(id)){
                 JSONObject library=new JSONObject(rows.get(id).toString());
                 library.put("enabled",record.optBoolean("enabled",true)).put("priority",record.optInt("priority",5));

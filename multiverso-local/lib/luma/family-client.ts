@@ -13,6 +13,7 @@ type FamilyStatus = {
   rememberError?: boolean;
   code?: string;
   card?: ProfileCard;
+  community?: import('./community').CommunityResponse;
 };
 
 export async function familyRequest(action: string, values: object = {}):Promise<FamilyStatus> {

@@ -35,16 +35,16 @@ export function browserFamily(fetcher:typeof fetch) {
   const pending=new Map<string,Map<string,Change>>();
   const requestKey=(row:Pick<Change,"kind"|"id">)=>row.kind+":"+row.id;
 
-  async function rpc(values:object,signal?:AbortSignal,profileService=false) {
+  async function rpc(values:object,signal?:AbortSignal,service?:"luma_profile"|"luma_community") {
     const controller=new AbortController();
     const cancel=()=>controller.abort(signal?.reason);
     if(signal?.aborted)cancel();
     signal?.addEventListener("abort",cancel,{once:true});
     const timeout=setTimeout(()=>controller.abort(),8500);
     try{
-      const response=await fetcher(profileService?server+"/rest/v1/rpc/luma_profile":endpoint,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
+      const response=await fetcher(service?server+"/rest/v1/rpc/"+service:endpoint,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
         headers:{apikey:publicKey,"Content-Type":"application/json"},body:JSON.stringify({request:values}),signal:controller.signal});
-      if(!response.ok)throw Error(profileService&&response.status===404?
+      if(!response.ok)throw Error(service==="luma_profile"&&response.status===404?
         "La nube todavía no tiene activados los perfiles sociales.":"No se pudo conectar con la sincronización de Luma.");
       const result=await response.json();
       if(result.error)throw Error(result.error);
@@ -226,9 +226,9 @@ export function browserFamily(fetcher:typeof fetch) {
           await persistGroup();break;
         }
         default: {
-          if(/^profile-(?:card|review)-(?:get|banner|avatar|add|remove)$/.test(action)){
+          if(action==="community"||/^profile-(?:card|review)-(?:get|banner|avatar|add|remove)$/.test(action)){
             const session=require(values.profileId);
-            return {...await rpc({...values,action,profileId:session.selected,token:session.token},signal,true),configured:true,connected:true};
+            return {...await rpc({...values,action,profileId:session.selected,token:session.token},signal,action==="community"?"luma_community":"luma_profile"),configured:true,connected:true};
           }
           if(!/^(party|social)-[a-z-]+$/.test(action))throw Error("Función desconocida.");
           return {...await authorized(require(values.profileId),values,action,signal),configured:true,connected:true};

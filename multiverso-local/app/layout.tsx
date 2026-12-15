@@ -13,6 +13,7 @@ import "./interface-finish.css";
 import "./menu-polish.css";
 import "./prisma-playback-polish.css";
 import "./prisma-catalog.css";
+import "./community.css";
 import "./prisma-ambient-finish.css";
 import "./player-menus.css";
 import "./settings-polish.css";

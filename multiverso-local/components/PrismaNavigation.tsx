@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Film, Home, Search, Tv } from "lucide-react";
+import { Bookmark, Film, Home, Search, Tv, UsersRound } from "lucide-react";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
 const tabs = [
@@ -8,6 +8,7 @@ const tabs = [
   ["movie", "Películas", Film],
   ["tv", "Series", Tv],
   ["list", "Mi lista", Bookmark],
+  ["community", "Comunidad", UsersRound],
   ["search", "Buscar", Search],
 ] as const;
 

@@ -16,7 +16,7 @@ export async function getProviders():Promise<ProviderConfig[]> {
  const stored=await list<ProviderConfig>("providers");
  const presets=process.env.LUMA_NUVIO_PLUGINS==="1"?[...defaultProviders,...nuvioPluginPresets]:defaultProviders;
  const merged=presets.map(preset=>{
-   const saved=stored.find(item=>item.id===preset.id)
+   const saved=stored.find(item=>item.id===preset.id&&item.kind===preset.kind)
      ?? stored.find(item=>preset.url!=="" && item.url===preset.url);
    if(!saved)return preset;
    if(preset.id===libraryId)return {...preset,enabled:saved.enabled,priority:saved.priority};

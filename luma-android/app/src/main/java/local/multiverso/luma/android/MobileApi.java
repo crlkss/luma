@@ -394,7 +394,7 @@ final class MobileApi {
             case "party-create","party-list","party-state","party-invite","party-accept","party-dismiss","party-leave","party-end",
                 "party-room-join","party-room-beat","party-room-state","party-room-send","party-room-leave","party-room-react",
                 "social-list","social-directory","social-create","social-invite","social-accept","social-leave","social-chat","social-send","social-react",
-                "profile-card-get","profile-card-avatar","profile-card-banner","profile-review-add","profile-review-remove" -> {
+                "profile-card-get","profile-card-avatar","profile-card-banner","profile-review-add","profile-review-remove","community" -> {
                 if(!app.together.isUnlocked(body.optString("profileId")))throw new IllegalArgumentException("Abre primero el perfil con su PIN.");
                 return app.together.action(action,body).put("connected",true).put("configured",true);
             }

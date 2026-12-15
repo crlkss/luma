@@ -149,7 +149,7 @@ async function handle(req: NextRequest) {
         return {ok:true};
       }
       if (action === "family") {
-        const value = z.object({ action: z.enum(["status","create","join","refresh","share","add","unlock","pin","claim","login","party-create","party-list","party-state","party-invite","party-accept","party-dismiss","party-leave","party-end","party-room-join","party-room-beat","party-room-state","party-room-send","party-room-leave","party-room-react","social-list","social-directory","social-create","social-invite","social-accept","social-leave","social-chat","social-send","social-react","profile-card-get","profile-card-avatar","profile-card-banner","profile-review-add","profile-review-remove"]) }).passthrough().parse(body);
+        const value = z.object({ action: z.enum(["status","create","join","refresh","share","add","unlock","pin","claim","login","party-create","party-list","party-state","party-invite","party-accept","party-dismiss","party-leave","party-end","party-room-join","party-room-beat","party-room-state","party-room-send","party-room-leave","party-room-react","social-list","social-directory","social-create","social-invite","social-accept","social-leave","social-chat","social-send","social-react","profile-card-get","profile-card-avatar","profile-card-banner","profile-review-add","profile-review-remove","community"]) }).passthrough().parse(body);
         return cloudAction(value);
       }
       if (action === "addon") {

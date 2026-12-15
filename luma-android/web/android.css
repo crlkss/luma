@@ -27,7 +27,7 @@
   display: flex;
   justify-content: space-between;
   gap: 3px;
-  width: min(100% - 32px, 306px);
+  width: min(100% - 32px, 354px);
   padding: 4px;
   border: 1px solid #ffffff29;
   border-radius: 22px;

@@ -1,6 +1,8 @@
 "use client";
 import WatchList from "./WatchList";
 import PrismaNavigation, {LiquidSwitch} from "./PrismaNavigation";
+import Community from "./Community";
+import type {CommunityMedia} from "@/lib/luma/community";
 import ProfilePicker, {ProfileAvatar} from "./ProfilePicker";
 import {familyRequest} from "@/lib/luma/family-client";
 import WatchPartyPanel,{getParties,type Party} from "./WatchParty";
@@ -76,7 +78,7 @@ import type {HomeDiscoveryCategory} from "@/lib/home-discovery";
 
 type CatalogType = Media["type"];
 type Theme = "prisma" | Platform;
-type HomeTab = "home" | "history" | "list" | CatalogType;
+type HomeTab = "home" | "history" | "list" | "community" | CatalogType;
 type DiscoveryPage = {items: Media[]; page: number; totalPages: number; demo: boolean};
 const themeKey = "prisma:theme";
 const emptyDiscovery = (type: CatalogType): DiscoveryPage => ({
@@ -240,6 +242,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       preferredSourceId?: string;
       sourcesPending?: boolean;
       restart?: boolean;
+      startAt?: number;
     } | null>(null),
     [busy, setBusy] = useState(false),
     [openingPlayback,setOpeningPlayback]=useState<string|null>(null),
@@ -828,7 +831,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     return entry.promise;
   }
 
-  async function resolve(m: Media, s?: number, ep?: number, restart=false, advanceFrom?:Progress, pickedEpisode?:Episode) {
+  async function resolve(m: Media, s?: number, ep?: number, restart=false, advanceFrom?:Progress, pickedEpisode?:Episode, startAt?:number) {
     const desktop=!!(window as any).multiversoDesktop;
     const android=document.documentElement.classList.contains("luma-android");
     if(android){
@@ -883,7 +886,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       if(preparedSources.length){
         setPlayKey(key);
         setSourceList(preparedSources);
-        setPlaying({media:playbackMedia,sources:preparedSources,key,preferredSourceId:prepared?.preferredSourceId,restart});
+        setPlaying({media:playbackMedia,sources:preparedSources,key,preferredSourceId:prepared?.preferredSourceId,restart,startAt});
         preparedEpisode.current=null;
         return;
       }
@@ -905,7 +908,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         if(!earlyStarted){earlyStarted=true;setOpeningPlayback(null);}
         setPlaying(prev=>prev?.key===key&&prev.sourcesPending?
           {...prev,sources:candidates}:
-          {media:playbackMedia,sources:candidates,key,restart,sourcesPending:true});
+          {media:playbackMedia,sources:candidates,key,restart,startAt,sourcesPending:true});
       };
       const reuse=warmed?.key===key+":"+preferredLanguage&&warmed.expires>Date.now();
       if(!reuse)warmed?.abort.abort();
@@ -944,7 +947,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       if (result.sources.length)
         setPlaying(prev=>earlyStarted&&prev?.key===key?
           {...prev,sources:merge(prev.sources,result.sources),sourcesPending:false}:
-          {media:playbackMedia,sources:result.sources,key,restart});
+          {media:playbackMedia,sources:result.sources,key,restart,startAt});
       else {
         if(android)notify(result.errors.length?"No se pudo conectar con las fuentes de este título.":"No se encontraron fuentes para reproducir este título.");
         if (!selected) await open(m);
@@ -1086,6 +1089,12 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     const change=()=>{changeHomeTab(tab);changePlatform(null,true);};
     if(television)change();
     else navigateWithMotion(change);
+  }
+  function openCommunityMedia(attachment:CommunityMedia){
+    const {season,episode,seconds,...catalog}=attachment;
+    const media:Media={overview:"",backdrop:"",rating:0,year:"",poster:"",...catalog};
+    if(episode!==undefined||seconds!==undefined)void resolve(media,season,episode,false,undefined,undefined,seconds);
+    else void open(media);
   }
   const focusHomeSearch=()=>{
     setGlobalSearch(true);
@@ -1353,7 +1362,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             )}
           </div>
         </>
-      ) : platform||homeTab==="movie"||homeTab==="tv"?(()=>{
+      ) : !platform&&homeTab==="community"&&activeProfile?<Community key={profile} profile={activeProfile} watchlist={watchlist}
+        progress={progress} onProfiles={()=>setPanel("profiles")} onOpen={openCommunityMedia}/>
+        : platform||homeTab==="movie"||homeTab==="tv"?(()=>{
         const type=platform?(providerType??(filtered.some(media=>media.type==="movie")?"movie":"tv")):homeTab as CatalogType;
         const catalog=discovery[type];
         const provider=platforms.find(item=>item.id===platform);
@@ -1778,11 +1789,11 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             }}><Link2 size={17}/> {nuve.url?"Editar Nuve+":"Conectar Nuve+"}</button>
           </div>}
           <div className="prisma-settings-links">
-            {providers.filter(provider=>provider.builtin&&["Primer Latino","AIOStreams"].includes(provider.name)).map(provider=>
+            {providers.filter(provider=>provider.builtin&&["Primer Latino","TorBox · AIOStreams","AIOStreams"].includes(provider.name)).map(provider=>
               <button type="button" className="secondary" key={provider.id} onClick={()=>{
                 setConnectorError("");
                 setConnectorEditor(provider);
-              }}><Link2 size={17}/> {provider.name==="AIOStreams"?"Vincular Debrid":"Conectar Primer Latino"}</button>)}
+              }}><Link2 size={17}/> {(provider.url?"Editar ":"Conectar ")+(provider.name.startsWith("TorBox")?"TorBox":provider.name)}</button>)}
           </div>
           {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group" open={web||undefined}>
             <summary><span>Complementos {platform==="nuvio"?"Nuvio":"Stremio"}</span><small>{active} {active===1?"activo":"activos"}</small></summary>
@@ -1905,7 +1916,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               setConnectorSaving(false);
             }
           }}>
-            {connectorEditor.name==="AIOStreams"&&<p className="muted">Vincula Real-Debrid o AllDebrid en tu instancia de AIOStreams. Copia el enlace de Stremio generado y pégalo aquí.</p>}
+            {connectorEditor.name==="AIOStreams"&&<p className="muted">Vincula TorBox, Real-Debrid o AllDebrid en tu instancia de AIOStreams. Copia el enlace de Stremio generado y pégalo aquí.</p>}
             {television&&connectorEditor.id===nuve?.id?
               <p className="muted">Desde tu teléfono o PC, inicia sesión en nuvehub.app y copia tu enlace personal de Nuve+. Puedes escribirlo con el teclado del mando.</p>:
               <>
@@ -2202,7 +2213,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             mediaKey(record.media)===mediaKey(playing.media)&&(record.platform||record.media.platform||"library")===(playing.media.platform??"library")):undefined}
           playKey={playing.key}
           resume={(()=>{if(activeParty?.playKey===playing.key)return Math.max(0,activeParty.seconds);
-            if(playing.restart)return 0;const record=progress.find(p=>p.key===playing.key&&(p.platform||p.media.platform||"library")===(playing.media.platform??"library"));return record && !isFinished(record,playing.media.type) ? record.seconds : 0;})()}
+            if(playing.startAt!==undefined)return playing.startAt;if(playing.restart)return 0;const record=progress.find(p=>p.key===playing.key&&(p.platform||p.media.platform||"library")===(playing.media.platform??"library"));return record && !isFinished(record,playing.media.type) ? record.seconds : 0;})()}
           onProgress={(record)=>setProgress(prev=>[record,...prev.filter(p=>!(p.key===record.key&&(p.platform||p.media.platform||"library")===(record.platform||record.media.platform||"library")))])}
           onClose={() => {
             resolveVersion.current++;

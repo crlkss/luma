@@ -6,7 +6,7 @@ export type AddonResource = string|{name:string;types?:string[];idPrefixes?:stri
 export type WebProvider = ProviderConfig & {addonResources?:AddonResource[];addonTypes?:string[];addonPrefixes?:string[]};
 const presetNames = new Set([
   "Nuve+", "Addon LATAM", "PenguPlay · HTTP", "LiteAIO", "YukiStreams · HTTP", "AIOStreams",
-  "Primer Latino", "LTAN · Anime", "AnimeLatam", "HDHub · HTTP", "AnimES · HTTP", "Torrentio", "MediaFusion",
+  "Primer Latino", "TorBox · AIOStreams", "LTAN · Anime", "AnimeLatam", "HDHub · HTTP", "AnimES · HTTP", "Torrentio", "MediaFusion",
 ]);
 const knownManifestNotes:Record<string,string>={
   "Torrentio":"Configura tu enlace Stremio con reproducción HTTPS directa. La versión pública devuelve torrents.",
@@ -32,7 +32,9 @@ export const webProviderDefaults:WebProvider[]=[
 export function mergeWebProviders(stored:WebProvider[]):WebProvider[]{
   const saved=new Map(stored.map(item=>[item.id,item]));
   const presets=webProviderDefaults.map(preset=>{
-    const previous=saved.get(preset.id)??(preset.url?stored.find(item=>item.url===preset.url&&item.kind===preset.kind):undefined);
+    const matching=saved.get(preset.id);
+    const previous=(matching?.kind===preset.kind?matching:undefined)??(preset.url?stored.find(item=>item.url===preset.url&&item.kind===preset.kind):undefined);
+    if(matching)saved.delete(matching.id);
     if(previous)saved.delete(previous.id);
     return previous?{...preset,...previous,builtin:true}:preset;
   });

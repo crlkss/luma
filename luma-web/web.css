@@ -21,7 +21,7 @@
   inset-inline: var(--luma-safe-left) var(--luma-safe-right);
   margin-inline: auto;
   translate: none;
-  width: min(306px, calc(100% - var(--luma-safe-left) - var(--luma-safe-right) - 24px));
+  width: min(354px, calc(100% - var(--luma-safe-left) - var(--luma-safe-right) - 24px));
 }
 .luma-web .prisma-nav .prisma-nav-tools button { min-width: 44px; min-height: 44px; }
 .luma-web dialog.modal:not(.cinema-player) {

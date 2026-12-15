@@ -55,7 +55,7 @@ function serialize<T>(operation: () => Promise<T>) {
 
 class ProfileLockError extends Error {}
 
-async function rpc(config: Config, request: object, service:"prisma_family_sync"|"luma_profile"="prisma_family_sync"): Promise<RemoteResult> {
+async function rpc(config: Config, request: object, service:"prisma_family_sync"|"luma_profile"|"luma_community"="prisma_family_sync"): Promise<RemoteResult> {
   let response: Response;
   try {
     response = await fetch(`${config.url}/rest/v1/rpc/${service}`, {
@@ -277,11 +277,11 @@ export function cloudAction(body: Record<string, unknown>) {
       selected = await addProfile(link, body);
       link = savedLink();
     }
-    if(typeof action==="string"&&/^profile-(?:card|review)-/.test(action)){
+    if(action==="community"||(typeof action==="string"&&/^profile-(?:card|review)-/.test(action))){
       const id=profileId.parse(body.profileId);
       const token=session.tokens.get(id);
       if(!link||!token)throw new Error("Abre tu perfil con su PIN.");
-      return {...await rpc(link,{...body,action,profileId:id,token},"luma_profile"),connected:true,configured:true};
+      return {...await rpc(link,{...body,action,profileId:id,token},action==="community"?"luma_community":"luma_profile"),connected:true,configured:true};
     }
     if (typeof action === "string" && (action.startsWith("party-")||action.startsWith("social-"))) {
       const id = profileId.parse(body.profileId);
