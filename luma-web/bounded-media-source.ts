@@ -11,7 +11,7 @@ export class NativePlaybackRequired extends Error {
 
 function nativeType(mime:string){
   if(/^(?:application|audio)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/.test(mime))return "application/x-mpegURL";
-  if(["application/dash+xml","video/mp4","video/webm","video/quicktime","video/x-matroska"].includes(mime))return mime;
+  if(["application/dash+xml","video/mp4","video/webm","video/quicktime","video/x-matroska","video/matroska"].includes(mime))return mime;
 }
 
 function byteLength(value:string|null){

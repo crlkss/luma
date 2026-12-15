@@ -49,6 +49,15 @@ export const remuxMatroska:MediaAdapter=async ({source,video,resume,audioLanguag
   }catch(error){
     dispose();signal.removeEventListener("abort",dispose);
     if(signal.aborted)throw signal.reason;
+    if((error instanceof TypeError||error instanceof NativePlaybackRequired)&&
+      (source.webPlayback==="matroska"||error instanceof NativePlaybackRequired&&/matroska$/.test(error.type||""))){
+      const filename=source.filename||new URL(source.url).pathname;
+      const types=/\.webm$/i.test(filename)?["video/webm"]:["video/matroska","video/x-matroska"];
+      const native=types.find(type=>video.canPlayType(type));
+      if(native)return {url:source.url,type:native};
+      // A native player can often open a file that a web page cannot read.
+      throw Error("Luma Web no pudo leer el archivo de esta edición y este navegador no admite abrir su formato directamente");
+    }
     if(error instanceof NativePlaybackRequired){
       if(error.type)return {url:source.url,type:error.type};
       return;

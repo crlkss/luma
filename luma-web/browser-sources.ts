@@ -16,6 +16,17 @@ export function httpsUrl(input:unknown) {
   } catch {}
 }
 
+function primerMediaUrl(input:unknown){
+  if(typeof input!=="string"||input.length>4500||!/^http:\/\//i.test(input))return;
+  try{
+    const address=new URL(input);
+    if(address.protocol!=="http:"||address.username||address.password)return;
+    // Primer's add-on advertises HTTP on media hosts that also serve HTTPS.
+    address.protocol="https:";
+    return address;
+  }catch{}
+}
+
 function sourceKind(url:URL):Source["kind"]|undefined {
   if (/\.m3u8$/i.test(url.pathname)) return "hls";
   if (/\.mpd$/i.test(url.pathname)) return "dash";
@@ -129,7 +140,7 @@ export function browserSources(fetcher:typeof fetch) {
     const primer=config.id==="943f5671-9627-433f-87db-1f11b8bb4207"||/^primer latino\b/i.test(config.name);
     let requiresHeaders=0, insecure=0;
     const sources=entries.flatMap((stream:any,index:number)=>{
-      const address=httpsUrl(stream?.url);
+      const address=httpsUrl(stream?.url)||(primer?primerMediaUrl(stream?.url):undefined);
       if(!address){
         if(typeof stream?.url==="string"&&stream.url.startsWith("http://"))insecure++;
         return [];
@@ -145,7 +156,7 @@ export function browserSources(fetcher:typeof fetch) {
       const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
       const multiAudio=/\b(?:dual|multi[ -]?audio|multi)\b/i.test(name+" "+(filename||""));
-      const webPlayback=format==="hls"||format==="dash"?undefined:matroska||mime==="video/x-matroska"?"matroska":
+      const webPlayback=format==="hls"||format==="dash"?undefined:matroska||mime==="video/x-matroska"||mime==="video/matroska"?"matroska":
         (nuve||primer||multiAudio)?"probe-matroska":undefined;
       if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const edition=[name,filename,stream.resolution,stream.quality].filter(value=>typeof value==="string"||typeof value==="number").join(" ");
