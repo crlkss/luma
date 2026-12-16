@@ -1,3 +1,7 @@
+# Luma Android y TV 1.0.30
+
+- Nuve Debrid se puede conectar desde Ajustes → Fuentes con el manifiesto personal de NuveHub; usa el conector Stremio de Luma y tu configuración propia.
+
 # Luma Android y TV 1.0.29
 
 - TV en vivo ahora separa los canales por zona en una guía lateral y los agrupa por categoría, con recuentos, búsqueda y navegación clara con el mando.

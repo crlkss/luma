@@ -1874,7 +1874,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             }}><Link2 size={17}/> {nuve.url?"Editar Nuve+":"Conectar Nuve+"}</button>
           </div>}
           <div className="prisma-settings-links">
-            {providers.filter(provider=>provider.builtin&&["Nuve Deluxe · TV","Nuve AIO","Primer Latino","TorBox · AIOStreams","AIOStreams"].includes(provider.name)).map(provider=>
+            {providers.filter(provider=>provider.builtin&&["Nuve Debrid","Nuve Deluxe · TV","Nuve AIO","Primer Latino","TorBox · AIOStreams","AIOStreams"].includes(provider.name)).map(provider=>
               <button type="button" className="secondary" key={provider.id} onClick={()=>{
                 setConnectorError("");
                 setConnectorEditor(provider);
