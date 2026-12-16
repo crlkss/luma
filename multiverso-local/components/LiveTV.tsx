@@ -86,6 +86,7 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
   const [loading,setLoading]=useState(false);
   const [unavailable,setUnavailable]=useState<string[]>([]);
   const [playing,setPlaying]=useState<string>();
+  const [tuned,setTuned]=useState<string>();
   const [message,setMessage]=useState("");
   const [query,setQuery]=useState("");
   const search=useDeferredValue(query);
@@ -132,7 +133,7 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
     const unique=new Map([...remote,...playlist].map(channel=>[channel.provider.id+":"+channel.id,channel]));
     return [...unique.values()].sort((a,b)=>sortTvRegions(a.region,b.region)||tvSort.compare(a.channelNumber||a.name,b.channelNumber||b.name));
   },[remote,playlist]);
-  const regions=useMemo(()=>[...new Set(channels.map(channel=>channel.region))],[channels]);
+  const regions=useMemo(()=>[...new Set(channels.map(channel=>channel.region))].sort(sortTvRegions),[channels]);
   const feeds=useMemo(()=>[...new Map(channels.map(channel=>[channel.provider.id,channel.provider.name])).entries()],[channels]);
   const shown=useMemo(()=>{
     const normalized=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
@@ -140,28 +141,50 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
     return channels.filter(channel=>(!region||channel.region===region||(region==="México"&&channel.region==="Guadalajara · Jalisco"))&&(!providerId||channel.provider.id===providerId)&&
       (!needle||normalized([channel.name,channel.channelNumber,channel.region,channel.group].join(" ")).includes(needle)));
   },[channels,region,providerId,search]);
+  const regionCounts=useMemo(()=>{
+    const normalized=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
+    const needle=normalized(search.trim());
+    const result=new Map<string,number>();
+    for(const channel of channels){
+      const matchesProvider=!providerId||channel.provider.id===providerId;
+      const matchesQuery=!needle||normalized([channel.name,channel.channelNumber,channel.region,channel.group].join(" ")).includes(needle);
+      if(matchesProvider&&matchesQuery)result.set(channel.region,(result.get(channel.region)||0)+1);
+    }
+    return result;
+  },[channels,providerId,search]);
+  const matchingCount=useMemo(()=>[...regionCounts.values()].reduce((total,count)=>total+count,0),[regionCounts]);
 
   // Android TV routes keep the top navigation focused while the page changes.
-  // Move focus into the channel grid once it is ready so the remote can browse
-  // channels immediately instead of getting stranded among the page controls.
+  // Start at the zone rail; right enters the channel list.
   useEffect(()=>{
     if(!document.documentElement.classList.contains("luma-tv")||loading||!shown.length)return;
     const active=document.activeElement;
     if(active instanceof HTMLElement&&active.closest("dialog[open]"))return;
     if(active instanceof HTMLElement&&!active.closest(".prisma-nav")&&active!==document.body)return;
-    const first=document.querySelector<HTMLElement>(".luma-live-page .luma-live-channel");
+    const first=document.querySelector<HTMLElement>(".luma-live-page .luma-live-region");
     if(!first)return;
     first.focus({preventScroll:true});
     first.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
   },[loading,shown.length]);
 
+  useEffect(()=>{
+    if(!document.documentElement.classList.contains("luma-tv"))return;
+    const active=document.activeElement;
+    if(!(active instanceof HTMLElement)||!active.matches(".luma-live-region"))return;
+    const first=document.querySelector<HTMLElement>(".luma-live-page .luma-live-channel");
+    first?.focus({preventScroll:true});
+    first?.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+  },[region]);
+
   const groups=useMemo(()=>{
-    const result=new Map<string,LiveChannel[]>();
+    const result=new Map<string,{region:string;name:string;channels:LiveChannel[]}>();
     for(const channel of shown.slice(0,limit)){
-      if(!result.has(channel.region))result.set(channel.region,[]);
-      result.get(channel.region)!.push(channel);
+      const name=channel.group?.trim()||"Canales generales";
+      const key=channel.region+"\u0000"+name;
+      if(!result.has(key))result.set(key,{region:channel.region,name,channels:[]});
+      result.get(key)!.channels.push(channel);
     }
-    return [...result];
+    return [...result.values()];
   },[shown,limit]);
   const visibleIndex=useMemo(()=>new Map(shown.slice(0,limit).map((channel,index)=>[
     channel.provider.id+":"+channel.id,index,
@@ -181,6 +204,7 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
       const sources=await channelSources(channel,request.signal);
       if(request.signal.aborted)return;
       if(!sources.length)throw new Error("El complemento no devolvió vídeo HTTPS compatible para este canal.");
+      setTuned(channel.provider.id+":"+channel.id);
       onPlay(channel,sources);
     }catch(error){
       if(!request.signal.aborted)setMessage(error instanceof Error?error.message:"No se pudo sintonizar el canal.");
@@ -260,22 +284,39 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
       </div>
     </dialog>
     {message&&<p role="alert" className="luma-live-status">{message}</p>}
-    {loading&&<p role="status" className="luma-live-status">Buscando canales…</p>}
-    {!!unavailable.length&&<p className="luma-live-status">{unavailable.join(", ")} · No disponible. <button type="button" onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
-    {!loading&&!shown.length&&<div className="luma-live-empty"><Tv size={32}/><h2>{channels.length?"No hay canales con estos filtros":"Aún no hay canales disponibles"}</h2>
-      <p>{channels.length?"Prueba con otro nombre o zona.":"Configura un complemento con TV en vivo o importa tu lista IPTV."}</p></div>}
-    {groups.map(([zone,entries])=><section className="luma-live-group" key={zone} aria-label={zone}>
-      <h2><Radio size={17}/>{zone}</h2>
-      <div className="luma-live-channels">{entries.map(channel=>{
-        const key=channel.provider.id+":"+channel.id;
-        return <button type="button" key={key} onFocus={()=>revealChannelsOnFocus(channel)} onClick={()=>void tune(channel)} aria-busy={playing===key} className="luma-live-channel">
-          <span className="luma-live-logo">{channel.logo?<img src={channel.logo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-            onError={event=>{event.currentTarget.hidden=true;}}/>:null}<Tv size={22}/></span>
-          <span><strong>{channel.name}</strong><small>{playing===key?"Sintonizando…":channel.provider.name}</small></span>
-          <Play size={16} aria-hidden="true"/>
-        </button>;
-      })}</div>
-    </section>)}
-    {shown.length>limit&&<button className="secondary luma-live-more" onClick={()=>setLimit(value=>value+48)}>Más canales</button>}
+    <section className="luma-live-browser">
+      {!!channels.length&&<nav className="luma-live-regions" aria-label="Zonas de canales">
+        <div className="luma-live-regions-title"><strong>Zonas</strong><small>{channels.length.toLocaleString("es-MX")} canales</small></div>
+        <div className="luma-live-region-list">
+          <button type="button" data-tv-initial className="luma-live-region" aria-pressed={!region} onClick={()=>{setRegion("");setLimit(48);}}>
+            <span>Todas las zonas</span><small>{matchingCount.toLocaleString("es-MX")}</small>
+          </button>
+          {regions.map(item=><button type="button" key={item} className="luma-live-region" aria-pressed={region===item}
+            onClick={()=>{setRegion(item);setLimit(48);}}>
+            <span>{item}</span><small>{(regionCounts.get(item)||0).toLocaleString("es-MX")}</small>
+          </button>)}
+        </div>
+      </nav>}
+      <div className="luma-live-results">
+        {loading&&<p role="status" className="luma-live-status">Buscando canales…</p>}
+        {!!unavailable.length&&<p className="luma-live-status">{unavailable.join(", ")} · No disponible. <button type="button" onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
+        {!loading&&!shown.length&&<div className="luma-live-empty"><Tv size={32}/><h2>{channels.length?"No hay canales con estos filtros":"Aún no hay canales disponibles"}</h2>
+          <p>{channels.length?"Prueba con otro nombre o zona.":"Configura un complemento con TV en vivo o importa tu lista IPTV."}</p></div>}
+        {groups.map(({region:zone,name,channels:entries})=><section className="luma-live-group" key={zone+"/"+name} aria-label={`${zone} · ${name}`}>
+          <header className="luma-live-group-heading"><div><h2><Radio size={17}/>{name}</h2><small>{zone}</small></div><span>{entries.length}</span></header>
+          <div className="luma-live-channels">{entries.map(channel=>{
+            const key=channel.provider.id+":"+channel.id;
+            return <button type="button" key={key} onFocus={()=>revealChannelsOnFocus(channel)} onClick={()=>void tune(channel)} aria-busy={playing===key}
+              aria-pressed={tuned===key} className="luma-live-channel">
+              <span className="luma-live-logo">{channel.logo?<img src={channel.logo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                onError={event=>{event.currentTarget.hidden=true;}}/>:null}<Tv size={22}/></span>
+              <span className="luma-live-channel-copy"><strong>{channel.name}</strong><small>{channel.channelNumber?`Canal ${channel.channelNumber} · `:""}{channel.provider.name}</small></span>
+              <span className={`luma-live-channel-state${tuned===key?" is-tuned":""}`}>{playing===key?"Abriendo…":tuned===key?"Seleccionado":<Play size={16} aria-hidden="true"/>}</span>
+            </button>;
+          })}</div>
+        </section>)}
+        {shown.length>limit&&<button className="secondary luma-live-more" onClick={()=>setLimit(value=>value+48)}>Más canales</button>}
+      </div>
+    </section>
   </main>;
 }

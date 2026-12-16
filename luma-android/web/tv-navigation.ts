@@ -382,15 +382,16 @@ export function setupTvNavigation() {
             focus(target,smooth);
             if(!repeat&&document.activeElement===target&&target!==active)feedback(false);
         };
-        // Live TV is a long, grouped channel list. Keep the remote inside its
-        // simple path (navigation → search → channels) instead of letting the
-        // global spatial scorer jump back to header actions or filters.
+        // Keep TV browsing predictable: navigation → search → zones → channels.
         const livePage=document.querySelector<HTMLElement>(".luma-live-page");
         if(livePage&&!active.closest("dialog[open]")){
             const channelSelector=".luma-live-channel";
             const channel=active.closest<HTMLElement>(channelSelector);
+            const region=active.closest<HTMLElement>(".luma-live-region");
             const search=livePage.querySelector<HTMLInputElement>(".luma-live-search input");
             const firstChannel=()=>livePage.querySelector<HTMLElement>(channelSelector);
+            const selectedRegion=()=>livePage.querySelector<HTMLElement>(".luma-live-region[aria-pressed=true]");
+            const regionTargets=()=>candidates(livePage,node=>node.matches(".luma-live-region"));
             const channelTargets=()=>candidates(livePage,node=>node.matches(channelSelector));
             if(channel){
                 if(direction==="up"||direction==="down"){
@@ -398,7 +399,9 @@ export function setupTvNavigation() {
                     const target=next(channelTargets(),current,direction);
                     if(target){move(target);return;}
                     if(direction==="up"){
-                        if(search)move(search);
+                        const currentRegion=selectedRegion();
+                        if(currentRegion)move(currentRegion);
+                        else if(search)move(search);
                         return;
                     }
                     const more=livePage.querySelector<HTMLButtonElement>(".luma-live-more:not(:disabled)");
@@ -413,18 +416,36 @@ export function setupTvNavigation() {
                     }
                     return;
                 }
-                if(direction==="left"||direction==="right"){
+                if(direction==="left"){
+                    const currentRegion=selectedRegion();
+                    if(currentRegion)move(currentRegion);
+                    return;
+                }
+                if(direction==="right"){
                     const target=next(channelTargets(),{node:active,rect:active.getBoundingClientRect()},direction);
                     if(target)move(target);
                     return;
                 }
+            }else if(region){
+                if(direction==="up"||direction==="down"){
+                    const target=next(regionTargets(),{node:active,rect:active.getBoundingClientRect()},direction);
+                    if(target){move(target);return;}
+                    if(direction==="up"&&search)move(search);
+                    return;
+                }
+                if(direction==="right"){
+                    const first=firstChannel();
+                    if(first)move(first);
+                    return;
+                }
+                if(direction==="left")return;
             }else if(direction==="down"){
                 if(active.closest(".prisma-nav")){
                     if(search)move(search);
                     return;
                 }
                 if(active===search){
-                    const first=firstChannel();
+                    const first=selectedRegion()||regionTargets()[0]?.node;
                     if(first)move(first);
                     return;
                 }

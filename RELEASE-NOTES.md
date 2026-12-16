@@ -1,3 +1,9 @@
+# Luma Android y TV 1.0.29
+
+- TV en vivo ahora separa los canales por zona en una guía lateral y los agrupa por categoría, con recuentos, búsqueda y navegación clara con el mando.
+- Elegir una zona lleva al primer canal de esa lista; los canales no se sintonizan al azar.
+- Nuve AIO queda disponible como conector opcional. Añade el manifiesto personal desde NuveHub para ver los servicios habilitados en tu cuenta.
+
 # Luma Android y TV 1.0.28
 
 - El reproductor sigue redirecciones HTTP 301/302/303/307/308 entre servidores, incluso cuando el CDN de video responde por HTTP después de un enlace HTTPS. Se limita el recorrido para evitar bucles y las cabeceras del proveedor se mantienen en su origen.
