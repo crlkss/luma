@@ -1,3 +1,11 @@
+# Luma 1.0.31 · Android, Android TV, Windows y Web
+
+- La sección «Para ti» puede generar una colección personalizada con la IA de Luma.
+- Comunidad, perfiles, recomendaciones, búsqueda y catálogo reciben ajustes de funcionamiento y presentación.
+- Android TV mejora la navegación de canales y episodios; se actualiza el flujo del reproductor y de grupos.
+- Luma Web incorpora ajustes para el catálogo y la lectura de fuentes multimedia.
+- Android y Android TV comparten el APK firmado; Windows y la PWA se publican como paquetes independientes.
+
 # Luma Android y TV 1.0.30
 
 - Nuve Debrid se puede conectar desde Ajustes → Fuentes con el manifiesto personal de NuveHub; usa el conector Stremio de Luma y tu configuración propia.
