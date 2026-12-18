@@ -4,12 +4,14 @@ import { enrichTvdbEpisodes, tvdbDetail } from "./tvdb";
 import type { Media } from "./types";
 import {cinemetaImdb, cinemetaArtwork as artwork, normalizeCinemeta as normalize,
   cinemetaFacets as facets, cinemetaEpisodes as episodes, genreId, stremioType, type CinemetaItem as Meta} from "./cinemeta-format";
+import {fuzzyTitleScore} from "./luma/catalog-search";
+import {catalogProgram} from "./luma/catalog-programs";
 
 const root = "https://v3-cinemeta.strem.io";
 const catalogSize = 50;
 const searchSize = 20;
 const imdbPattern = /^tt\d{7,10}$/;
-const curated = ["Historias reales", "De temporada", "K-dramas"];
+const curated = ["Historias reales", "De temporada"];
 const pending = new Map<string, Promise<unknown>>();
 
 export {cinemetaImdb} from "./cinemeta-format";
@@ -95,22 +97,32 @@ export async function cinemetaDiscovery(type: Media["type"], page: number, facet
   const collection = facet === "Mejor valoradas" ? "imdbRating" : facet === "Novedades populares" ? "year" : "top";
   const extra = collection === "year" ? `genre=${new Date().getFullYear()}` : genre ? `genre=${encodeURIComponent(genre)}` : "";
   const { metas, totalPages } = await catalog(type, collection, page, extra, catalogSize);
-  const filtered = facet === "Anime" ? metas.filter(item => /\bJapan\b/i.test(item.country || "")) : metas;
+  const filtered = facet === "Anime" ? metas.filter(item => /\bJapan\b/i.test(item.country || "")) :
+    facet === "K-dramas" ? metas.filter(item => /\b(korea|south korea|republic of korea)\b/i.test(item.country||"")) : metas;
   return { items: filtered.flatMap(item => normalize(item, type) || []), totalPages, demo: false };
 }
 
 export async function cinemetaSearch(query: string, page: number) {
   if (page > 1) return { items: [], totalPages: 1 };
-  const results = await Promise.allSettled((["movie", "tv"] as const).map(async type => {
-    const { metas } = await catalog(type, "top", 1, `search=${encodeURIComponent(query)}`, searchSize);
-    return metas.flatMap(item => normalize(item, type) || []);
+  const search=(term:string)=>Promise.allSettled((["movie", "tv"] as const).map(async type=>{
+    const {metas}=await catalog(type,"top",1,`search=${encodeURIComponent(term)}`,searchSize);
+    return metas.flatMap(item=>normalize(item,type)||[]);
   }));
-  const available = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-  if (!available.length) throw new Error("Cinemeta no pudo completar la búsqueda.");
-  const items = Array.from({length: Math.max(...available.map(result => result.length))},
-    (_, index) => available.flatMap(result => result[index] || [])).flat();
-  const folded = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  items.sort((a,b) => Number(folded(b.title) === folded(query)) - Number(folded(a.title) === folded(query)));
+  const results=await search(query);
+  const available=results.flatMap(result=>result.status==="fulfilled"?[result.value]:[]);
+  if(!available.length)throw new Error("Cinemeta no pudo completar la búsqueda.");
+  const main=available.flat();
+  const score=(media:Media)=>fuzzyTitleScore(query,[media.title,media.originalTitle]);
+  let items=main;
+  if(!main.some(media=>score(media)>=.76)){
+    const words=query.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().split(" ").filter(word=>word.length>=3);
+    const probes=words.length>1?words.slice(0,2):words.length===1&&words[0].length>=5?[words[0].slice(0,-1),words[0].slice(1)]:[];
+    const recovered=await Promise.all(probes.map(term=>search(term)));
+    items=[...items,...recovered.flatMap(rows=>rows.flatMap(result=>result.status==="fulfilled"?result.value:[]))
+      .filter(media=>score(media)>=.72)];
+  }
+  items=[...new Map(items.filter(media=>!catalogProgram(media)).map(media=>[`${media.type}:${media.imdb||media.id}`,media])).values()]
+    .sort((a,b)=>score(b)-score(a));
   // Cinemeta search returns at most 20 results per type, independent of the catalog pagination.
   return { items, totalPages: 1 };
 }

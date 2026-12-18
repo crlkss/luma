@@ -72,7 +72,9 @@ final class MobileApi {
                 if(id>0&&id<1_000_000_000&&app.sharedCatalog.status().optBoolean("tmdb")){
                     try{yield app.sharedCatalog.season(id,number);}catch(Exception unavailable){}
                 }
-                yield season(detail("tv",parts.get(2),uri),number);
+                JSONObject series=detail("tv",parts.get(2),uri);
+                if(series.optString("imdb").matches("tt[0-9]{7,10}"))yield app.catalog.season(series,number);
+                yield season(series,number);
             }
             case "title-logo" -> {
                 long id=Long.parseLong(parts.get(3));
@@ -151,14 +153,23 @@ final class MobileApi {
             }
             case "progress" -> {
                 String id=profileNamespace(query(uri,"profile","default"));
-                String bucket="progress:"+id,scope=query(uri,"scope","library"),series=query(uri,"series","");
-                if(series.isEmpty())app.store.put(bucket,scope+":"+query(uri,"key",""),null,isCloud(id));
+                String bucket="progress:"+id,series=query(uri,"series","");
+                if(series.isEmpty()){
+                    String key=query(uri,"key","");
+                    app.store.put(bucket,key,null,isCloud(id));
+                    JSONArray records=app.store.list(bucket);
+                    for(int i=0;i<records.length();i++){
+                        JSONObject item=records.getJSONObject(i);
+                        if(key.equals(item.optString("key")))
+                            app.store.put(bucket,item.optString("platform","library")+":"+key,null,isCloud(id));
+                    }
+                }
                 else {
                     JSONArray records=app.store.list(bucket);
                     for(int i=0;i<records.length();i++) {
                         JSONObject item=records.getJSONObject(i);
-                        String key=item.optString("key"), platform=item.optString("platform","library");
-                        if(key.startsWith("tv:"+series+":")&&scope.equals(platform))app.store.put(bucket,platform+":"+key,null,isCloud(id));
+                        String key=item.optString("key");
+                        if(key.startsWith("tv:"+series+":"))app.store.put(bucket,item.optString("platform","library")+":"+key,null,isCloud(id));
                     }
                 }
             }
@@ -205,6 +216,7 @@ final class MobileApi {
                 if(platform.equals(item.optString("platform"))&&type.equals(item.optString("type"))&&
                     item.optString("title").toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))samples.put(item);
             }
+            if(type.equals("tv"))samples=filteredWesternTv(samples);
             return page(page,1,samples).put("demo",true);
         } else {
             items=app.catalog.items(type.equals("movie")?"movie":"series",query,genre,(page-1)*50);
@@ -216,6 +228,7 @@ final class MobileApi {
                 .put("checked",false).put("services",new JSONArray()));
             return page(page,pages,hits).put("region","MX");
         }
+        if(type.equals("tv")&&!facet.equals("Anime")&&!facet.equals("K-dramas"))items=filteredWesternTv(items);
         return page(page,pages,items);
     }
 
@@ -232,13 +245,42 @@ final class MobileApi {
         JSONArray result=new JSONArray();
         int currentYear=Calendar.getInstance().get(Calendar.YEAR);
         List<JSONObject> sorted=new ArrayList<>();
-        for(int i=0;i<source.length();i++) if(!id.equals(source.getJSONObject(i).optString("id"))) sorted.add(source.getJSONObject(i));
+        JSONArray seedGenres=media.optJSONArray("genres");
+        boolean animeSeed="tv".equals(media.optString("type"))&&"ja".equals(media.optString("originalLanguage"))&&hasGenre(seedGenres,16);
+        boolean kDramaSeed="tv".equals(media.optString("type"))&&"ko".equals(media.optString("originalLanguage"))&&hasGenre(seedGenres,18);
+        for(int i=0;i<source.length();i++) {
+            JSONObject candidate=source.getJSONObject(i);
+            if(id.equals(candidate.optString("id"))||Catalog.editorialTv(candidate))continue;
+            if("tv".equals(media.optString("type"))&&!animeSeed&&!kDramaSeed&&!Catalog.westernTv(candidate))continue;
+            if(animeSeed&&(!"ja".equals(candidate.optString("originalLanguage"))||!hasGenre(candidate.optJSONArray("genres"),16)))continue;
+            if(kDramaSeed&&(!"ko".equals(candidate.optString("originalLanguage"))||!hasGenre(candidate.optJSONArray("genres"),18)))continue;
+            JSONArray wanted=seedGenres,offered=candidate.optJSONArray("genres");
+            boolean hasGenre=false;
+            for(int a=0;wanted!=null&&a<wanted.length();a++)for(int b=0;offered!=null&&b<offered.length();b++)
+                if(wanted.optInt(a)==offered.optInt(b)&&wanted.optInt(a)!=10763&&wanted.optInt(a)!=10764&&wanted.optInt(a)!=10767)hasGenre=true;
+            if(wanted!=null&&wanted.length()>0&&!hasGenre)continue;
+            sorted.add(candidate);
+        }
         sorted.sort(Comparator.comparingDouble((JSONObject item) -> {
             int year=item.optInt("year",1995);
             return -(item.optDouble("rating",0)+Math.max(0,1.8-(currentYear-year)*.09));
         }));
         for(int i=0;i<Math.min(sorted.size(),24);i++)result.put(sorted.get(i));
         return result;
+    }
+
+    private static JSONArray filteredWesternTv(JSONArray source) throws Exception {
+        JSONArray result=new JSONArray();
+        for(int i=0;i<source.length();i++){
+            JSONObject item=source.optJSONObject(i);
+            if(item!=null&&!Catalog.editorialTv(item)&&Catalog.westernTv(item))result.put(item);
+        }
+        return result;
+    }
+
+    private static boolean hasGenre(JSONArray genres,int id){
+        for(int i=0;genres!=null&&i<genres.length();i++)if(genres.optInt(i,-1)==id)return true;
+        return false;
     }
 
     private JSONObject detail(String type,String id,Uri uri) throws Exception {
@@ -267,23 +309,12 @@ final class MobileApi {
         }
         if(imdb.isBlank()) throw new NoSuchElementException("Los metadatos de este título necesitan su identificador de IMDb.");
         JSONObject media=app.catalog.details(new JSONObject().put("type",type).put("id",number).put("imdb",imdb));
-        JSONArray episodes=media.optJSONArray("episodes"), desktopEpisodes=new JSONArray(),seasons=new JSONArray();
-        Map<Integer,Integer> counts=new TreeMap<>();
-        for(int i=0;episodes!=null&&i<episodes.length();i++) {
-            JSONObject item=episodes.getJSONObject(i);
-            int season=item.getInt("season"), episode=item.getInt("episode");
-            counts.merge(season,1,Integer::sum);
-            desktopEpisodes.put(new JSONObject().put("season_number",season).put("episode_number",episode)
-                .put("id",season*100000L+episode).put("name",item.optString("title")).put("overview",item.optString("overview"))
-                .put("air_date",item.optString("air_date")).put("thumbnail",item.optString("thumbnail")).put("still_path",JSONObject.NULL));
-        }
-        for(var entry:counts.entrySet())seasons.put(new JSONObject().put("season_number",entry.getKey())
-            .put("episode_count",entry.getValue()).put("name",entry.getKey()==0?"Especiales":"Temporada "+entry.getKey()));
-        return media.put("episodes",desktopEpisodes).put("seasons",seasons);
+        return media;
     }
 
     private static JSONObject season(JSONObject detail,int season) throws Exception {
-        JSONArray output=new JSONArray(), episodes=detail.getJSONArray("episodes");
+        JSONArray output=new JSONArray(), episodes=detail.optJSONArray("episodes");
+        if(episodes==null)return new JSONObject().put("episodes",output);
         for(int i=0;i<episodes.length();i++)if(episodes.getJSONObject(i).optInt("season_number")==season)output.put(episodes.getJSONObject(i));
         return new JSONObject().put("episodes",output);
     }
@@ -360,8 +391,11 @@ final class MobileApi {
                     identity=new JSONObject().put("name",name).put("color",color);
                     if(body.has("avatar"))identity.put("avatar",body.getString("avatar"));
                 }else{
-                    identity=app.store.get("profiles",local);
-                    if(identity==null)throw new IllegalArgumentException("No encontramos el perfil local.");
+                    JSONObject stored=app.store.get("profiles",local);
+                    if(stored==null)throw new IllegalArgumentException("No encontramos el perfil local.");
+                    identity=new JSONObject(stored.toString()).put("name",body.optString("name",stored.optString("name")))
+                        .put("color",body.optString("color",stored.optString("color","#787878")));
+                    if(body.has("avatar")&&!body.isNull("avatar"))identity.put("avatar",body.getString("avatar"));
                 }
                 app.together.registerProfile(identity,body.getString("handle"),body.getString("pin"),
                     local.isEmpty()?null:profileNamespace(local),body.optBoolean("remember"));
@@ -453,7 +487,7 @@ final class MobileApi {
                 if(data.optString("note").isBlank()&&data.isNull("rating"))data=null;
             }
             default -> {
-                kind=route; key=body.optString("platform","library")+":"+body.getString("key");
+                kind=route; key=body.getString("key");
                 data=new JSONObject(body.toString()).put("updatedAt",java.time.Instant.now().toString());
                 data.remove("profile");
             }

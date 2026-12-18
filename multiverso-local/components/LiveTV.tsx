@@ -242,7 +242,6 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
         <button type="button" className="secondary luma-live-options-trigger" onClick={()=>setOptionsOpen(true)}>
           <SlidersHorizontal size={17}/>Opciones{(region||providerId)&&<span className="luma-live-option-count">{Number(!!region)+Number(!!providerId)}</span>}
         </button>
-        <button type="button" className="secondary" onClick={onSettings}>Configurar fuentes</button>
       </div>
     </header>
     <label className="luma-live-search"><Search size={19}/><input type="search" placeholder="Buscar canal" aria-label="Buscar canal" value={query}
@@ -261,6 +260,10 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
             <option value="">Todos los proveedores</option>{feeds.map(([id,name])=><option key={id} value={id}>{name}</option>)}
           </select></label>}
           {(region||providerId)&&<button type="button" className="secondary luma-live-clear-filters" onClick={()=>{setRegion("");setProviderId("");setLimit(48);}}>Limpiar filtros</button>}
+        </section>
+        <section className="luma-live-option-section luma-live-source-options" aria-label="Fuentes de canales">
+          <div><h3>Fuentes</h3><p>Complementos, listas y canales disponibles para tu perfil.</p></div>
+          <button type="button" className="secondary" onClick={()=>{setOptionsOpen(false);onSettings();}}>Configurar fuentes</button>
         </section>
         <section className="luma-live-option-section luma-live-import-options" aria-labelledby="luma-live-import-title">
           <h3 id="luma-live-import-title"><ListVideo size={17}/> Importar canales</h3>
@@ -307,7 +310,7 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
           <div className="luma-live-channels">{entries.map(channel=>{
             const key=channel.provider.id+":"+channel.id;
             return <button type="button" key={key} onFocus={()=>revealChannelsOnFocus(channel)} onClick={()=>void tune(channel)} aria-busy={playing===key}
-              aria-pressed={tuned===key} className="luma-live-channel">
+              aria-pressed={tuned===key} className="luma-live-channel" data-live-channel={key}>
               <span className="luma-live-logo">{channel.logo?<img src={channel.logo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
                 onError={event=>{event.currentTarget.hidden=true;}}/>:null}<Tv size={22}/></span>
               <span className="luma-live-channel-copy"><strong>{channel.name}</strong><small>{channel.channelNumber?`Canal ${channel.channelNumber} · `:""}{channel.provider.name}</small></span>

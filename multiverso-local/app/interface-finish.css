@@ -462,6 +462,39 @@
   display: grid; gap: 6px; max-height: min(42dvh,330px);
   overflow: auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px;
 }
+
+.episode-picker-window,
+.episode-window-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 42px;
+  margin: 8px 0;
+  padding: 9px 14px;
+  border: 1px solid #ffffff1c;
+  border-radius: 12px;
+  background: #ffffff08;
+  color: #c9c9ce;
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+.episode-picker-window:hover,
+.episode-window-control:hover,
+.episode-picker-window:focus-visible,
+.episode-window-control:focus-visible {
+  border-color: #ffffff55;
+  background: #ffffff12;
+  color: #fff;
+}
+.episode-picker-window:active,
+.episode-window-control:active { transform: scale(.99); }
+@media (prefers-reduced-motion: reduce) {
+  .episode-picker-window,.episode-window-control { transition: none; }
+}
 .cinema-player :is(.cinema-settings,.native-side) .episode-picker-item {
   display: grid; grid-template-columns: minmax(56px,25%) minmax(0,1fr) 16px;
   align-items: center; gap: 11px; text-align: left; width: 100%; height: auto;

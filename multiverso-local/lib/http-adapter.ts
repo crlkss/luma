@@ -6,6 +6,7 @@ export interface ProviderLookup {
   year?:number;
   alternateTitles?:string[];
   imdb?:string;
+  tmdbId?:number;
   season?:number;
   episode?:number;
   absolute?:number;

@@ -20,6 +20,7 @@
 .result-art img,.result-art .empty-art { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; }
 .result-title { display: block; padding: 4px 0; font-weight: 700; text-align: left; min-height: 36px; }
 .general-results small { display: block; color: #c2c3d1; }
+.general-results .result-genres { color: #f0f0f0; opacity: .72; font-size: 11px; letter-spacing: .01em; }
 .result-services { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .result-services > * { padding: 5px 8px; border-radius: 6px; background: #ffffff16; font-size: 12px; }
 .result-services button { min-height: 40px; }

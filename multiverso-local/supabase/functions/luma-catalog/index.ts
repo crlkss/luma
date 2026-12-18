@@ -4,6 +4,7 @@ const tvdbRoute = /^(?:search\/remoteid\/tt\d{7,10}|(?:series|movies)\/[1-9]\d{0
 const parameters = new Set([
   "language","page","query","region","watch_region","sort_by","include_image_language","append_to_response",
   "with_watch_providers","with_watch_monetization_types","with_genres","with_companies","with_keywords",
+  "without_genres",
   "with_original_language","with_origin_country","vote_count.gte","vote_average.gte","first_air_date.lte",
   "first_air_date.gte","primary_release_date.lte","primary_release_date.gte","release_date.lte","release_date.gte",
   "year","first_air_date_year",
@@ -13,6 +14,16 @@ const pending = new Map<string,Promise<string>>();
 const quota = new Map<string,{until:number;count:number}>();
 let tvdbToken: {until:number;value:Promise<string>} | undefined;
 let tmdbHealth: {until:number;value:Promise<boolean>} | undefined;
+
+const liveTvGenres=new Set([10763,10764,10767]);
+const liveFormat=/^(?:talk[ -]?show|reality(?:[ -]?tv)?|game[ -]?show|news|livestream|live tv|awards? show|special event|variety show|variety)$/i;
+const liveShowTitle=/(?:^|\b)(?:the tonight show(?: starring)?(?: jimmy fallon| jay leno)?|the late show(?: with stephen colbert)?|late night with (?:seth meyers|jimmy fallon)|the late late show(?: with (?:james corden|craig ferguson))?|jimmy fallon|jimmy kimmel live|the daily show|last week tonight|real time with bill maher|the view|the talk|the graham norton show|the kelly clarkson show|the jennifer hudson show|the drew barrymore show|good morning america|today show|saturday night live|conan|ellen|la resistencia|el hormiguero|la revuelta|late motiv|running man|knowing bros|men on a mission|i live alone|2 days(?: &| and) 1 night|weekly idol|you quiz on the block|amazing saturday|radio star|hangout with yoo|the return of superman|new journey to the west|sixth sense|i can see your voice|the manager|omniscient interfering view|my little old boy|music bank|inkigayo|show! music core|m countdown|king of masked singer)(?:\b|$)/i;
+function isLiveFormat(item:any,isTv:boolean){
+  if(!isTv)return false;
+  const genres=Array.isArray(item?.genre_ids)?item.genre_ids:Array.isArray(item?.genres)?item.genres:[];
+  if(genres.some((genre:any)=>liveTvGenres.has(Number(genre))||typeof genre==="string"&&liveFormat.test(genre.trim())))return true;
+  return liveShowTitle.test(`${item?.name||item?.title||""} ${item?.original_name||item?.original_title||""}`.trim());
+}
 
 function tmdbReady(token:string|undefined,key:string|undefined) {
   if(!token&&!key)return Promise.resolve(false);
@@ -116,7 +127,8 @@ Deno.serve(async request => {
       const rows=parsed.results||parsed.metas;
       if(Array.isArray(rows)){
         const clean=rows.filter((item: {adult?:boolean;genres?:string[];media_type?:string})=>
-          !item?.adult&&!item?.genres?.includes("Adult")&&item?.media_type!=="person");
+          !item?.adult&&!item?.genres?.includes("Adult")&&item?.media_type!=="person"&&
+          !isLiveFormat(item,source==="tmdb"?path.endsWith("/tv")||path==="search/tv"||path==="search/multi"&&item?.media_type==="tv":path.includes("/series/")));
         if(parsed.results)parsed.results=clean;else parsed.metas=clean;
       }
       if(parsed.adult||parsed.meta?.adult||parsed.meta?.genres?.includes("Adult"))throw Error("404");

@@ -3,6 +3,14 @@ import fs from "node:fs/promises";
 const endpoint = "https://simmoxdguvnigzulgpbf.supabase.co/functions/v1/luma-catalog";
 const watchProviders = {netflix:"8",disney:"337",prime:"119",hbo:"1899|1825",paramount:"531"};
 const seed = JSON.parse(await fs.readFile(new URL("../multiverso-local/media-library/index.json",import.meta.url),"utf8"));
+const liveTvGenres=new Set([10763,10764,10767]);
+const liveFormats=/^(?:talk[ -]?show|reality(?:[ -]?tv)?|game[ -]?show|news|livestream|live tv|awards? show|special event|variety show|variety)$/i;
+const liveShowTitle=/(?:^|\b)(?:the tonight show(?: starring)?(?: jimmy fallon| jay leno)?|the late show(?: with stephen colbert)?|late night with (?:seth meyers|jimmy fallon)|the late late show(?: with (?:james corden|craig ferguson))?|jimmy fallon|jimmy kimmel live|the daily show|last week tonight|real time with bill maher|the view|the talk|the graham norton show|the kelly clarkson show|the jennifer hudson show|the drew barrymore show|good morning america|today show|saturday night live|conan|ellen|la resistencia|el hormiguero|la revuelta|late motiv|running man|knowing bros|men on a mission|i live alone|2 days(?: &| and) 1 night|weekly idol|you quiz on the block|amazing saturday|radio star|hangout with yoo|the return of superman|new journey to the west|sixth sense|i can see your voice|the manager|omniscient interfering view|my little old boy|music bank|inkigayo|show! music core|m countdown|king of masked singer)(?:\b|$)/i;
+const isProgram=(row,type)=>type==="tv"&&(
+  (row.genre_ids||row.genres||[]).some(genre=>liveTvGenres.has(Number(typeof genre==="object"?genre?.id:genre)))||
+  (row.genres||[]).some(genre=>typeof genre==="string"&&liveFormats.test(genre.trim()))||
+  liveShowTitle.test(`${row.name||row.title||""} ${row.original_name||row.original_title||""}`.trim())
+);
 
 const read = async (path, params = {}) => {
   const url = new URL(endpoint);
@@ -30,7 +38,7 @@ const safely = async (request, fallback) => {
 
 export async function catalogSnapshot() {
   const keys = [...new Set(Object.keys(seed.titles).map(key => key.split(":").slice(0,2).join(":")))];
-  const library = await Promise.all(keys.map(async key => {
+  const library = (await Promise.all(keys.map(async key => {
     const [type,id] = key.split(":");
     const [record,season] = await Promise.all([
       safely(read(`${type}/${id}`,{append_to_response:"external_ids"}),null),
@@ -44,7 +52,7 @@ export async function catalogSnapshot() {
     return {...media(record,type),
       episodes:season?.episodes?.map(({id,name,episode_number,season_number,overview,still_path,air_date,runtime}) =>
         ({id,name,episode_number,season_number,overview,still_path,air_date,runtime}))};
-  }));
+  }))).filter(row=>row&&!isProgram(row,row.type));
 
   const platformLists = await Promise.all(Object.entries(watchProviders).flatMap(([platform,ids]) =>
     ["movie","tv"].flatMap(type => ["popularity.desc","vote_average.desc"].map(async sort => {
@@ -52,7 +60,7 @@ export async function catalogSnapshot() {
       const result = await safely(read(`discover/${type}`,{watch_region:"MX",with_watch_providers:ids,
         with_watch_monetization_types:"flatrate|ads",sort_by:sort,
         ...(sort==="vote_average.desc"?{"vote_count.gte":"180"}:{})}),{results:[]});
-      return [key,result.results.filter(row=>!row.adult).map(row=>media(row,type,platform))];
+      return [key,result.results.filter(row=>!row.adult&&!isProgram(row,type)).map(row=>media(row,type,platform))];
     }))));
   return {library,platforms:Object.fromEntries(platformLists)};
 }

@@ -52,7 +52,9 @@ function streamFor(value:string,channel:LiveChannel,base?:string):Source|undefin
   const url=liveHttps(value,base);
   if(!url)return;
   const kind=/\.m3u8$/i.test(url.pathname)?"hls":/\.mpd$/i.test(url.pathname)?"dash":"http";
-  return {id:"live:"+channel.id,name:channel.name,kind,url:url.href,provider:channel.provider.name,priority:5};
+  const unknownContainer=kind==="http"&&!/\.(?:mp4|m4v|mov|webm|mkv)$/i.test(url.pathname);
+  return {id:"live:"+channel.id,name:channel.name,kind,url:url.href,provider:channel.provider.name,priority:5,
+    webPlayback:unknownContainer?"probe-matroska":undefined};
 }
 export function parseLivePlaylist(text:string,base?:string):LiveChannel[]{
   if(!/^\s*#EXTM3U\b/.test(text)||text.length>3_000_000||/^#EXT-X-/m.test(text))return [];

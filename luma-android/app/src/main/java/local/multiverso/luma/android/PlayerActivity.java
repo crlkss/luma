@@ -242,7 +242,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             JSONObject row=rows.optJSONObject(i);
             if(row==null)continue;
             boolean torrentRow="torrent".equals(row.optString("kind"));
-            Uri uri=torrentRow?TorrentPlayback.uri(row):Uri.parse(Catalog.artwork(row.optString("url")));
+            Uri uri=torrentRow?TorrentPlayback.uri(row):Uri.parse(Catalog.playbackUrl(row.optString("url")));
             if(uri==null||!isPlayableUri(uri))continue;
             String address=uri.toString();
             Integer existing=positions.get(address);
@@ -785,7 +785,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private boolean isPlayableUri(Uri uri) {
         if(uri==null)return false;
-        if("https".equals(uri.getScheme())||"content".equals(uri.getScheme()))return true;
+        if("https".equals(uri.getScheme())||"http".equals(uri.getScheme())||"content".equals(uri.getScheme()))return true;
         if("luma-p2p".equals(uri.getScheme()))return uri.getHost()!=null&&uri.getHost().matches("[0-9a-f]{40}");
         if(!"file".equals(uri.getScheme())||uri.getPath()==null)return false;
         try{
@@ -1440,7 +1440,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             if(playbackFacts!=null)progress.put("playback",playbackFacts);
             finalProgress=progress;
             boolean cloud=app.together.connected()&&activeProfile.equals(app.together.profile());
-            String bucket="progress:"+activeProfile, id=platform+":"+key;
+            String bucket="progress:"+activeProfile, id=key;
             String payload=progress.toString();
             app.writes.execute(()->{
                 try{

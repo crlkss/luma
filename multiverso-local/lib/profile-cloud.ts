@@ -200,7 +200,7 @@ async function addProfile(link: Link | undefined, body: Record<string, unknown>)
   if (localId && (cloudProfileFlags(localId).cloud || importedProfile(localId))) throw new Error("Este perfil ya está en el grupo.");
   const local = localId && (await list<Profile>("profiles")).find(profile => profile.id === localId);
   if (localId && !local) throw new Error("El perfil local ya no está disponible.");
-  const profile = profileInput.parse(local || body);
+  const profile = profileInput.parse(local ? { ...local, ...body } : body);
   const id = randomUUID();
   const handle = body.handle === undefined && link ? undefined : loginName.parse(body.handle);
   const pin = handle ? newPin.parse(body.pin) : pinInput.parse(body.pin ?? "");

@@ -3,7 +3,8 @@ BEGIN;
 CREATE TABLE prisma_private.community_profiles (
   profile_id uuid PRIMARY KEY REFERENCES prisma_private.profiles ON DELETE CASCADE,
   visible boolean NOT NULL DEFAULT false,
-  list_public boolean NOT NULL DEFAULT false
+  list_public boolean NOT NULL DEFAULT false,
+  bio text CHECK (bio IS NULL OR length(bio) <= 160)
 );
 CREATE TABLE prisma_private.community_follows (
   follower uuid REFERENCES prisma_private.community_profiles ON DELETE CASCADE,
@@ -81,6 +82,8 @@ BEGIN
     INSERT INTO prisma_private.community_profiles(profile_id) VALUES(actor) ON CONFLICT DO NOTHING;
     UPDATE prisma_private.community_profiles SET visible=CASE WHEN jsonb_typeof(request->'visible')='boolean'
       THEN (request->>'visible')::boolean ELSE visible END WHERE profile_id=actor;
+    UPDATE prisma_private.community_profiles SET bio=nullif(left(btrim(coalesce(request->>'bio','')),160),'')
+      WHERE profile_id=actor AND request ? 'bio';
     IF jsonb_typeof(request->'listPublic')='boolean' THEN
       UPDATE prisma_private.community_profiles SET list_public=visible AND (request->>'listPublic')::boolean WHERE profile_id=actor;
     END IF;
@@ -138,23 +141,24 @@ BEGIN
 
   IF operation='people' THEN
     SELECT coalesce(jsonb_agg(to_jsonb(match)),'[]') INTO items FROM (
-      SELECT p.id, left(p.profile->>'name',40) AS name,p.login_name AS "loginName",p.profile->>'color' AS color
+      SELECT p.id, left(p.profile->>'name',40) AS name,p.login_name AS "loginName",p.profile->>'color' AS color,
+        CASE WHEN length(p.profile->>'avatar')<=20000 THEN p.profile->>'avatar' END AS avatar,member.bio
       FROM prisma_private.community_profiles member JOIN prisma_private.profiles p ON p.id=member.profile_id
       WHERE member.visible AND p.id<>actor AND (query_text='' OR strpos(p.login_name,query_text)>0 OR strpos(lower(p.profile->>'name'),query_text)>0)
         AND (direction IS DISTINCT FROM 'followers' OR EXISTS(SELECT FROM prisma_private.community_follows f WHERE f.follower=p.id AND f.followed=target))
         AND (direction IS DISTINCT FROM 'following' OR EXISTS(SELECT FROM prisma_private.community_follows f WHERE f.follower=target AND f.followed=p.id))
         AND (direction IS NULL OR EXISTS(SELECT FROM prisma_private.community_profiles cp WHERE cp.profile_id=target AND cp.visible))
-      ORDER BY p.login_name LIMIT 30
+      ORDER BY CASE WHEN p.login_name=query_text THEN 0 WHEN left(p.login_name,length(query_text))=query_text THEN 1 ELSE 2 END,p.login_name LIMIT 30
     ) match;
     RETURN jsonb_build_object('community',jsonb_build_object('people',items));
   END IF;
   IF operation='profile' THEN
     SELECT jsonb_strip_nulls(jsonb_build_object('id',p.id,'name',left(p.profile->>'name',40),'loginName',p.login_name,
-      'color',p.profile->>'color','avatar',CASE WHEN length(p.profile->>'avatar')<=64000 THEN p.profile->>'avatar' END,
+      'color',p.profile->>'color','avatar',CASE WHEN length(p.profile->>'avatar')<=64000 THEN p.profile->>'avatar' END,'bio',member.bio,
       'isFollowing',EXISTS(SELECT FROM prisma_private.community_follows f WHERE f.follower=actor AND f.followed=p.id),
       'followers',(SELECT count(*) FROM prisma_private.community_follows f JOIN prisma_private.community_profiles visible ON visible.profile_id=f.follower AND visible.visible WHERE f.followed=p.id),
       'following',(SELECT count(*) FROM prisma_private.community_follows f JOIN prisma_private.community_profiles visible ON visible.profile_id=f.followed AND visible.visible WHERE f.follower=p.id),
-      'watchlist',CASE WHEN member.list_public THEN (
+      'watchlist',CASE WHEN member.list_public OR p.id=actor THEN (
         SELECT coalesce(jsonb_agg(clean ORDER BY authored_at DESC, id),'[]') FROM (
           SELECT prisma_private.community_media(doc.data::jsonb) AS clean, doc.authored_at, doc.id
           FROM prisma_private.documents doc
@@ -175,7 +179,8 @@ BEGIN
     SELECT coalesce(jsonb_agg(to_jsonb(row) ORDER BY row."createdAt" DESC),'[]') INTO items FROM (
       SELECT post.id, post.body AS text, post.media, post.created_at AS "createdAt",
         jsonb_strip_nulls(jsonb_build_object('id',p.id,'name',left(p.profile->>'name',40),'loginName',p.login_name,
-          'color',p.profile->>'color','avatar',CASE WHEN length(p.profile->>'avatar')<=20000 THEN p.profile->>'avatar' END)) AS author,
+          'color',p.profile->>'color','avatar',CASE WHEN length(p.profile->>'avatar')<=20000 THEN p.profile->>'avatar' END,
+          'bio',member.bio)) AS author,
         (SELECT count(*) FROM prisma_private.community_likes l JOIN prisma_private.community_profiles likers ON likers.profile_id=l.author AND likers.visible WHERE l.post=post.id) AS likes,
         EXISTS(SELECT FROM prisma_private.community_likes WHERE post=post.id AND author=actor) AS liked,
         (SELECT count(*) FROM prisma_private.community_posts reply JOIN prisma_private.community_profiles writers ON writers.profile_id=reply.author AND writers.visible WHERE reply.parent=post.id) AS replies
@@ -190,7 +195,7 @@ BEGIN
     ) row;
   END IF;
   RETURN jsonb_build_object('community',jsonb_strip_nulls(jsonb_build_object(
-    'visible',coalesce(own.visible,false),'listPublic',coalesce(own.list_public,false),'posts',items,'person',person)));
+    'visible',coalesce(own.visible,false),'listPublic',coalesce(own.list_public,false),'bio',own.bio,'posts',items,'person',person)));
 END
 $community$;
 

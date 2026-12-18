@@ -1,4 +1,5 @@
 import type {Media, Platform} from "./types";
+export {searchGenreCategories} from "./luma/catalog-search";
 
 export type HomeDiscoveryCategory = {id:string;type:Media["type"];facet:string;title:string;limit?:number};
 export const homeDiscoveryCategories = [

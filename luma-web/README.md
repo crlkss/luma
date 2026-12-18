@@ -23,9 +23,47 @@ Nuvio, el reproductor Media3 y los conectores de red local requieren una app
 nativa. El modo sin conexión abre la interfaz y permite acceder a datos locales.
 Ver videos, consultar el catálogo en vivo o sincronizar requiere conexión.
 
+La PWA no actúa como proxy de video para fuentes externas. Safari reproduce
+directamente los enlaces compatibles sin pedir permiso CORS; para que Luma lea
+un MKV y lo adapte dentro del navegador, el servidor de esa fuente debe permitir
+el origen exacto de Luma por CORS, admitir `Range` y devolver `206` con
+`Content-Range` visible para JavaScript. Si el servidor usa autenticación,
+también debe aceptar la solicitud previa del navegador. Todos los saltos de
+redirección deben terminar en HTTPS con un certificado TLS válido. Un servidor
+que no permita esas operaciones debe habilitar acceso para Luma o entregar un
+enlace de reproducción compatible; la PWA no puede corregir un certificado,
+añadir cabeceras al servidor remoto ni saltarse sus reglas.
+
+Para un reproductor que remultiplexa MKV, el origen debe responder con el
+`Access-Control-Allow-Origin` del sitio de Luma; permitir `GET`, `HEAD` y
+`OPTIONS`; aceptar `Range` y, si el enlace lo usa, `Authorization` y las demás
+cabeceras declaradas; además de exponer `Content-Range`, `Accept-Ranges`,
+`Content-Length`, `Content-Encoding` y `ETag`. El `GET` por rango debe responder
+`206 Partial Content` con un `Content-Range` correcto. Estas cabeceras tienen
+que estar presentes también en la respuesta final tras una redirección.
+
+**Copiar diagnóstico** registra el origen (sin la ruta ni los tokens), HTTPS,
+redirecciones observables, estado y TTFB, lectura de rangos, primer fotograma y
+tiempos de espera. Safari en iPhone no expone a la página detalles del
+certificado ni métricas de red móvil; un error `fetch` aislado tampoco permite
+distinguir CORS de TLS, DNS o conectividad. En ese caso hay que comprobar la
+URL desde el iPhone y revisar los registros del servidor de origen.
+
 Los perfiles locales se guardan en el navegador. La opción **Iniciar sesión**
 usa el mismo servicio de perfiles que Android y Desktop. El PIN nunca se guarda
 en la PWA. En un navegador compartido, cierra la aplicación al terminar.
+
+Para Primer Latino, los MP4 identificados se entregan directamente al elemento
+`video` de Safari: la PWA no fuerza una lectura CORS ni remultiplexa un MP4
+innecesariamente. Si el complemento devuelve un enlace sin extensión, Safari
+lo intenta primero como reproducción nativa y Luma registra si el servidor
+entregó datos, metadatos o un error. Si el complemento entrega una URL HTTP, se
+prueba el mismo host por HTTPS para evitar contenido mixto; el evento
+`HTTP-INTENTO-HTTPS` lo deja visible en **Copiar diagnóstico**. Un enlace MKV
+solo se puede adaptar dentro de la PWA cuando el servidor autoriza por CORS la
+lectura de bytes y rangos. La web no puede convertir una URL de HTTP a HTTPS si
+el servidor no ofrece TLS, corregir el certificado remoto ni adjuntar a un
+elemento nativo cabeceras privadas que Safari no permite configurar.
 
 ## Compilar y probar
 

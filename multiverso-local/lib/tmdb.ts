@@ -7,6 +7,9 @@ import {seasonalCollection} from "./home-discovery";
 import {completeEpisodeText, needsEpisodeText} from "./episode-metadata";
 import {enrichTvdbEpisodes, catalogHasTvdb} from "./tvdb";
 import {cinemetaDetail, cinemetaDiscovery, cinemetaImdb, cinemetaLegacyId, cinemetaLogo, cinemetaRelated, cinemetaSearch, cinemetaSeason} from "./cinemeta";
+import {fuzzyTitleScore,genreSearchCategories} from "./luma/catalog-search";
+import {catalogProgram,isWesternTv,wantsWesternTv,westernTvCountries} from "./luma/catalog-programs";
+import {recommendationGenreAffinity} from "./recommendations";
 const names: Record<Platform, RegExp> = {
   netflix: /^Netflix(?: Standard with Ads)?$/i,
   disney: /^Disney(?: Plus|\+)(?: Standard with Ads)?$/i,
@@ -76,6 +79,7 @@ export function normalize(
 ): Media {
   return {
     id: x.id,
+    tmdbId:x.id,
     type,
     title: x.title || x.name || x.original_title || x.original_name,
     overview: x.overview,
@@ -114,23 +118,30 @@ async function searchTitles(type: "tv" | "movie" | "multi", query: string, page:
     throw failure?.reason || new Error("No se pudo buscar en TMDB");
   }
 
-  const key = searchKey(query);
-  const matches = new Map<string, {media: any; exact: boolean}>();
-  for (const response of available) {
-    for (const item of response.results || []) {
-      const kind = type === "multi" ? item.media_type : type;
-      if (kind !== "movie" && kind !== "tv") continue;
-      const id = `${kind}:${item.id}`;
-      const exact = [item.title, item.name, item.original_title, item.original_name]
-        .some(title => typeof title === "string" && searchKey(title) === key);
-      const previous = matches.get(id);
-      if (previous) previous.exact ||= exact;
-      else matches.set(id, {media: {...item, media_type: kind}, exact});
-    }
+  const matches=new Map<string,any>();
+  const add=(rows:any[])=>{for(const item of rows||[]){
+    const kind=type==="multi"?item.media_type:type;
+    if(kind==="movie"||kind==="tv")matches.set(`${kind}:${item.id}`,{...item,media_type:kind});
+  }};
+  available.forEach(response=>add(response.results));
+  const score=(item:any)=>fuzzyTitleScore(query,[item.title,item.name,item.original_title,item.original_name]);
+  // TMDB does not reliably correct misspellings. If its first pass has no
+  // close title, query useful words separately and rank their merged results.
+  if(page===1&&![...matches.values()].some(item=>score(item)>=.76)){
+    const words=searchKey(query).split(" ").filter(word=>word.length>=3);
+    const probes=words.length>1?words.slice(0,2):words.length===1&&words[0].length>=5?
+      [...new Set([words[0].slice(0,-1),words[0].slice(1)])]:[];
+    const recovered=await Promise.allSettled(probes.map(async probe=>{
+      const responses=await Promise.allSettled(["es-MX","en-US"].map(language=>tmdb(`search/${type}`,{query:probe,page:"1",include_adult:"false",language})));
+      return responses.flatMap(result=>result.status==="fulfilled"?result.value.results||[]:[]);
+    }));
+    recovered.forEach(result=>{if(result.status==="fulfilled")add(result.value);});
   }
-
+  const ranked=[...matches.values()].map(media=>({media,score:score(media)}))
+    .filter(item=>!catalogProgram(normalize(item.media,item.media.media_type)))
+    .sort((a,b)=>b.score-a.score);
   return {
-    results: [...matches.values()].sort((a, b) => Number(b.exact) - Number(a.exact)).map(x => x.media),
+    results: ranked.filter(item=>item.score>=.68).map(item=>item.media),
     totalPages: Math.min(500, Math.max(...available.map(result => result.total_pages || 0))),
   };
 }
@@ -170,7 +181,7 @@ export async function catalog(
       );
       matches.push(...(batch.filter(Boolean) as Media[]));
     }
-    return { items: matches, demo: false, totalPages: result.totalPages };
+    return { items: matches.filter(item=>!catalogProgram(item)), demo: false, totalPages: result.totalPages };
   }
   const extras: Record<string, string> = {};
   const companies: Record<string, string> = {
@@ -221,7 +232,7 @@ export async function catalog(
     items: data.results.filter((x:any)=>!x.adult).map((x: any) => ({
       ...normalize(x, type, platform),
       brands: companies[facet] ? [facet] : [],
-    })),
+    })).filter((item:Media)=>!catalogProgram(item)),
     demo: false,
     totalPages: Math.min(data.total_pages,500),
   };
@@ -239,6 +250,9 @@ function discoveryFilters(type: Media["type"], facet: string){
     Suspenso: type === "tv" ? "9648" : "53",
     Terror: type === "tv" ? "9648" : "27",
     "Ciencia ficción": type === "tv" ? "10765" : "878",
+    Historia:"36", Música:"10402", Guerra:type==="tv"?"10768":"10752", "Guerra y política":"10768",
+    Western:"37", Infantil:"10762",
+    Telenovela:"10766",
   };
   if(facet==="Historias reales")extras.with_keywords="9672";
   if(facet==="De temporada"){
@@ -251,6 +265,7 @@ function discoveryFilters(type: Media["type"], facet: string){
   if (facet === "K-dramas") {
     extras.with_origin_country = "KR";
     extras.with_original_language = "ko";
+    extras.with_genres = "18";
   }
   if (facet === "Anime") extras.with_original_language = "ja";
   if (facet === "Anime") extras.with_genres = "16";
@@ -262,7 +277,10 @@ function discoveryFilters(type: Media["type"], facet: string){
   return extras;
 }
 export async function discoverCatalog(type: Media["type"], page: number, facet="") {
-  if(!await catalogHasTmdb())return cinemetaDiscovery(type,page,facet).catch(error=>{
+  const westernTv=type==="tv"&&wantsWesternTv(facet);
+  if(!await catalogHasTmdb())return cinemetaDiscovery(type,page,facet).then(result=>({
+    ...result,items:result.items.filter(item=>!westernTv||isWesternTv(item)),
+  })).catch(error=>{
     if(facet||page!==1)throw error;
     return {items:demo.filter(media=>media.type===type),totalPages:1,demo:true};
   });
@@ -279,9 +297,11 @@ export async function discoverCatalog(type: Media["type"], page: number, facet="
     page:String(page),
     [type==="tv"?"first_air_date.lte":"primary_release_date.lte"]:new Date().toISOString().slice(0,10),
     ...discoveryFilters(type,facet),
+    ...(westernTv?{with_origin_country:westernTvCountries}:{}),
   },3600);
   return {
-    items:data.results.filter((item:any)=>!item.adult).map((item:any)=>normalize(item,type)),
+    items:data.results.filter((item:any)=>!item.adult).map((item:any)=>normalize(item,type))
+      .filter((item:Media)=>!catalogProgram(item)&&(!westernTv||isWesternTv(item))),
     totalPages:Math.min(data.total_pages,500),
     demo:false,
   };
@@ -290,9 +310,11 @@ export async function relatedTitles(type:Media["type"],id:number):Promise<Media[
   const imdb=cinemetaImdb(id);
   if(imdb)return cinemetaRelated(type,imdb);
   if(!await catalogHasTmdb())return [];
-  const {results}=await tmdb(`${type}/${id}/recommendations`);
-  return Array.isArray(results)?results.filter(item=>item.adult===false&&item.poster_path)
-    .map(item=>normalize(item,type)):[];
+  const [seed,response]=await Promise.all([tmdb(`${type}/${id}`),tmdb(`${type}/${id}/recommendations`)]);
+  const source=normalize(seed,type);
+  return Array.isArray(response.results)?response.results.filter((item:any)=>item.adult===false&&item.poster_path)
+    .map((item:any)=>normalize(item,type)).filter((item:Media)=>!catalogProgram(item)&&recommendationGenreAffinity(source,item)>0)
+    .sort((a:Media,b:Media)=>recommendationGenreAffinity(source,b)-recommendationGenreAffinity(source,a)).slice(0,40):[];
 }
 
 export async function detail(type: "tv" | "movie", id: number, savedImdb?:string, title?:string) {
@@ -313,6 +335,14 @@ export async function detail(type: "tv" | "movie", id: number, savedImdb?:string
 }
 
 export async function searchCatalog(query: string, page: number, region = "MX") {
+  const genreCategories=genreSearchCategories(query);
+  if(genreCategories.length){
+    const groups=await Promise.all(genreCategories.map(async category=>{
+      const result=await discoverCatalog(category.type,page,category.facet);
+      return {items:result.items.map((media:Media)=>({media,checked:false,services:[]})),totalPages:result.totalPages};
+    }));
+    return {items:groups.flatMap(group=>group.items),totalPages:Math.max(page,...groups.map(group=>group.totalPages)),region};
+  }
   if(!await catalogHasTmdb()){
     const term=searchKey(query);
     const sample=page===1&&term&&searchKey(playbackExample.title).includes(term)?[playbackExample]:[];
@@ -320,7 +350,7 @@ export async function searchCatalog(query: string, page: number, region = "MX") 
       if(sample.length)return {items:[],totalPages:1};
       throw error;
     });
-    const items=[...sample,...remote.items].map(media=>({media,checked:false,services:[]}));
+    const items=[...sample,...remote.items].filter(media=>!catalogProgram(media)).map(media=>({media,checked:false,services:[]}));
     return {items,totalPages:remote.totalPages,region};
   }
   const aliasQuery = page === 1 && /^(little women|las hermanas)$/i.test(query);
@@ -335,11 +365,13 @@ export async function searchCatalog(query: string, page: number, region = "MX") 
   const items=[];
   for(let i=0;i<candidates.length;i+=5){
     const batch=await Promise.all(candidates.slice(i,i+5).map(async(x:any)=>{
+      const media=normalize(x,x.media_type);
+      if(catalogProgram(media))return null;
       const availability=await tmdb(`${x.media_type}/${x.id}/watch/providers`).catch(()=>null);
       const providers=availability?.results?.[region];
       const options:[string,any[]][]=[["Suscripción",providers?.flatrate||[]],["Con anuncios",providers?.ads||[]],["Gratis",providers?.free||[]],["Renta",providers?.rent||[]],["Compra",providers?.buy||[]]];
       return {
-        media:normalize(x,x.media_type), checked:availability!==null,
+        media, checked:availability!==null,
         originalTitle:x.original_name||x.original_title,
         link: typeof providers?.link==="string"&&providers.link.startsWith("https://www.themoviedb.org/") ? providers.link : undefined,
         services:options.flatMap(([mode,list])=>list.map(service=>({
@@ -348,7 +380,7 @@ export async function searchCatalog(query: string, page: number, region = "MX") 
         }))),
       };
     }));
-    items.push(...batch);
+    items.push(...batch.filter(Boolean));
   }
   return {items,totalPages:main.totalPages,region};
 }

@@ -138,6 +138,8 @@ export function browserSources(fetcher:typeof fetch) {
     const primer=isPrimer(config,url);
     let requiresHeaders=0, insecure=0;
     const sources=entries.flatMap((stream:any,index:number)=>{
+      const streamUrl=typeof stream?.url==="string"?stream.url:"";
+      const upgradedHttp=primer&&/^http:\/\//i.test(streamUrl);
       const address=httpsUrl(stream?.url)||(primer?primerMediaUrl(stream?.url):undefined);
       if(!address){
         if(typeof stream?.url==="string"&&stream.url.startsWith("http://"))insecure++;
@@ -162,12 +164,13 @@ export function browserSources(fetcher:typeof fetch) {
       if(webRequestHeaders&&(format==="hls"||format==="dash")){requiresHeaders++;return [];}
       const knownNative=/\.(mp4|m4v|mov)$/i.test(address.pathname)||/\.(mp4|m4v|mov)$/i.test(filename||"")||mime==="video/mp4";
       const webPlayback=format==="hls"||format==="dash"?undefined:matroska||mime==="video/x-matroska"||mime==="video/matroska"?"matroska":
-        (webRequestHeaders||nuve&&!knownNative||primer||multiAudio)?"probe-matroska":undefined;
+        (webRequestHeaders||nuve&&!knownNative||primer&&!knownNative||multiAudio||!format&&!knownNative)?"probe-matroska":undefined;
       if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const edition=[name,filename,stream.resolution,stream.quality].filter(value=>typeof value==="string"||typeof value==="number").join(" ");
       const quality=Number(edition.match(/(?:^|[^\d])(480|720|1080|1440|2160)(?:p\d{0,2}\b|\b)/i)?.[1])||(/\b(?:4K|UHD)\b/i.test(edition)?2160:undefined);
       return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:primer?"Primer Latino":config.name,
-        providerId:config.id,priority:config.priority,quality,filename,webPlayback,webRequestHeaders,subtitles:subtitleList(stream.subtitles),
+        providerId:config.id,priority:config.priority,quality,filename,webPlayback,webRequestHeaders,
+        webUrlUpgraded:upgradedHttp||undefined,subtitles:subtitleList(stream.subtitles),
         availability:"direct"} satisfies Source];
     });
     const skipped=[

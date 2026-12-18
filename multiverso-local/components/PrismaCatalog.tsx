@@ -8,6 +8,7 @@ import {Artwork} from "./Primitives";
 import CoverTitle,{logoFor} from "./experiences/CoverTitle";
 import {touchWeb} from "./CatalogMotion";
 import {catalogProgram} from "@/lib/luma/catalog-programs";
+import {mediaGenreLabels} from "@/lib/luma/catalog-search";
 
 const resizeTmdb=(src:string,width:string)=>src.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)\//,(_,base)=>base+width+"/");
 
@@ -252,13 +253,15 @@ const Poster=memo(function Poster({media, onOpen}: {media: Media; onOpen: (media
   const {ref,ready,load}=useTvPoster(television);
   const phone=touchWeb();
   const art=television||phone?resizeTmdb(original,"w342"):original;
-  return <button ref={ref} className="prisma-poster" onFocus={television?load:undefined} onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}`}>
+  const genres=mediaGenreLabels(media);
+  return <button ref={ref} className="prisma-poster" onFocus={television?load:undefined} onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}${genres.length?`, ${genres.join(", ")}`:""}`}>
     {ready&&<Artwork src={art}/>}
     <span className="prisma-poster-title">{media.title}</span>
     {!television&&!phone&&<span className="prisma-poster-overlay" aria-hidden="true">
       <span className="prisma-poster-open"><Info size={23}/></span>
       <strong>{media.title}</strong>
       <small>{[media.year,media.rating>0?`★ ${media.rating.toFixed(1)}`:null].filter(Boolean).join(" · ")}</small>
+      {!!genres.length&&<small className="prisma-poster-genres">{genres.join(" · ")}</small>}
     </span>}
   </button>;
 });
@@ -438,7 +441,8 @@ export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inici
   return <main className="prisma-grid-page">
     <button type="button" className="prisma-category-back" onClick={onBack}><ChevronLeft size={16}/> {backLabel}</button>
     <header className="prisma-grid-heading"><h1>{category.title}</h1></header>
-    <PosterGrid items={shelf.items.slice(0,category.limit)} onOpen={onOpen} ranked={!!category.limit}/>
+    <PosterGrid items={shelf.items.slice(0,category.limit)} onOpen={onOpen} ranked={!!category.limit}
+      onNearEnd={category.type==="tv"&&!category.limit&&shelf.page<shelf.totalPages&&!shelf.loading?()=>void load():undefined}/>
     {shelf.page>0&&!shelf.items.length&&<p className="prisma-catalog-status">No hay títulos en esta categoría.</p>}
     <CatalogContinuation more={shelf.page<shelf.totalPages&&shelf.items.length<(category.limit??Infinity)} loading={!!shelf.loading} error={shelf.error}
       load={()=>void load()} page={shelf.page}/>
@@ -502,17 +506,17 @@ export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscov
   </>;
 }
 
-export function PosterGrid({items,onOpen,availability,ranked=false}: {
+export function PosterGrid({items,onOpen,availability,ranked=false,onNearEnd}: {
   items: Media[];
   onOpen:(media: Media)=>void;
-  availability?: Map<string,string>;ranked?:boolean;
+  availability?: Map<string,string>;ranked?:boolean;onNearEnd?:()=>void;
 }) {
   const openPoster=usePosterAction(onOpen);
   return <ul className="prisma-poster-grid">
     {items.filter(item=>!catalogProgram(item)).map((media,index)=>{
       const key=mediaKey(media);
       const link=availability?.get(key);
-      return <li key={key} className={ranked?"ranked-poster":undefined}>
+      return <li key={key} className={ranked?"ranked-poster":undefined} onFocus={onNearEnd&&index>=items.length-8?onNearEnd:undefined}>
         {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}
         <Poster media={media} onOpen={openPoster}/>
         {link&&<a className="prisma-poster-availability" href={link} target="_blank" rel="noreferrer"

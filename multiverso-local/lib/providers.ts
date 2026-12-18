@@ -94,7 +94,7 @@ export function rankSources(sources:Source[],maxQuality=2160,preferredLanguage?:
 }
 
 async function searchTitles(q:ResolveRequest){
-  const id=q.key.split(":")[1];
+  const id=String(q.tmdbId??q.key.split(":")[1]);
   const fallback=q.title||q.imdb||q.key;
   if(!q.preferredLanguage||!/^\d{1,10}$/.test(id)||Number(id)>=1e10)return {original:fallback,localized:fallback};
   const locale=q.preferredLanguage==="es-419"?"es-MX":q.preferredLanguage;
@@ -167,7 +167,7 @@ export class StremioProvider implements Provider {
     },3600,false);
     const type = q.type === "tv" ? "series" : "movie";
     const suffix = q.type === "tv" ? `:${q.season}:${q.episode}` : "";
-    const tmdb = q.key.split(":")[1];
+    const tmdb = String(q.tmdbId??q.key.split(":")[1]);
     const streamResource = manifest.resources?.find((resource:any)=>resource?.name==="stream");
     const prefixes = [...(manifest.idPrefixes||[]), ...(streamResource?.idPrefixes||[])];
     const seriesIds = [q.imdb, prefixes.includes("tmdb:") && /^\d+$/.test(tmdb) && `tmdb:${tmdb}`]
@@ -583,7 +583,7 @@ export class ConfiguredProvider implements Provider {
 export async function resolveSources(q: ResolveRequest, onPartial?: (result: {sources: Source[]; errors: {provider:string;message:string}[]}) => void, signal?:AbortSignal) {
   const started=performance.now();
   if(q.type==="tv"&&q.season!==undefined&&q.episode!==undefined){
-    const id=Number(q.key.split(":")[1]);
+    const id=Number(q.tmdbId??q.key.split(":")[1]);
     const current=knownEpisodeNumbering(id,q.season,q.episode);
     const numbering:NonNullable<ResolveRequest["numbering"]>={current,pending:loadEpisodeNumbering(id,q.season,q.episode)};
     void numbering.pending.then(value=>{if(value){
@@ -603,7 +603,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
     const sources=rankSources([...lists.values()].flat().filter(source=>{
       if(q.type!=="tv"||q.season===undefined||q.episode===undefined)return true;
       const names=[source.name,source.filename||""];
-      if(names.some(name=>conflictsWithSeries(name,Number(q.key.split(":")[1]),q.season)))return false;
+      if(names.some(name=>conflictsWithSeries(name,Number(q.tmdbId??q.key.split(":")[1]),q.season)))return false;
       if(source.filename&&matchesEpisodeFile(source.filename,q.season,q.episode,q.numbering?.current))return true;
       return !names.some(name=>explicitlyWrongEpisode(name,q.season,q.episode,q.numbering?.current));
     }).map(source=>{

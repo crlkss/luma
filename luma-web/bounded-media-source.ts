@@ -27,38 +27,73 @@ export class WebMediaReadError extends Error {
 
 export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:(code:string,detail?:string)=>void,
   requestHeaders?:Record<string,string>){
-  const credentials:RequestInit={credentials:"omit",cache:"no-store",redirect:requestHeaders?"error":"follow"};
+  // Redirects are common for signed CDN links. Fetch follows them while the
+  // browser applies its normal CORS and Authorization-header rules.
+  const sourceUrl=new URL(original);
+  if(sourceUrl.protocol!=="https:")throw new WebMediaReadError("La fuente no usa HTTPS y Safari la bloquea en la web.");
+  const credentials:RequestInit={credentials:"omit",cache:"no-store",redirect:"follow"};
   const controller=new AbortController();
   const abort=()=>controller.abort(signal.reason);
   signal.addEventListener("abort",abort,{once:true});
   if(signal.aborted)abort();
+  const origin=(value:string)=>{
+    try{const url=new URL(value);return `${url.protocol}//${url.host}`;}catch{return "origen desconocido";}
+  };
+  diagnose?.("HTTPS-ORIGEN",`${origin(original)} · contexto seguro ${window.isSecureContext?"sí":"no"}`);
   let first:Promise<{total:number;bytes:Uint8Array}>|undefined;
   let effective=original;
   let reportedRange=false;
   let head: {url:string;metadata:Promise<{length:number;etag:string|null}|undefined>}|undefined;
 
+  function requestSignal(timeoutMs:number){
+    const request=new AbortController();let timedOut=false;
+    const cancel=()=>request.abort(controller.signal.reason);
+    controller.signal.addEventListener("abort",cancel,{once:true});
+    const timer=setTimeout(()=>{timedOut=true;request.abort(new DOMException("Tiempo de espera agotado","TimeoutError"));},timeoutMs);
+    return {signal:request.signal,timedOut:()=>timedOut,dispose:()=>{
+      clearTimeout(timer);controller.signal.removeEventListener("abort",cancel);
+    }};
+  }
+
   async function readLength(url:string){
-    const response=await fetch(url,{
-      ...credentials,method:"HEAD",headers:requestHeaders,signal:controller.signal,
-    });
-    const length=byteLength(response.headers.get("Content-Length"));
-    const encoding=response.headers.get("Content-Encoding");
-    diagnose?.("HTTP-HEAD",String(response.status));
-    if(response.status===200&&length&&(!response.url||response.url===url)&&(!encoding||encoding==="identity"))
-      return {length,etag:response.headers.get("ETag")};
+    const request=requestSignal(8000),started=performance.now();
+    try{
+      const response=await fetch(url,{...credentials,method:"HEAD",headers:requestHeaders,signal:request.signal});
+      const elapsed=Math.round(performance.now()-started);
+      if(response.redirected)diagnose?.("HTTP-REDIRECCION",`${elapsed} ms · ${origin(url)} → ${origin(response.url)}`);
+      diagnose?.("HTTP-HEAD",`${response.status} · ${elapsed} ms`);
+      if(new URL(response.url||url).protocol!=="https:"){
+        diagnose?.("HTTPS-DESCENDIDO",origin(response.url||url));
+        return;
+      }
+      const length=byteLength(response.headers.get("Content-Length"));
+      const encoding=response.headers.get("Content-Encoding");
+      if(response.status===200&&length&&(!encoding||encoding==="identity"))
+        return {length,etag:response.headers.get("ETag")};
+    }catch(error){
+      if(controller.signal.aborted)throw controller.signal.reason;
+      diagnose?.(request.timedOut()?"HTTP-HEAD-TIEMPO-AGOTADO":"HTTP-HEAD-BLOQUEADO",
+        `${Math.round(performance.now()-started)} ms · ${request.timedOut()?"sin respuesta a tiempo":"el navegador no expone si fue CORS, TLS o red"}`);
+    }finally{request.dispose();}
   }
 
   async function range(start:number,end:number){
     for(let attempt=0;;attempt++){
+      const requestedUrl=effective,started=performance.now(),request=requestSignal(15000);
       try{
-        const response=await fetch(effective,{
+        const response=await fetch(requestedUrl,{
           ...credentials,headers:{...requestHeaders,Range:`bytes=${start}-${end-1}`},
-          signal:controller.signal,
-        }).catch(error=>{
-          if(!controller.signal.aborted)diagnose?.("HTTP-SIN-RESPUESTA",requestHeaders?
-            "Solicitud con cabeceras · CORS, conexión o redirección":"CORS, conexión, TLS o redirección bloqueada");
-          throw error;
+          signal:request.signal,
         });
+        const ttfb=Math.round(performance.now()-started);
+        if(response.redirected)diagnose?.("HTTP-REDIRECCION",`${ttfb} ms · ${origin(requestedUrl)} → ${origin(response.url)}`);
+        if(new URL(response.url||requestedUrl).protocol!=="https:"){
+          diagnose?.("HTTPS-DESCENDIDO",`${ttfb} ms · destino final inseguro`);
+          void response.body?.cancel().catch(()=>{});
+          throw new WebMediaReadError("La fuente redirigió a HTTP; la web exige una ruta HTTPS válida.");
+        }
+        const finalHost=origin(response.url||requestedUrl);
+        diagnose?.("HTTP-RESPUESTA",`${response.status} · TTFB ${ttfb} ms${finalHost!==origin(requestedUrl)?` · ${origin(requestedUrl)} → ${finalHost}`:""}`);
         const mime=(response.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase();
         const type=nativeType(mime);
         if(!reportedRange||response.status!==206){
@@ -114,13 +149,24 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
             bytes.set(value,offset);offset+=value.length;
           }
         }finally{void body.cancel().catch(()=>{});}
+        diagnose?.("HTTP-TRAMO-LEIDO",`${bytes.length} bytes · ${Math.round(performance.now()-started)} ms`);
         effective=resolvedUrl;
         return {total:length!,bytes};
       }catch(error){
         if(controller.signal.aborted)throw controller.signal.reason;
-        if(attempt||!(error instanceof TypeError))throw error;
+        if(request.timedOut()){
+          diagnose?.("HTTP-TIEMPO-AGOTADO",`${Math.round(performance.now()-started)} ms · rango ${start}-${end-1}`);
+          throw new TypeError("La red tardó demasiado en entregar el video.");
+        }
+        if(error instanceof WebMediaReadError)throw error;
+        if(error instanceof TypeError){
+          diagnose?.("HTTP-ACCESO-BLOQUEADO",`${Math.round(performance.now()-started)} ms · fetch no expone si fue CORS, TLS, DNS o red`);
+        }
+        // Retry once only when a previously resolved CDN redirect stopped
+        // working. Retrying the same failed URL just doubles CORS/TLS latency.
+        if(attempt||!(error instanceof TypeError)||requestedUrl===original)throw error;
         effective=original;
-      }
+      }finally{request.dispose();}
     }
   }
 

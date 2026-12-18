@@ -31,6 +31,9 @@
   color: inherit; background: #19191c; border: 1px solid #39393f; border-radius: 11px; }
 .luma-live-import-options { padding-top: 18px; border-top: 1px solid #2d2d32; }
 .luma-live-import-options > h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; }
+.luma-live-source-options { grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-top: 17px; border-top: 1px solid #2d2d32; }
+.luma-live-source-options h3 { margin: 0; font-size: 16px; }
+.luma-live-source-options p { margin: 5px 0 0; color: #a8a8b0; font-size: 13px; }
 .luma-live-import-options form { display: flex; flex-wrap: wrap; gap: 8px; }
 .luma-live-import-options input:not([type=file]) { flex: 1 1 230px; }
 .luma-live-clear-filters { justify-self: start; }
@@ -109,6 +112,7 @@
 .luma-tv .luma-live-channel:focus .luma-live-logo,
 .luma-tv .luma-live-channel:focus .luma-live-logo img { background: #d8d8dc; }
 .luma-tv .luma-live-options { width: min(620px, 76vw); }
+.luma-tv .luma-live-source-options button { min-height: 52px; }
 .luma-tv .luma-live-options :is(button,select,input):focus { outline: 3px solid #eee; outline-offset: 3px; }
 @media (max-width: 720px) {
   .luma-live-page > header { align-items: flex-start; flex-direction: column; gap: 13px; }
@@ -122,6 +126,7 @@
   .luma-live-region { flex: 0 0 auto; min-height: 40px; padding: 7px 10px; }
   .luma-live-options { width: calc(100vw - 24px); max-height: 88dvh; border-radius: 17px; }
   .luma-live-options-body { max-height: calc(88dvh - 76px); padding: 17px 17px 20px; }
+  .luma-live-source-options { grid-template-columns: minmax(0,1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   .luma-live-region,.luma-live-channel { transition: none; }

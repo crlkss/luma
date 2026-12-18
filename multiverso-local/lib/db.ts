@@ -49,11 +49,11 @@ export function deleteProfile(id:string){
  }
 }
 
-export function deleteProgress(profile:string,scope:string,key:string){
+export function deleteProgress(profile:string,_scope:string,key:string){
  const namespace=`progress:${profile}`;
- db().prepare(`DELETE FROM documents WHERE namespace=? AND (
-   id=? OR (id=? AND COALESCE(json_extract(data,'$.platform'),json_extract(data,'$.media.platform'),'library')=?)
- )`).run(namespace,`${scope}:${key}`,key,scope);
+  db().prepare(`DELETE FROM documents WHERE namespace=? AND (
+   id=? OR json_extract(data,'$.key')=?
+ )`).run(namespace,key,key);
 }
 
 export function deleteSeriesProgress(profile:string,id:number){

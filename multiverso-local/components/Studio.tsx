@@ -23,7 +23,7 @@ import RecommendationShelves from "./RecommendationShelves";
 import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,revealDetail,touchWeb} from "./CatalogMotion";
 import {ContinuePreview,DetailPreview} from "./PrismaPreview";
-import {homeDiscoveryCategories,platformCollections} from "@/lib/home-discovery";
+import {homeDiscoveryCategories,platformCollections,searchGenreCategories} from "@/lib/home-discovery";
 import { lazy, startTransition, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {flushSync} from "react-dom";
 import {
@@ -225,6 +225,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const [prioritySaving,setPrioritySaving]=useState<Set<string>>(()=>new Set());
   const pendingPriorities=useRef(new Set<string>());
   const settingsBody=useRef<HTMLDivElement>(null);
+  const liveReturnPosition=useRef<{top:number;key:string}|null>(null);
   const setupPending=useRef(false);
   const [setupGuide,setSetupGuide]=useState(false);
   const [platform, setPlatform] = useState<Platform | null>(null),
@@ -239,6 +240,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     [details, setDetails] = useState<Media | null>(null),
     [season, setSeason] = useState(1),
     [episodes, setEpisodes] = useState<Episode[]>([]),
+    [episodeWindowStart,setEpisodeWindowStart]=useState(0),
     [episodesLoading, setEpisodesLoading] = useState(false),
     [episodeError,setEpisodeError]=useState(""),
     [sourceList, setSourceList] = useState<Source[]>([]),
@@ -452,7 +454,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           Number.isFinite(item.media.id)&&["movie","tv"].includes(item.media.type)&&typeof item.media.title==="string"&&
           Number.isFinite(item.seconds)&&item.seconds>=0&&Number.isFinite(item.duration)&&item.duration>=0)
         .sort((a:Progress,b:Progress)=>String(a.updatedAt||"").localeCompare(String(b.updatedAt||"")));
-      setProgress([...new Map<string,Progress>(savedProgress.map((p:Progress)=>[`${p.platform||p.media.platform||"library"}:${p.key}`,p])).values()]
+      setProgress([...new Map<string,Progress>(savedProgress.map((p:Progress)=>[p.key,p])).values()]
         .sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||""))));
     } catch (e) {
       if(version===stateVersion.current){
@@ -657,6 +659,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     let checkedSeasons=Date.now();
     const controller=new AbortController();
     setEpisodes([]);
+    setEpisodeWindowStart(0);
     setEpisodesLoading(true);
     setEpisodeError("");
     function refresh(){
@@ -1047,7 +1050,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   }
   async function saveProfile(value:Profile,credentials?:{handle:string;pin:string;remember:boolean}){
     if(credentials){
-      const result=await familyRequest("add",{...value,...credentials});
+      const legacyDefault=profiles.find(item=>item.id==="default"&&item.name==="Mi perfil"&&!item.avatar&&!item.cloud);
+      const migrateLocal=!profiles.some(item=>item.cloud)?legacyDefault?.id:undefined;
+      const result=await familyRequest("add",{...value,...credentials,...(migrateLocal?{localId:migrateLocal}:{})});
       if(!result.selected)throw new Error("No se pudo guardar el perfil.");
       if(result.profiles)setProfiles(result.profiles);
       setFamilyLinked(true);
@@ -1121,6 +1126,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   }
   function playLiveChannel(channel:LiveChannel,sources:Source[]){
     const digest=Array.from(channel.provider.id+":"+channel.id).reduce((hash,character)=>(Math.imul(hash,31)+character.charCodeAt(0))>>>0,7);
+    liveReturnPosition.current={top:window.scrollY,key:channel.provider.id+":"+channel.id};
     setWatchingParty(undefined);
     setPlaying({media:{id:9_100_000_000_000+digest,live:true,type:"movie",title:channel.name,overview:"",poster:channel.logo||"",backdrop:"",year:"",rating:0,
       liveChannel:channel.type?{providerId:channel.provider.id,providerName:channel.provider.name,channelId:channel.id,channelType:channel.type}:undefined},
@@ -1201,8 +1207,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     return media.platform??(globalSearch?undefined:platform??undefined);
   }
   function detailProgress(media:Media){
-    return latestByTitle(progress.filter(record=>record.seconds>0&&mediaKey(record.media)===mediaKey(media)
-      &&(record.platform||record.media.platform||"library")===(detailPlaybackPlatform(media)??"library")))[0];
+    return latestByTitle(progress.filter(record=>record.seconds>0&&mediaKey(record.media)===mediaKey(media)))[0];
   }
   function playDetail(media:Media){
     if(media.type!=="tv"||detailProgress(media))return resolve(media);
@@ -1382,8 +1387,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         <GlobalSearch compact open={open} close={()=>setGlobalSearch(false)} explore={<div className="search-explore">
           <section aria-label="Explorar géneros">
             <h2>Explorar géneros</h2>
-            <div className="search-genres">{homeDiscoveryCategories.filter(category=>
-              ["twists","anime","kdrama","thriller","scifi","mystery"].includes(category.id)).map(category=>
+            <div className="search-genres">{searchGenreCategories.map(category=>
               <button type="button" key={category.id} onClick={()=>{
                 changePlatform(null,true);
                 setHomeCategory({category,shelf:{items:[],page:0,totalPages:1},fromSearch:true});
@@ -1411,7 +1415,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               key={platform}
               platform={platform}
               demo={isDemo}
-              progress={progress.filter(p=>(p.platform||p.media.platform)===platform)}
+              progress={progress}
               resume={playHistory}
               search={search}
               setSearch={setSearch}
@@ -2195,7 +2199,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                       options={(details.seasons?.length?details.seasons:[{season_number:1,name:"Temporada 1"}])
                         .map(item=>({value:item.season_number,label:item.name||`Temporada ${item.season_number}`}))}/>
                   </div>
-                  {episodes.map((ep) => (
+                  {episodeWindowStart>0&&<button type="button" className="episode-window-control"
+                    onClick={()=>setEpisodeWindowStart(Math.max(0,episodeWindowStart-40))}>Mostrar episodios anteriores</button>}
+                  {episodes.slice(episodeWindowStart,episodeWindowStart+40).map((ep) => (
                     <div className="social-episode-row" key={ep.id}>
                     <button
                       className="episode"
@@ -2218,7 +2224,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                       <div>
                         <strong>{ep.name}</strong>
                         <p>{ep.overview}</p>
-                        {(()=>{const record=progress.find(p=>p.key===mediaKey(details,season,ep.episode_number)&&(p.platform||p.media.platform)===(platform||details.platform));return record?<span className="episode-progress">{isFinished(record,"tv")?"Visto":`Continuar en ${clockTime(record.seconds)} / ${clockTime(record.duration)}`}<progress max={record.duration} value={record.seconds} aria-label={`Progreso del episodio ${ep.episode_number}`}/></span>:null;})()}
+                        {(()=>{const record=progress.find(p=>p.key===mediaKey(details,season,ep.episode_number));return record?<span className="episode-progress">{isFinished(record,"tv")?"Visto":`Continuar en ${clockTime(record.seconds)} / ${clockTime(record.duration)}`}<progress max={record.duration} value={record.seconds} aria-label={`Progreso del episodio ${ep.episode_number}`}/></span>:null;})()}
                       </div>
                       {partyDraft===mediaKey(details)?<UsersRound size={18}/>:<Play size={18}/>}
                     </button>
@@ -2233,6 +2239,10 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                         }}><span aria-hidden="true"><Send size={16}/><UsersRound size={17}/></span></button>}
                     </div>
                   ))}
+                  {episodeWindowStart+40<episodes.length&&<button type="button" className="episode-window-control"
+                    onClick={()=>setEpisodeWindowStart(Math.min(Math.max(0,episodes.length-40),episodeWindowStart+40))}>
+                    Mostrar siguientes episodios · {episodes.length-episodeWindowStart-40} restantes
+                  </button>}
                   {episodesLoading&&<p role="status" className="muted">Cargando episodios…</p>}
                   {episodeError&&!episodesLoading&&<p role="alert" className="muted">{episodeError}</p>}
                   {!episodes.length && !episodesLoading && !episodeError && (
@@ -2299,11 +2309,11 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           sources={playing.sources}
           profile={profile}
           episodeProgress={playing.media.type==="tv"?progress.filter(record=>
-            mediaKey(record.media)===mediaKey(playing.media)&&(record.platform||record.media.platform||"library")===(playing.media.platform??"library")):undefined}
+            mediaKey(record.media)===mediaKey(playing.media)):undefined}
           playKey={playing.key}
           resume={(()=>{if(activeParty?.playKey===playing.key)return Math.max(0,activeParty.seconds);
-            if(playing.startAt!==undefined)return playing.startAt;if(playing.restart)return 0;const record=progress.find(p=>p.key===playing.key&&(p.platform||p.media.platform||"library")===(playing.media.platform??"library"));return record && !isFinished(record,playing.media.type) ? record.seconds : 0;})()}
-          onProgress={(record)=>setProgress(prev=>[record,...prev.filter(p=>!(p.key===record.key&&(p.platform||p.media.platform||"library")===(record.platform||record.media.platform||"library")))])}
+            if(playing.startAt!==undefined)return playing.startAt;if(playing.restart)return 0;const record=progress.find(p=>p.key===playing.key);return record && !isFinished(record,playing.media.type) ? record.seconds : 0;})()}
+          onProgress={(record)=>setProgress(prev=>[record,...prev.filter(p=>p.key!==record.key)])}
           onClose={() => {
             resolveVersion.current++;
             resolveSearch.current?.abort();
@@ -2315,6 +2325,16 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             }
             setWatchingParty(undefined);
             setPlaying(null);
+            if(playing.media.live){
+              const returnTo=liveReturnPosition.current;
+              liveReturnPosition.current=null;
+              if(returnTo)window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{
+                window.scrollTo({top:returnTo.top,behavior:"instant"});
+                const channel=[...document.querySelectorAll<HTMLElement>("[data-live-channel]")]
+                  .find(element=>element.dataset.liveChannel===returnTo.key);
+                channel?.focus({preventScroll:true});
+              }));
+            }
           }}
         />
         </Suspense>

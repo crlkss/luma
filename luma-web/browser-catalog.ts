@@ -1,7 +1,8 @@
 import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCinemeta,stremioType,type CinemetaItem} from "@/lib/cinemeta-format";
 import type {Media} from "@/lib/types";
 import {catalogProgram} from "@/lib/luma/catalog-programs";
-import {gatewayRead} from "@/lib/catalog-gateway";
+import {fuzzyTitleScore,genreSearchCategories} from "@/lib/luma/catalog-search";
+import {gatewayRead,gatewayStatus} from "@/lib/catalog-gateway";
 
 type Snapshot = {library:Media[];platforms:Record<string,Media[]>};
 const endpoint = "https://v3-cinemeta.strem.io/";
@@ -66,37 +67,57 @@ export function browserCatalog(fetcher:typeof fetch) {
     if (!value && !local && !seen)throw Error("No se encontró la ficha del título.");
     return {value,local,seen};
   }
+  async function discovery(type:Media["type"],page:number,facet:string,signal:AbortSignal){
+    const genre=cinemetaFacets[facet];
+    const selected=facet==="Mejor valoradas"?"imdbRating":facet==="Novedades populares"?"year":"top";
+    if(["Historias reales","De temporada"].includes(facet))return {items:[],totalPages:1,demo:false};
+    const extra=[selected==="year"?"genre="+new Date().getFullYear():genre?`genre=${encodeURIComponent(genre)}`:"",page>1?`skip=${(page-1)*50}`:""].filter(Boolean).join("&");
+    const metas=await list(type,selected,extra,signal);
+    const filtered=facet==="Anime"?metas.filter(item=>/\bJapan\b/i.test(item.country||"")):
+      facet==="K-dramas"?metas.filter(item=>/\b(korea|south korea|republic of korea)\b/i.test(item.country||"")):metas;
+    const items=rows(filtered,type).filter(item=>!catalogProgram(item));
+    return {items,totalPages:metas.length>=50?page+1:page,demo:false};
+  }
   return {
     async library(){return (await readSnapshot()).library;},
     clear(){cached.clear();snapshot=undefined;},
-    async discovery(type:Media["type"],page:number,facet:string,signal:AbortSignal) {
-      const genre = cinemetaFacets[facet];
-      const selected=facet==="Mejor valoradas"?"imdbRating":facet==="Novedades populares"?"year":"top";
-      if(["Historias reales","De temporada","K-dramas"].includes(facet))return {items:[],totalPages:1,demo:false};
-      const extra=[selected==="year"?"genre="+new Date().getFullYear():genre?`genre=${encodeURIComponent(genre)}`:"",page>1?`skip=${(page-1)*50}`:""].filter(Boolean).join("&");
-      const metas=await list(type,selected,extra,signal);
-      const items=rows(facet==="Anime"?metas.filter(item=>/\bJapan\b/i.test(item.country||"")):metas,type);
-      return {items,totalPages:metas.length>=50?page+1:page,demo:false};
-    },
+    discovery,
     async platform(platform:string,type:Media["type"],page:number,facet:string,query:string){
       const sort=facet==="Mejor valoradas"?"vote_average.desc":"popularity.desc";
       const supported=["","Inicio","Mejor valoradas","Popular","Novedades populares","Series","Películas","Todas","Todos"];
       const {platforms}=await readSnapshot();
       const data=platforms[`${platform}:${type}:${sort}`]||[];
       const items=page===1&&supported.includes(facet)?
-        data.filter(item=>!catalogProgram(item)&&(!query||normalize(item.title).includes(normalize(query)))):[];
+        data.filter(item=>!catalogProgram(item)&&(!query||fuzzyTitleScore(query,[item.title,item.originalTitle])>=.7)):[];
       return {items,totalPages:1,demo:false};
     },
     async search(query:string,page:number,signal:AbortSignal) {
-      if (page>1||query.trim().length<2) return {items:[],totalPages:1};
+      if(query.trim().length<2)return {items:[],totalPages:1};
+      const genreCategories=genreSearchCategories(query);
+      if(genreCategories.length){
+        const groups=await Promise.all(genreCategories.map(category=>discovery(category.type,page,category.facet,signal)));
+        return {items:groups.flatMap(group=>group.items),totalPages:Math.max(1,...groups.map(group=>group.totalPages))};
+      }
+      if(page>1)return {items:[],totalPages:1};
       const local=(await readSnapshot().catch(()=>({library:[]}))).library
-        .filter(item=>normalize(item.title+" "+(item.originalTitle||"")).includes(normalize(query)));
-      const replies=await Promise.allSettled((["movie","tv"] as const).map(async type=>
-        rows(await list(type,"top",`search=${encodeURIComponent(query)}`,signal),type)));
+        .filter(item=>fuzzyTitleScore(query,[item.title,item.originalTitle])>=.7);
+      const searchTerm=(term:string)=>Promise.allSettled((["movie","tv"] as const).map(async type=>
+        rows(await list(type,"top",`search=${encodeURIComponent(term)}`,signal),type)));
+      const replies=await searchTerm(query);
       if(replies.every(reply=>reply.status==="rejected")&&!local.length)throw Error("No hay conexión con el catálogo.");
-      const items=replies.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]);
+      let items=replies.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]);
+      const matchScore=(item:Media)=>fuzzyTitleScore(query,[item.title,item.originalTitle]);
+      if(!items.some(item=>matchScore(item)>=.76)){
+        const words=normalize(query).split(/\s+/).filter(word=>word.length>=3);
+        const probes=words.length>1?words.slice(0,2):words.length===1&&words[0].length>=5?[words[0].slice(0,-1),words[0].slice(1)]:[];
+        const recovered=await Promise.all(probes.map(term=>searchTerm(term)));
+        items=[...items,...recovered.flatMap(group=>group.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]))
+          .filter(item=>matchScore(item)>=.72)];
+      }
       const imdb=new Set(local.map(item=>item.imdb).filter(Boolean));
-      return {items:[...local,...items.filter(item=>!imdb.has(item.imdb))],totalPages:1};
+      const unique=[...new Map([...local,...items.filter(item=>!imdb.has(item.imdb))]
+        .filter(item=>!catalogProgram(item)).map(item=>[`${item.type}:${item.imdb||item.id}`,item])).values()];
+      return {items:unique.sort((a,b)=>matchScore(b)-matchScore(a)),totalPages:1};
     },
     async related(type:Media["type"],id:number,params:URLSearchParams,signal:AbortSignal){
       const {value}=await lookup(type,id,params,signal);

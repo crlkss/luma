@@ -216,6 +216,7 @@ html:has(.prisma-app) { scrollbar-width: none; }
 }
 .prisma-poster-overlay strong { line-height: 1.15; }
 .prisma-poster-overlay small { color: #e0dfe7; }
+.prisma-poster-overlay .prisma-poster-genres { max-width: 100%; opacity: .78; font-size: 11px; line-height: 1.3; }
 .prisma-poster-open { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff; color: #151518; }
 .prisma-poster:is(:hover,:focus-visible) .prisma-poster-overlay { opacity: 1; transform: none; }
 .prisma-poster:is(:hover,:focus-visible) .prisma-poster-title { opacity: 0; }
@@ -568,7 +569,7 @@ html:has(.prisma-app) { scrollbar-width: none; }
 .search-explore { padding: clamp(28px,5vh,55px) var(--prisma-gutter) 30px; }
 .search-explore .prisma-shelf { padding-inline: 0; margin-top: clamp(32px,5vh,56px); }
 .search-explore > section > h2 { margin: 0 0 15px; font-size: clamp(19px,1.7vw,25px); }
-.search-genres { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.search-genres { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; max-height: min(42vh,360px); overflow-y: auto; overscroll-behavior: contain; padding: 1px 4px 4px 1px; scrollbar-color: #555 transparent; }
 .search-genres button {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   min-height: 59px; padding: 10px clamp(12px,2vw,22px); text-align: left;
@@ -576,7 +577,7 @@ html:has(.prisma-app) { scrollbar-width: none; }
 }
 .search-genres button:hover { background: #2c2d34; border-color: #ffffff46; }
 .search-genres svg { opacity: .7; flex-shrink: 0; }
-@media (max-width: 620px) { .search-genres { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 620px) { .search-genres { grid-template-columns: repeat(2,minmax(0,1fr)); max-height: min(36vh,280px); } }
 @media (prefers-reduced-motion: no-preference) {
   .prisma-search .search-field::after { transition: opacity 140ms ease,clip-path 260ms cubic-bezier(.2,.75,.24,1); }
   .search-genres button { transition: background-color 150ms ease, border-color 150ms ease; }

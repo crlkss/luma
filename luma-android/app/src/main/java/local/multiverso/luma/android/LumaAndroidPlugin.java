@@ -147,7 +147,11 @@ public final class LumaAndroidPlugin extends Plugin {
                     boolean p2p="torrent".equals(candidate.optString("kind"));
                     Uri torrent=p2p?TorrentPlayback.uri(candidate):null;
                     if(p2p&&torrent!=null) candidate.put("url",torrent.toString());
-                    else if(Catalog.artwork(candidate.optString("url")).isBlank())continue;
+                    else {
+                        String mediaUrl=Catalog.playbackUrl(candidate.optString("url"));
+                        if(mediaUrl.isBlank())continue;
+                        candidate.put("url",mediaUrl);
+                    }
                     if(preferredId.equals(candidate.optString("id")))preferred=candidate;
                     if(playable.length()<25)playable.put(candidate);
                 }

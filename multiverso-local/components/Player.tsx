@@ -290,6 +290,14 @@ export default function Player({
       diagnosisId.current||=crypto.randomUUID().slice(0,8);
       const provider=(source.provider||"").replace(/https?:\/\/\S+/gi,"").replace(/[\r\n]/g," ").slice(0,60);
       recordDiagnosis("INTENTO",`${provider} · ${source.kind}${source.quality?` · ${source.quality}p`:""}`);
+      let mediaOrigin="origen desconocido";
+      try{const address=new URL(source.url,location.href);mediaOrigin=`${address.protocol}//${address.host}`;}catch{}
+      const connection=(navigator as Navigator&{connection?:{effectiveType?:string;rtt?:number;downlink?:number;saveData?:boolean}}).connection;
+      const network=connection?[connection.effectiveType,connection.rtt!==undefined?`RTT ${connection.rtt} ms`:"",
+        connection.downlink!==undefined?`${connection.downlink} Mbps`:"",connection.saveData?"ahorro de datos":""]
+        .filter(Boolean).join(" · ")||"API disponible":"Safari no expone métricas de red";
+      recordDiagnosis("ENTORNO",`app ${location.origin} · contexto seguro ${isSecureContext?"sí":"no"} · fuente ${mediaOrigin} · ${network}`);
+      if(source.webUrlUpgraded)recordDiagnosis("HTTP-INTENTO-HTTPS","El complemento entregó HTTP; Luma intentó HTTPS en el mismo host para evitar contenido mixto.");
     }
     async function init(){
       try{
@@ -302,7 +310,15 @@ export default function Player({
         const path=new URL(src,location.href).pathname.toLowerCase();
         const nativeHls=(source.kind==="hls"||path.endsWith(".m3u8")||!!source.webPlayback)&&!!element.canPlayType("application/vnd.apple.mpegurl")
           &&document.documentElement.classList.contains("luma-web");
-        const type=path==="/api/playback/manifest"||(source.kind==="hls"||path.endsWith(".m3u8"))?"application/x-mpegURL":(source.kind==="dash"||path.endsWith(".mpd"))?"application/dash+xml":(path.endsWith(".webm")||source.filename?.toLowerCase().endsWith(".webm"))?"video/webm":"video/mp4";
+        const declaredPath=path+" "+(source.filename||"").toLowerCase();
+        const detectedType=path==="/api/playback/manifest"||(source.kind==="hls"||path.endsWith(".m3u8"))?"application/x-mpegURL":
+          (source.kind==="dash"||path.endsWith(".mpd"))?"application/dash+xml":
+          /\.(webm)\b/.test(declaredPath)?"video/webm":
+          /\.(mp4|m4v|mov)\b/.test(declaredPath)?"video/mp4":undefined;
+        // For extensionless provider/TV links, let Safari infer the container
+        // from the final HTTPS response's Content-Type instead of labelling
+        // every stream as MP4. Native <video> playback does not require CORS.
+        const type=detectedType||(lumaWeb?undefined:"video/mp4");
         instance=videojs(element,{controls:false,autoplay:false,preload:path==="/api/playback/manifest"?"none":"auto",fluid:false,responsive:true,playbackRates:[.75,1,1.25,1.5,2],html5:{nativeTextTracks:nativeHls,nativeAudioTracks:nativeHls,vhs:{overrideNative:!nativeHls,enableLowInitialPlaylist:true,limitRenditionByPlayerDimensions:true}}});
         player.current=instance;setActivePlayer(instance);setSubtitleError("");
         instance.volume(playbackPreferences.current.volume);instance.muted(playbackPreferences.current.muted);instance.playbackRate(playbackPreferences.current.rate);
@@ -382,7 +398,7 @@ export default function Player({
         instance.audioTracks().addEventListener("removetrack",refreshAudio);
         instance.audioTracks().addEventListener("change",refreshAudio);
         const playbackElement=instance.tech(true)?.el();
-        const nativeCandidate=lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback&&
+        const nativeCandidate=lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback==="probe-matroska"&&
           !source.webRequestHeaders&&!localUrl&&!localMkv&&playbackElement instanceof HTMLVideoElement?playbackElement:undefined;
         let triedNative=false;
         async function openNative(candidate:HTMLVideoElement){
@@ -392,46 +408,62 @@ export default function Player({
           recordDiagnosis("NATIVO-INICIO");
           const playable=await new Promise<boolean>(resolve=>{
             const openedAt=performance.now();
-            const limit=openedAt+24000;
+            const limit=openedAt+18000;
             let deadline:ReturnType<typeof setTimeout>;
             let bufferedUntil=0;
+            let sawProgress=false;
             const finish=(result:boolean)=>{
               clearTimeout(deadline);
+              candidate.removeEventListener("loadstart",loadstart);
               candidate.removeEventListener("loadeddata",ready);
               candidate.removeEventListener("error",failed);
+              candidate.removeEventListener("stalled",stalled);
               candidate.removeEventListener("loadedmetadata",metadata);
               candidate.removeEventListener("progress",progress);
               mediaRequest.signal.removeEventListener("abort",failed);
               resolve(result);
             };
-            const ready=()=>{recordDiagnosis("NATIVO-PRIMER-FOTOGRAMA");finish(true);};
+            const loadstart=()=>recordDiagnosis("NATIVO-PETICION",`${Math.round(performance.now()-openedAt)} ms`);
+            const ready=()=>{recordDiagnosis("NATIVO-PRIMER-FOTOGRAMA",`${Math.round(performance.now()-openedAt)} ms`);finish(true);};
+            const stalled=()=>recordDiagnosis("NATIVO-SIN-DATOS",`${Math.round(performance.now()-openedAt)} ms · readyState ${candidate.readyState} · networkState ${candidate.networkState}`);
             const failed=()=>{
-              if(!mediaRequest.signal.aborted)recordDiagnosis("NATIVO-ERROR",String(candidate.error?.code||0));
+              if(!mediaRequest.signal.aborted){
+                const mediaError=candidate.error;
+                recordDiagnosis("NATIVO-ERROR",`código ${mediaError?.code||0} · readyState ${candidate.readyState} · networkState ${candidate.networkState}${mediaError?.message?` · ${mediaError.message.replace(/[\r\n]/g," ").slice(0,100)}`:""}`);
+              }
               finish(false);
             };
-            const extend=()=>{
+            const extend=(idleLimit=8000)=>{
               clearTimeout(deadline);
               deadline=setTimeout(()=>{
                 recordDiagnosis("NATIVO-TIEMPO-AGOTADO",
                   `${Math.round(performance.now()-openedAt)} ms · readyState ${candidate.readyState} · networkState ${candidate.networkState}`);
                 finish(false);
-              },Math.max(0,Math.min(10000,limit-performance.now())));
+              },Math.max(0,Math.min(idleLimit,limit-performance.now())));
             };
             const metadata=()=>{
               recordDiagnosis("NATIVO-METADATOS",`${Math.round(performance.now()-openedAt)} ms`);
-              extend();
+              extend(10000);
             };
             const progress=()=>{
               const ranges=candidate.buffered;
               const end=ranges.length?ranges.end(ranges.length-1):0;
-              if(end<=bufferedUntil)return;
-              if(!bufferedUntil)recordDiagnosis("NATIVO-DATOS");
-              bufferedUntil=end;
-              extend();
+              if(!sawProgress){
+                sawProgress=true;
+                recordDiagnosis("NATIVO-PROGRESO",`${Math.round(performance.now()-openedAt)} ms · buffer ${end.toFixed(1)} s`);
+              }
+              if(end>bufferedUntil){
+                if(!bufferedUntil)recordDiagnosis("NATIVO-DATOS");
+                bufferedUntil=end;
+              }
+              // Safari may emit progress before it exposes a buffered TimeRange.
+              extend(10000);
             };
             candidate.removeAttribute("crossorigin");
+            candidate.addEventListener("loadstart",loadstart,{once:true});
             candidate.addEventListener("loadeddata",ready,{once:true});
             candidate.addEventListener("error",failed,{once:true});
+            candidate.addEventListener("stalled",stalled,{once:true});
             candidate.addEventListener("loadedmetadata",metadata,{once:true});
             candidate.addEventListener("progress",progress);
             mediaRequest.signal.addEventListener("abort",failed,{once:true});
@@ -440,7 +472,7 @@ export default function Player({
             candidate.load();
             if(playbackPreferences.current.play)void candidate.play().catch(()=>{});
           });
-          if(cancelled||instance.isDisposed())return false;
+          if(cancelled||instance.isDisposed()){nativeOpening.current=false;tryingNative=false;return false;}
           nativeOpening.current=false;
           if(playable){tryingNative=false;return true;}
           playback.current.since=Date.now();
@@ -453,7 +485,10 @@ export default function Player({
           setLoading(true);
           return false;
         }
-        const nativeFirst=source.webPlayback==="probe-matroska"&&/^primer\s*latino\b/i.test(source.provider||"");
+        // "probe-matroska" means the addon did not identify the container.
+        // Let Safari try direct playback first (no JS CORS read); if it cannot
+        // produce metadata promptly, continue with the range-based remux path.
+        const nativeFirst=source.webPlayback==="probe-matroska";
         if(nativeCandidate&&nativeFirst&&await openNative(nativeCandidate))return;
         if(cancelled||instance.isDisposed())return;
 
@@ -491,7 +526,7 @@ export default function Player({
           instance.one("loadeddata",()=>recordDiagnosis("PRIMER-FOTOGRAMA"));
         }
         if(adapted)playback.current.since=Date.now();
-        instance.src(adapted?{src:adapted.url,type:adapted.type}:{src,type});
+        instance.src(adapted?{src:adapted.url,type:adapted.type}:type?{src,type}:{src});
         if(lumaWeb&&playbackPreferences.current.play&&resumeRef.current<=0)instance.play()?.catch(()=>{});
         // With preload disabled VHS applies EXT-X-START before requesting media.
         if(path==="/api/playback/manifest"&&playbackPreferences.current.play)instance.play()?.catch(()=>{setLoading(false);setSwitchNotice("Pulsa reproducir para cargar el tramo elegido.");});

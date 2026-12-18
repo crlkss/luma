@@ -4,7 +4,7 @@ import { secret } from "@/lib/runtime-env";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db,providerHealth,list, put, remove, ready, invalidateCache, deleteProfile, deleteProgress, deleteSeriesProgress } from "@/lib/db";
-import {homeDiscoveryCategories} from "@/lib/home-discovery";
+import {homeDiscoveryCategories,searchGenreCategories} from "@/lib/home-discovery";
 import { catalog, detail, discoverCatalog, tmdb, searchCatalog, titleLogo, relatedTitles, seasonMetadata } from "@/lib/tmdb";
 import { localRequest, httpUrl, providerJson } from "@/lib/security";
 import { resolveSources } from "@/lib/providers";
@@ -96,7 +96,7 @@ async function handle(req: NextRequest) {
         const type=z.enum(["tv","movie"]).parse(p.get("type"));
         const page=z.coerce.number().int().min(1).max(500).parse(p.get("page")||1);
         const facet=p.get("facet")||"";
-        if(facet&&!homeDiscoveryCategories.some(category=>category.type===type&&category.facet===facet))
+        if(facet&&![...homeDiscoveryCategories,...searchGenreCategories].some(category=>category.type===type&&category.facet===facet))
           throw new Error("Categoría de catálogo inválida.");
         return discoverCatalog(type,page,facet);
       }
@@ -196,6 +196,7 @@ async function handle(req: NextRequest) {
                 .string()
                 .regex(/^tt\d+$/)
                 .optional(),
+              tmdbId:z.number().int().positive().max(1_000_000_000).optional(),
               season: z.number().int().min(0).optional(),
               episode: z.number().int().positive().optional(),
               maxQuality: z.number().int().min(360).max(4320).optional(),
@@ -338,8 +339,13 @@ async function handle(req: NextRequest) {
           })
           .parse(body);
         requireProfile(v.profile);
-        const namespace=`progress:${v.profile}`, id=`${v.platform || v.media.platform || "library"}:${v.key}`;
-        const prior=v.playback ? undefined : db().prepare("SELECT json_extract(data,'$.playback') AS facts FROM documents WHERE namespace=? AND id=?").get(namespace,id);
+        const namespace=`progress:${v.profile}`, id=v.key;
+        const prior=v.playback ? undefined : db().prepare(`SELECT json_extract(data,'$.playback') AS facts
+          FROM documents WHERE namespace=? AND json_extract(data,'$.key')=? ORDER BY updated_at DESC LIMIT 1`).get(namespace,v.key);
+        // Older builds split a profile's history by platform. Collapse those
+        // rows to the canonical media key so every device resumes the same spot.
+        db().prepare("DELETE FROM documents WHERE namespace=? AND json_extract(data,'$.key')=? AND id<>?")
+          .run(namespace,v.key,id);
         await put(namespace, id, {
           ...v,
           playback:v.playback ?? (typeof prior?.facts==="string" ? JSON.parse(prior.facts) : undefined),

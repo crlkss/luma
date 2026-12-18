@@ -334,12 +334,13 @@ public final class MainActivity extends Activity {
             TextView loading=message("Cargando episodios…");body.addView(loading);
             app.io.execute(()->{
                 try{
-                    JSONArray episodes=app.catalog.details(media).optJSONArray("episodes");
+                    JSONObject detail=app.catalog.details(media);
+                    JSONArray seasons=detail.optJSONArray("seasons");
                     runOnUiThread(()->{
                         if(!dialog.isShowing())return;
                         body.removeView(loading);
-                        if(episodes==null||episodes.length()==0)body.addView(message("Sin episodios disponibles."));
-                        else episodePicker(body,media,episodes);
+                        if(seasons==null||seasons.length()==0)body.addView(message("Sin episodios disponibles."));
+                        else episodePicker(body,media,seasons,dialog);
                     });
                 }catch(Exception e){runOnUiThread(()->loading.setText("No se cargaron los episodios."));}
             });
@@ -347,29 +348,53 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void episodePicker(LinearLayout body,JSONObject media,JSONArray episodes) {
-        var seasons=new java.util.TreeMap<Integer,java.util.ArrayList<JSONObject>>();
-        for(int i=0;i<episodes.length();i++){
-            JSONObject entry=episodes.optJSONObject(i);
-            if(entry!=null)seasons.computeIfAbsent(entry.optInt("season"),key->new java.util.ArrayList<>()).add(entry);
-        }
-        var numbers=new java.util.ArrayList<>(seasons.keySet());
+    private void episodePicker(LinearLayout body,JSONObject media,JSONArray seasons,AlertDialog dialog) {
+        var numbers=new java.util.ArrayList<Integer>();
         var names=new java.util.ArrayList<String>();
-        for(int number:numbers)names.add(number==0?"Especiales":"Temporada "+number);
+        for(int i=0;i<seasons.length();i++){
+            JSONObject season=seasons.optJSONObject(i);
+            if(season==null||season.optInt("episode_count",1)<=0)continue;
+            int number=season.optInt("season_number",season.optInt("season",-1));
+            if(number<0)continue;
+            numbers.add(number);
+            names.add(season.optString("name",number==0?"Especiales":"Temporada "+number));
+        }
+        if(numbers.isEmpty()){numbers.add(1);names.add("Temporada 1");}
         Spinner seasonPicker=spinner(names.toArray(new String[0]));body.addView(seasonPicker);
         LinearLayout list=column();body.addView(list);
         onSelection(seasonPicker,()->{
             int position=seasonPicker.getSelectedItemPosition();if(position<0)return;
             list.removeAllViews();
-            int season=numbers.get(position);var group=seasons.get(season);
-            group.sort(java.util.Comparator.comparingInt(x->x.optInt("episode")));
-            for(JSONObject item:group){
-                int ep=item.optInt("episode");
-                TextView label=button(ep+"  "+item.optString("title"),()->sources(media,season,ep,resume(media,season,ep),""),false);
-                if(app.together.connected())label.setOnLongClickListener(v->{createRoom(media,season,ep);return true;});
-                list.addView(label);
-            }
+            int season=numbers.get(position);
+            TextView loading=message("Cargando temporada…");list.addView(loading);
+            app.io.execute(()->{
+                try{
+                    JSONArray episodes=app.catalog.season(media,season).optJSONArray("episodes");
+                    runOnUiThread(()->{
+                        if(!dialog.isShowing())return;
+                        list.removeAllViews();
+                        if(episodes==null||episodes.length()==0){list.addView(message("No hay episodios disponibles."));return;}
+                        renderEpisodeWindow(list,media,season,episodes,0);
+                    });
+                }catch(Exception error){runOnUiThread(()->{list.removeAllViews();list.addView(message("No se cargó la temporada."));});}
+            });
         });
+    }
+
+    private void renderEpisodeWindow(LinearLayout list,JSONObject media,int season,JSONArray episodes,int start){
+        int end=Math.min(episodes.length(),start+40);
+        for(int i=start;i<end;i++){
+            JSONObject item=episodes.optJSONObject(i);if(item==null)continue;
+            int ep=item.optInt("episode_number",item.optInt("episode"));
+            String title=item.optString("name",item.optString("title","Episodio "+ep));
+            TextView label=button(ep+"  "+title,()->sources(media,season,ep,resume(media,season,ep),""),false);
+            if(app.together.connected())label.setOnLongClickListener(v->{createRoom(media,season,ep);return true;});
+            list.addView(label);
+        }
+        if(end<episodes.length())list.addView(button("Mostrar siguientes episodios · "+(episodes.length()-end),()->{
+            list.removeViewAt(list.getChildCount()-1);
+            renderEpisodeWindow(list,media,season,episodes,end);
+        },false));
     }
 
     private void note(JSONObject media,String profile) {
@@ -390,7 +415,15 @@ public final class MainActivity extends Activity {
     }
 
     private double resume(JSONObject media,int season,int episode) {
-        JSONObject record=app.store.get("progress:"+app.together.profile(),"library:"+Catalog.key(media,season,episode));
+        String bucket="progress:"+app.together.profile(),key=Catalog.key(media,season,episode);
+        JSONObject record=app.store.get(bucket,key);
+        if(record==null){
+            JSONArray rows=app.store.list(bucket);
+            for(int i=0;i<rows.length();i++){
+                JSONObject item=rows.optJSONObject(i);
+                if(item!=null&&key.equals(item.optString("key"))){record=item;break;}
+            }
+        }
         return record==null?0:record.optDouble("seconds",0);
     }
 

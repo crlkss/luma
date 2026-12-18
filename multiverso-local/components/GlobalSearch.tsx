@@ -4,6 +4,7 @@ import {Search,X,ArrowUpRight} from "lucide-react";
 import {Artwork} from "./Primitives";
 import {Media,Platform,mediaKey} from "@/lib/types";
 import {catalogProgram} from "@/lib/luma/catalog-programs";
+import {mediaGenreLabels} from "@/lib/luma/catalog-search";
 import {PosterGrid, PrismaSpotlight} from "./PrismaCatalog";
 
 type Service={name:string;mode:string;platform?:Platform};
@@ -97,6 +98,7 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
             <span className="result-copy">
               <strong className="result-title">{hit.media.title}</strong>
               <small>{hit.media.type==="tv"?"Serie":"Película"} · {hit.media.year}</small>
+              {!!mediaGenreLabels(hit.media).length&&<small className="result-genres">{mediaGenreLabels(hit.media).join(" · ")}</small>}
               {!!services.length&&<small className="result-platforms" title={services.join(" · ")}>
                 {services.slice(0,2).join(" · ")}{services.length>2?` · +${services.length-2}`:""}
               </small>}

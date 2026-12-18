@@ -112,10 +112,12 @@ final class Together {
         vault.put("group:"+profile,code);
         if(local!=null)for(String kind:java.util.Arrays.asList("progress","watchlist","watchnotes")) {
             JSONArray records=store.list(kind+":"+local);
+            java.util.Set<String> imported=new java.util.HashSet<>();
             for(int i=0;i<records.length();i++) {
                 JSONObject row=records.optJSONObject(i);
                 String key=kind.equals("watchlist")?Catalog.key(row):row.optString("key");
-                if(!key.isEmpty())store.put(kind+":"+profile,kind.equals("progress")?row.optString("platform","library")+":"+key:key,row,true);
+                if(key.isEmpty()||!imported.add(key))continue;
+                store.put(kind+":"+profile,key,row,true);
             }
         }
         prefs.edit().putString("profile",profile).putString("handle",user).apply();

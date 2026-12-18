@@ -1,0 +1,5 @@
+[functions.luma-curator]
+verify_jwt = false
+
+[functions.luma-catalog]
+verify_jwt = false

@@ -1,14 +1,13 @@
 "use client";
 
 import {useEffect, useState, type FormEvent} from "react";
-import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Plus, Search, Send, Trash2, UserRound, UsersRound, X} from "lucide-react";
+import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Plus, Search, Send, Trash2, UsersRound, X} from "lucide-react";
 import {ProfileAvatar} from "./ProfileAvatar";
-import {LiquidSwitch} from "./PrismaNavigation";
-import {communityMedia, communityRequest, type CommunityMedia, type CommunityPerson, type CommunityPost} from "@/lib/luma/community";
+import {communityMedia, communityRequest, type CommunityMedia, type CommunityPerson, type CommunityPost, type CommunityUser} from "@/lib/luma/community";
 import type {Media, Profile, Progress} from "@/lib/types";
 
-const tabs = [{value:"activity",label:"Actividad"},{value:"following",label:"Siguiendo"},{value:"people",label:"Personas"},{value:"mine",label:"Mi perfil"}] as const;
-type Tab = typeof tabs[number]["value"];
+const tabs = [{value:"activity",label:"Para ti"},{value:"following",label:"Siguiendo"}] as const;
+type Tab = "activity"|"following"|"people"|"mine";
 const formatDate = new Intl.DateTimeFormat("es-MX",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 const timeLabel = (seconds:number) => [Math.floor(seconds/60),String(seconds%60).padStart(2,"0")].join(":");
 const episodeLabel = (media:CommunityMedia) => media.episode ? "T"+media.season+" · E"+media.episode : media.type==="movie"?"Película":"Serie";
@@ -34,7 +33,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
   const [tab,setTab]=useState<Tab>("activity");
   const [viewId,setViewId]=useState<string>();
   const [person,setPerson]=useState<CommunityPerson>();
-  const [people,setPeople]=useState<Profile[]>([]);
+  const [people,setPeople]=useState<CommunityUser[]>([]);
   const [scope,setScope]=useState<"followers"|"following">();
   const [query,setQuery]=useState("");
   const [posts,setPosts]=useState<CommunityPost[]>([]);
@@ -54,13 +53,24 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
   const [episodeInput,setEpisodeInput]=useState({season:"",episode:""});
   const [scene,setScene]=useState(false);
   const [sceneTime,setSceneTime]=useState("");
+  const [composerOpen,setComposerOpen]=useState(false);
+  const [editingBio,setEditingBio]=useState(false);
+  const [bioDraft,setBioDraft]=useState("");
+  const [bio,setBio]=useState("");
   const canUse=Boolean(profile.cloud&&profile.loginName);
+
+  useEffect(()=>{
+    if(!composerOpen)return;
+    const close=(event:KeyboardEvent)=>{if(event.key==="Escape")setComposerOpen(false);};
+    window.addEventListener("keydown",close);
+    return()=>window.removeEventListener("keydown",close);
+  },[composerOpen]);
 
   useEffect(()=>{
     if(!canUse)return;
     let current=true;
     void communityRequest(profile.id,"status").then(data=>{
-      if(current){setVisible(Boolean(data.visible));setListPublic(Boolean(data.listPublic));}
+      if(current){setVisible(Boolean(data.visible));setListPublic(Boolean(data.listPublic));setBio(data.bio||"");setBioDraft(data.bio||"");}
     }).catch(err=>{if(current)setError(err.message);});
     return()=>{current=false;};
   },[canUse,profile.id,revision]);
@@ -79,7 +89,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
       void communityRequest(profile.id,operation,values).then(data=>{
         if(!current)return;
         if(peopleMode)setPeople(data.people??[]);
-        if(data.person)setPerson(data.person);
+        if(data.person){setPerson(data.person);if(data.person.id===profile.id)setBioDraft(data.person.bio||"");}
         if(data.posts){
           const incoming=data.posts;
           setPosts(previous=>cursor?[...previous,...incoming.filter(post=>!previous.some(item=>item.id===post.id))]:incoming);
@@ -93,7 +103,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
   function navigate(next:Tab,target?:string){
     setTab(next);setViewId(target??(next==="mine"?profile.id:undefined));
     setScope(undefined);setQuery("");setReplyPost(undefined);setReplyBody("");
-    setPerson(undefined);setPeople([]);setError("");setPosts([]);setCursor(undefined);
+    setPerson(undefined);setPeople([]);setError("");setPosts([]);setCursor(undefined);setComposerOpen(false);setEditingBio(false);
     refresh(value=>value+1);
   }
   function run(task:()=>Promise<unknown>){
@@ -104,10 +114,11 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
       refresh(value=>value+1);
     }).catch(err=>setError(err.message)).finally(()=>setBusy(false));
   }
-  function updatePreferences(values:{visible?:boolean;listPublic?:boolean}){
+  function updatePreferences(values:{visible?:boolean;listPublic?:boolean;bio?:string}){
     run(async()=>{
       const data=await communityRequest(profile.id,"preferences",values);
       setVisible(Boolean(data.visible));setListPublic(Boolean(data.listPublic));
+      if(typeof values.bio==="string"){setBio(data.bio??values.bio.slice(0,160));setEditingBio(false);}
     });
   }
   function publish(event:FormEvent,reply=false){
@@ -127,7 +138,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
         text:body,media:attachment?{...attachment,season,episode,seconds:scene?seconds:undefined}:undefined,
       });
       if(reply)setReplyBody("");
-      else {setBody("");setAttachment(undefined);setShowAttach(false);setScene(false);setSceneTime("");}
+      else {setBody("");setAttachment(undefined);setShowAttach(false);setScene(false);setSceneTime("");setComposerOpen(false);}
     });
   }
   function attach(media:CommunityMedia,seconds?:number){
@@ -170,19 +181,28 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
   }
 
   const viewingPeople=Boolean(scope)||(tab==="people"&&!viewId);
-  const writing=visible&&(tab==="activity"||tab==="following")&&!viewId&&!replyPost;
+  const writing=visible&&composerOpen&&(tab==="activity"||tab==="following")&&!viewId&&!replyPost;
   const ownCard=viewId===profile.id;
   const savedChoices=watchlist.slice(0,24);
   const recentChoices=progress.filter(record=>record.media.type==="movie"||(record.episode&&record.season!==undefined)).slice(0,15);
 
   return <main className="community-page">
     <header className="community-heading">
-      <div><h1>Comunidad</h1><p>Lo que estamos viendo y lo que nos dejó pensando.</p></div>
-      <button type="button" className="community-button secondary" onClick={()=>navigate("mine")}><UserRound size={18}/> Mi perfil</button>
+      <div className="community-heading-title"><h1>Comunidad</h1><p>Lo que ves, compartido con tu gente.</p></div>
+      {canUse&&<div className="community-heading-actions">
+        <button type="button" className="community-icon" aria-label="Buscar personas" onClick={()=>navigate("people")}><Search size={19}/></button>
+        {visible&&<button type="button" className="community-compose-trigger" aria-label="Crear publicación" onClick={()=>{
+          setTab("activity");setViewId(undefined);setScope(undefined);setReplyPost(undefined);setError("");setComposerOpen(true);
+        }}><Plus size={20}/></button>}
+        <button type="button" className="community-own-avatar" aria-label="Mi perfil" onClick={()=>navigate("mine")}><ProfileAvatar profile={profile}/></button>
+      </div>}
     </header>
     {!canUse?<section className="community-empty"><UsersRound size={26}/><h2>Entra con tu perfil de Luma</h2><p>Necesitas un usuario y un PIN para participar en Comunidad.</p>
       <button type="button" className="community-button" onClick={onProfiles}>Abrir perfiles</button></section>:<>
-      <LiquidSwitch className="community-tabs" label="Comunidad" options={tabs} value={tab} onChange={next=>navigate(next)}/>
+      {!viewId&&!scope&&tab!=="people"&&<nav className="community-tabs" aria-label="Publicaciones">
+        {tabs.map(item=><button type="button" key={item.value} aria-current={tab===item.value?"page":undefined}
+          onClick={()=>navigate(item.value)}>{item.label}</button>)}
+      </nav>}
       {error&&<div className="community-error" role="alert">{error}<button type="button" className="community-icon" aria-label="Cerrar aviso" onClick={()=>setError("")}><X size={16}/></button></div>}
       {visible===false&&<section className="community-invite">
         <div><strong>Únete a Comunidad</strong><p>Tu nombre, usuario, avatar y publicaciones serán visibles para perfiles de Luma. Tú eliges si compartes Mi lista.</p></div>
@@ -203,6 +223,16 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
           <button type="button" className="community-icon" onClick={()=>setScope("followers")}><b>{person.followers}</b> Seguidores</button>
           <button type="button" className="community-icon" onClick={()=>setScope("following")}><b>{person.following}</b> Siguiendo</button>
         </div>
+        {(person.bio||ownCard)&&<div className="community-profile-description">{person.bio||<span className="community-muted">Todavía no añadió una descripción.</span>}</div>}
+        {ownCard&&<div className="community-profile-edit">
+          {!editingBio?<button type="button" className="community-quiet-action" onClick={()=>{setBioDraft(bio);setEditingBio(true);}}>Editar descripción</button>:
+            <form onSubmit={event=>{event.preventDefault();updatePreferences({bio:bioDraft});}}>
+              <textarea aria-label="Descripción del perfil" placeholder="Cuéntales algo de ti" value={bioDraft} maxLength={160}
+                onChange={event=>setBioDraft(event.target.value)} rows={3}/>
+              <div><small>{bioDraft.length}/160</small><button className="community-quiet-action" type="button" onClick={()=>setEditingBio(false)}>Cancelar</button>
+                <button className="community-button" disabled={busy} type="submit">Guardar</button></div>
+            </form>}
+        </div>}
         {ownCard&&<div className="community-privacy">
           <label><span><strong>Hacer pública Mi lista</strong><small>Comparte hasta 60 títulos. Tu historial sigue siendo privado.</small></span>
             <input type="checkbox" role="switch" checked={listPublic} disabled={busy} onChange={event=>updatePreferences({listPublic:event.target.checked})}/></label>
@@ -213,15 +243,21 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
           {person.watchlist.length?<div>{person.watchlist.map(media=><MediaCard key={media.type+media.id} media={media} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en la lista.</p>}</details>}
       </section>}
       {viewingPeople&&<section className="community-people">
-        {scope&&<h2>{scope==="followers"?"Seguidores":"Siguiendo"}</h2>}
-        <label className="community-search"><Search size={18}/><input type="search" aria-label="Buscar por nombre o usuario"
+        <div className="community-search-heading"><div><h2>{scope?(scope==="followers"?"Seguidores":"Siguiendo"):"Buscar personas"}</h2>
+          {!scope&&<p>Encuentra perfiles por nombre o @usuario.</p>}</div>
+          {!scope&&<button type="button" className="community-icon" aria-label="Cerrar búsqueda" onClick={()=>navigate("activity")}><X size={18}/></button>}
+        </div>
+        <label className="community-search"><Search size={18}/><input autoFocus type="search" aria-label="Buscar por nombre o usuario"
           placeholder="Buscar por nombre o @usuario" value={query} maxLength={32} onChange={event=>setQuery(event.target.value)}/></label>
-        {people.map(item=><button type="button" key={item.id} className="community-identity" onClick={()=>navigate(item.id===profile.id?"mine":"people",item.id)}>
-          <ProfileAvatar profile={item}/><span><strong>{item.name}</strong><small>@{item.loginName}</small></span></button>)}
-        {!loading&&!people.length&&!error&&<p>Por ahora no hay perfiles para mostrar.</p>}
+        {people.map(item=><button type="button" key={item.id} className="community-identity community-person-result" onClick={()=>navigate(item.id===profile.id?"mine":"people",item.id)}>
+          <ProfileAvatar profile={item}/><span><strong>{item.name}</strong><small>@{item.loginName}</small>{item.bio&&<small className="community-user-bio">{item.bio}</small>}</span><ArrowLeft className="community-person-open" size={16}/></button>)}
+        {!loading&&!people.length&&!error&&<p className="community-muted">No encontramos perfiles. Prueba con @usuario.</p>}
       </section>}
-      {writing&&<form className="community-composer" onSubmit={event=>publish(event)}>
-        <div><ProfileAvatar profile={profile}/><textarea aria-label="Escribe tu publicación" placeholder="¿Qué te pareció lo que viste?" value={body}
+      {writing&&<div className="community-compose-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setComposerOpen(false);}}>
+        <form className="community-composer" role="dialog" aria-modal="true" aria-labelledby="community-compose-title" onSubmit={event=>publish(event)}>
+        <header className="community-composer-heading"><strong id="community-compose-title">Nueva publicación</strong>
+          <button type="button" className="community-icon" aria-label="Cerrar" onClick={()=>setComposerOpen(false)}><X size={18}/></button></header>
+        <div className="community-compose-input"><ProfileAvatar profile={profile}/><textarea autoFocus aria-label="Escribe tu publicación" placeholder="¿Qué te pareció lo que viste?" value={body}
           onChange={event=>setBody(event.target.value)} maxLength={600} rows={2}/></div>
         {attachment&&<div className="community-attached"><span><strong>{attachment.title}</strong><small>{episodeLabel(attachment)}</small></span>
           <button type="button" className="community-icon" aria-label="Quitar título" onClick={()=>{setAttachment(undefined);setScene(false);}}><X size={17}/></button>
@@ -241,9 +277,10 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
           {!!savedChoices.length&&<><h3>Mi lista</h3>{savedChoices.map(media=><button key={media.type+media.id} type="button" onClick={()=>attach(communityMedia(media))}>{media.title}</button>)}</>}
           {!recentChoices.length&&!savedChoices.length&&<p>Guarda un título en Mi lista o reproduce un episodio para adjuntarlo.</p>}
         </div>}
-        <footer><button type="button" className="community-button secondary" aria-expanded={showAttach} onClick={()=>setShowAttach(!showAttach)}><Plus size={17}/> Adjuntar título</button>
+        <footer><button type="button" className="community-quiet-action" aria-expanded={showAttach} onClick={()=>setShowAttach(!showAttach)}><Film size={17}/> Adjuntar título</button>
           <span>{body.length}/600</span><button type="submit" className="community-button" disabled={busy||!body.trim()}><Send size={16}/> Publicar</button></footer>
-      </form>}
+        </form>
+      </div>}
       {replyPost&&<section className="community-thread">{renderPost(replyPost)}
         {visible&&<form className="community-reply" onSubmit={event=>publish(event,true)}><input aria-label="Escribe una respuesta" placeholder="Escribe una respuesta"
           value={replyBody} maxLength={600} onChange={event=>setReplyBody(event.target.value)}/>

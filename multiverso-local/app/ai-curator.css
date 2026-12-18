@@ -1,0 +1,34 @@
+.luma-curator-action {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 12px var(--prisma-gutter,5vw) 20px;
+}
+.luma-curator-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 19px;
+  color: #f2f2f3;
+  background: #171719;
+  border: 1px solid #3a3a3e;
+  border-radius: 999px;
+  font-weight: 650;
+  transition: background .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease;
+}
+.luma-curator-button:hover:not(:disabled) { background: #242427; border-color: #66666c; transform: translateY(-1px); }
+.luma-curator-button:active:not(:disabled) { transform: scale(.975); }
+.luma-curator-button:focus-visible { outline: 2px solid #eee; outline-offset: 3px; }
+.luma-curator-button:disabled { opacity: .72; cursor: wait; }
+.luma-curator-message { max-width: 580px; margin: 0; color: #aaaab2; text-align: center; font-size: 13px; }
+.luma-curator-spinner { animation: luma-curator-spin .9s linear infinite; }
+@keyframes luma-curator-spin { to { transform: rotate(360deg); } }
+.luma-tv .luma-curator-button { min-height: 58px; padding-inline: 25px; font-size: 17px; }
+.luma-tv .luma-curator-button:focus { color: #111113; background: #eeeef0; border-color: #eeeef0; outline: none; transform: scale(1.035); box-shadow: 0 7px 24px #0008; }
+.luma-tv .luma-curator-button:focus svg { color: #111113; }
+@media (prefers-reduced-motion: reduce) {
+  .luma-curator-button { transition: none; }
+  .luma-curator-spinner { animation-duration: 1.8s; }
+}

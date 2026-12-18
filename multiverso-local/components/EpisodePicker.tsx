@@ -7,6 +7,8 @@ import {episodeImage,mediaKey,metadataPath,type Episode,type Media,type Progress
 import {isFinished} from "@/lib/watch-progress";
 import {episodeHasAired,watchEpisodeUpdates} from "./episode-refresh";
 
+const EPISODE_WINDOW=48;
+
 export default function EpisodePicker({ media, playKey, progress, onSelect }: {
   media: Media;
   playKey: string;
@@ -21,6 +23,7 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
   const [result, setResult] = useState<{ season: number; episodes?: Episode[] }>();
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<number>();
+  const [windowStart,setWindowStart]=useState(()=>season===currentSeason?Math.max(0,currentEpisode-24):0);
   const [error, setError] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const lastAutoScroll=useRef<number|null>(null);
@@ -42,6 +45,7 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
   }, [media.id, media.seasons]);
 
   useEffect(() => {
+    setWindowStart(season===currentSeason?Math.max(0,currentEpisode-24):0);
     const cached = cache.current.get(season);
     if (cached) setResult({ season, episodes: cached });
     const controller = new AbortController();
@@ -91,6 +95,12 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
   }
   options.sort((a, b) => a.season_number - b.season_number);
   const loaded = result?.season === season;
+  const seasonEpisodes=result?.episodes??[];
+  useEffect(()=>{
+    if(loaded&&windowStart+EPISODE_WINDOW>seasonEpisodes.length)
+      setWindowStart(Math.max(0,seasonEpisodes.length-EPISODE_WINDOW));
+  },[loaded,seasonEpisodes.length,windowStart]);
+  const visibleEpisodes=seasonEpisodes.slice(windowStart,windowStart+EPISODE_WINDOW);
   return <div className="episode-picker">
     <div className="episode-picker-season">
       <MenuSelect variant="season" label="Temporada" value={season} disabled={pending!==undefined}
@@ -107,7 +117,10 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
         <button onClick={() => { setResult(undefined); setRetry(value => value + 1); }}>Reintentar</button>
       </div>}
       {loaded && result.episodes?.length === 0 && <p>No hay episodios disponibles.</p>}
-      {loaded&&result.episodes?.map(episode => {
+      {loaded&&windowStart>0&&<button type="button" className="episode-picker-window" onClick={()=>setWindowStart(Math.max(0,windowStart-EPISODE_WINDOW))}>
+        Mostrar episodios anteriores
+      </button>}
+      {loaded&&visibleEpisodes.map(episode => {
         const current = season === currentSeason && episode.episode_number === currentEpisode;
         const aired=episodeHasAired(episode);
         const record=marks.get(mediaKey(media,season,episode.episode_number));
@@ -146,6 +159,10 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
           </div>
         </div>;
       })}
+      {loaded&&windowStart+EPISODE_WINDOW<seasonEpisodes.length&&<button type="button" className="episode-picker-window"
+        onClick={()=>setWindowStart(Math.min(Math.max(0,seasonEpisodes.length-EPISODE_WINDOW),windowStart+EPISODE_WINDOW))}>
+        Mostrar siguientes episodios · {seasonEpisodes.length-windowStart-EPISODE_WINDOW} restantes
+      </button>}
     </div>
   </div>;
 }

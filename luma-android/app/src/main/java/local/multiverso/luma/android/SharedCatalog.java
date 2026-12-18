@@ -77,11 +77,14 @@ final class SharedCatalog {
             filters.put("sort_by","vote_average.desc");
             filters.put("vote_count.gte","200");
         }
+        boolean westernTv=type.equals("tv")&&!facet.equals("Anime")&&!facet.equals("K-dramas");
         JSONObject payload=read("tmdb","discover/"+type,filters,4200,1800000);
         JSONArray data=payload.optJSONArray("results"),items=new JSONArray();
         for(int i=0;data!=null&&i<data.length();i++){
             JSONObject row=data.getJSONObject(i);
-            if(!row.optBoolean("adult"))items.put(media(row,type,platform));
+            if(row.optBoolean("adult"))continue;
+            JSONObject item=media(row,type,platform);
+            if(!Catalog.editorialTv(item)&&(!westernTv||Catalog.westernTv(item)))items.put(item);
         }
         return new JSONObject().put("items",items).put("page",page)
             .put("totalPages",Math.min(500,payload.optInt("total_pages",page))).put("demo",false);
