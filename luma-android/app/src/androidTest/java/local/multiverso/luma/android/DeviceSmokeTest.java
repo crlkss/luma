@@ -282,6 +282,11 @@ public class DeviceSmokeTest {
             activity.onActivity(screen->assertTrue(screen.findViewById(android.R.id.content).isShown()));
         }
         String key="diagnostic";
+        String profile="native-playback-fixture";
+        String progressBucket="progress:"+profile;
+        String progressKey="movie:888111";
+        var store=Services.from(target).store;
+        store.put(progressBucket,progressKey,null);
         var settings=target.getSharedPreferences("luma",Context.MODE_PRIVATE);
         settings.edit().remove(key).commit();
         File media=File.createTempFile("luma-validation-",".mp4",target.getCacheDir());
@@ -293,7 +298,7 @@ public class DeviceSmokeTest {
                 .put("name","H.264 High 10 y DTS").put("kind","file");
             Intent videoOnly=new Intent(target,PlayerActivity.class).putExtra("fixturePath",media.getAbsolutePath())
                 .putExtra("media","{\"id\":888111,\"type\":\"movie\",\"title\":\"Prueba Media3\"}")
-                .putExtra("sources",new org.json.JSONArray().put(alternative).toString()).putExtra("position",1500L);
+                .putExtra("profile",profile).putExtra("sources",new org.json.JSONArray().put(alternative).toString()).putExtra("position",1500L);
             try(var player=ActivityScenario.<PlayerActivity>launch(videoOnly)){
                 long deadline=SystemClock.elapsedRealtime()+12000;
                 while(!settings.contains(key)&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
@@ -377,13 +382,11 @@ public class DeviceSmokeTest {
                 }
             }
             long deadline=SystemClock.elapsedRealtime()+3000;
-            var store=Services.from(target).store;
-            while(store.get("progress:local","library:movie:888111")==null&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
-            var record=store.get("progress:local","library:movie:888111");
+            while(store.get(progressBucket,progressKey)==null&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
+            var record=store.get(progressBucket,progressKey);
             assertNotNull("progress was not saved",record);
             assertTrue(record.getDouble("seconds")>=1.4);
-            store.put("progress:local","library:movie:888111",null);
-        }finally{media.delete();compatible.delete();}
+        }finally{store.put(progressBucket,progressKey,null);media.delete();compatible.delete();}
     }
 
     private void copyAsset(Context context,String name,File file) throws Exception {

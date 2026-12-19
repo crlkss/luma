@@ -190,6 +190,18 @@ async function main(){
   await eventually(()=>evaluate(`getComputedStyle(document.querySelector('.continue-actions')).visibility==='visible'`));
   const result=await evaluate(`(async()=>{const intervals=[];let last;for(let i=0;i<24;i++)await new Promise(done=>requestAnimationFrame(time=>{if(last)intervals.push(time-last);last=time;done();}));const y=selector=>document.querySelector(selector).getBoundingClientRect();return {caption:y('.continue-caption small').bottom,actions:y('.continue-actions').top,intervals};})()`);
   assert.ok(result.caption<=result.actions,"episode text intersects actions");
+  const clickSelector=selector=>evaluate(`(()=>{const button=document.querySelector(${JSON.stringify(selector)});if(!button)return false;button.click();return true;})()`);
+  await eventually(()=>clickSelector('.continue-actions button[title="M\u00e1s informaci\u00f3n"]'));
+  await eventually(()=>evaluate('document.querySelector("dialog[open] .detail-play")?.textContent.includes("Continuar viendo")'));
+  await eventually(()=>clickSelector('dialog[open] header button[aria-label="Cerrar"]'));
+  await eventually(()=>evaluate('!document.querySelector("dialog[open] .detail")'));
+  await eventually(()=>clickSelector('button[aria-label="Tu perfil"]'));
+  await eventually(()=>clickSelector('.luma-profile-tools button[aria-label="Ajustes"]'));
+  await eventually(()=>clickSelector('.settings-tabs button[aria-controls="settings-sources"]'));
+  await eventually(()=>evaluate('document.querySelector("#settings-sources")?.hidden===false'));
+  await eventually(()=>clickSelector('.settings-tabs button[aria-controls="settings-general"]'));
+  await eventually(()=>evaluate(`(()=>{const button=[...document.querySelectorAll("#settings-general button")].find(item=>item.textContent.trim()==="Mi biblioteca");if(!button)return false;button.click();return true;})()`));
+  await eventually(()=>evaluate('!!document.querySelector("dialog[open] .library-content form")'));
   console.log(JSON.stringify({brand:expected,captionGap:Math.round(result.actions-result.caption),frameIntervals:result.intervals}));
  }finally{
   socket?.close();
@@ -201,5 +213,3 @@ async function main(){
  }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
-
-

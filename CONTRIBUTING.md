@@ -35,7 +35,7 @@ En Windows usa `gradlew.bat`. En un emulador, `connectedDebugAndroidTest` ejecut
 
 Identifica qué capa mantiene el estado que modificas. Si tocas la interfaz compartida, comprueba también las variantes de Capacitor y Web. Para cambios del reproductor de TV, prueba con un mando o con las teclas del emulador. Usa los medios abiertos de las pruebas y guarda los perfiles de prueba fuera del repositorio.
 
-El comando de comprobación ejecuta TypeScript y las pruebas de catálogo, conectores, caché y reproducción con datos de prueba. Ejecútalo desde `multiverso-local`.
+GitHub Actions ejecuta TypeScript y las pruebas de catálogo, conectores, caché y reproducción con datos de prueba en cada cambio a `main` y en cada pull request. Para ejecutarlas localmente, usa este comando desde `multiverso-local`.
 
 ```sh
 npm run check
