@@ -1,4 +1,9 @@
 "use client";
+import {api,resolveFast,currentSources} from "./studio/client";
+import Modal from "./studio/Modal";
+import SettingsModal,{type SettingsTab,type Theme} from "./studio/SettingsModal";
+import SourceSettings,{useSourcePriority} from "./studio/SourceSettings";
+import WindowControls from "./studio/WindowControls";
 import WatchList from "./WatchList";
 import PrismaNavigation, {LiquidSwitch} from "./PrismaNavigation";
 import {catalogProgram,curatedHome} from "@/lib/luma/catalog-programs";
@@ -15,37 +20,27 @@ import LumaGroups,{groupUnread,Unread,useGroupInbox} from "./LumaGroups";
 import {chatSound} from "@/lib/luma/chat";
 import type {SharedEpisode} from "@/lib/luma/social-client";
 import SetupGuide from "./SetupGuide";
-import LumaReleaseSetting, {LumaReleaseNotice, LumaUpdatePrompt, useLumaUpdate, useReleaseNotice} from "./LumaReleaseSetting";
-import NuvioRepositories from "./NuvioRepositories";
-import AddonInstall from "./AddonInstall";
-import LumaLibrarySetting from "./LumaLibrarySetting";
+import {LumaReleaseNotice, LumaUpdatePrompt, useLumaUpdate, useReleaseNotice} from "./LumaReleaseSetting";
 import RecommendationShelves from "./RecommendationShelves";
 import GlobalSearch from "./GlobalSearch";
-import {navigateWithMotion,revealDetail,touchWeb} from "./CatalogMotion";
-import {ContinuePreview,DetailPreview} from "./PrismaPreview";
+import {navigateWithMotion,touchWeb} from "./CatalogMotion";
+import TitleDetails from "./studio/TitleDetails";
+import LibraryModal from "./studio/LibraryModal";
+import ContinueWatching from "./studio/ContinueWatching";
+import {mergeCatalog,tvDiagnostic,useHomeDiscovery,type DiscoveryPage} from "./studio/useHomeDiscovery";
 import {homeDiscoveryCategories,platformCollections,searchGenreCategories} from "@/lib/home-discovery";
-import { lazy, startTransition, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {flushSync} from "react-dom";
 import {
-  ArrowLeft,
   ArrowUpRight,
   Search,
-  Plus,
   X,
   Play,
-  Check,
-  ChevronDown, ChevronRight, Info,
-  Layers3, Minus, Maximize2,
+  ChevronDown, ChevronRight,
   UserRound,
-  FolderOpen,
-  Link2,
   RefreshCw,
-  MonitorPlay,
   History,
-  Clapperboard,
-  CheckCircle2,
-  Trash2,
-  Settings2, UsersRound, Bell, Send, MessagesSquare,
+  Settings2, UsersRound, Bell, MessagesSquare,
   Sparkles, Moon, Zap, Laugh, Heart, Orbit, Drama,
 } from "lucide-react";
 import {
@@ -57,25 +52,19 @@ import {
   Source,
   platforms,
   mediaKey,
-  Episode, WatchNote, metadataPath, episodeImage,
+  Episode, WatchNote, metadataPath,
 } from "@/lib/types";
 import { demo, playbackExample } from "@/lib/demo";
-import AddonBrowser from "./AddonBrowser";
-import CoverTitle from "./experiences/CoverTitle";
-import { Artwork, Shelf } from "./Primitives";
+import { Artwork } from "./Primitives";
 
 import {PlaybackPending} from "./PlaybackLoading";
-import {LumaDiscordSetting,useLumaDiscord} from "./LumaDiscord";
+import {useLumaDiscord} from "./LumaDiscord";
 import PrismaSounds from "./PrismaSounds";
-import {identity as httpIdentity} from "@/lib/http-source.cjs";
+import {mergeDiscoveredSources,useSourceSearch} from "./studio/useSourceSearch";
 import {isFinished,latestByTitle} from "@/lib/watch-progress";
 import {findNextEpisode} from "./next-episode";
 import {episodeHasAired,watchEpisodeUpdates} from "./episode-refresh";
 import {compareSources} from "@/lib/source-ranking";
-import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
-import {readSeriesTracks} from "./series-tracks";
-import TrackSettingsForm from "./TrackSettings";
-import MenuSelect from "./MenuSelect";
 import {loadVideoJS} from "@/lib/videojs-loader";
 import { clockTime } from "./experiences/InfiniteRows";
 import {CatalogContinuation, CategoryCatalog, type DiscoveryShelf, DiscoveryShelves, catalogTypeLabels, PosterGrid, PosterShelf, PosterSkeleton, PrismaSpotlight, ProviderLogo, ProvidersRow} from "./PrismaCatalog";
@@ -90,7 +79,6 @@ const MexicanDiscovery=lazy(()=>import("./MexicanDiscovery"));
 const tvHighlights=homeDiscoveryCategories.slice(0,6);
 
 type CatalogType = Media["type"];
-type Theme = "prisma" | Platform;
 type HomeTab = "home" | "history" | "list" | "community" | "live" | "profile" | CatalogType;
 const searchPicks=[
   {id:"anime",facet:"Anime",type:"tv",title:"Anime",description:"Mundos animados",icon:Sparkles,tone:"violet"},
@@ -101,19 +89,7 @@ const searchPicks=[
   {id:"thriller",facet:"Suspenso",type:"movie",title:"Suspenso",description:"Películas con tensión",icon:Moon,tone:"slate"},
   {id:"drama",facet:"Drama",type:"tv",title:"Drama",description:"Series para engancharte",icon:Drama,tone:"plum"},
 ] as const;
-type DiscoveryPage = {items: Media[]; page: number; totalPages: number; demo: boolean};
 const themeKey = "prisma:theme";
-const emptyDiscovery = (type: CatalogType): DiscoveryPage => ({
-  items: demo.filter(media=>media.type===type), page:0, totalPages:1, demo:true,
-});
-function mergeCatalog(items:Media[]){
-  const unique=new Map<string,Media>();
-  for(const item of items){
-    const key=mediaKey(item);
-    if(!unique.has(key))unique.set(key,item);
-  }
-  return [...unique.values()];
-}
 const experiences = {
   netflix: lazy(()=>import("./experiences/Netflix")),
   disney: lazy(()=>import("./experiences/Disney")),
@@ -121,123 +97,9 @@ const experiences = {
   hbo: lazy(()=>import("./experiences/Hbo")),
   paramount: lazy(()=>import("./experiences/Paramount")),
 };
-async function api(path: string, body?: unknown, method?: string) {
-  const r = await fetch(`/api/${path}`, {
-    method: method || (body ? "POST" : "GET"),
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Error(d.error || "No se pudo completar la operación");
-  return d;
-}
-async function resolveFast(body:unknown,onSources:(sources:Source[])=>void,signal?:AbortSignal){
- const operationId=crypto.randomUUID();
- const response=await fetch("/api/resolve",{signal,method:"POST",headers:{"Content-Type":"application/json",Accept:"application/x-ndjson","X-Prisma-Operation":operationId},body:JSON.stringify(body)});
- if(!response.ok)throw new Error("No se pudieron consultar las fuentes");
- const reader=response.body?.getReader();if(!reader)throw new Error("No se recibió respuesta");
- const decoder=new TextDecoder();let buffer="",result:any={sources:[],errors:[]};
- while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value,{stream:!done});const lines=buffer.split("\n");buffer=lines.pop()||"";for(const line of lines){if(!line.trim())continue;const update=JSON.parse(line);if(update.error)throw new Error(update.error);if(update.sources)update.sources=update.sources.map((source:Source)=>({...source,operationId}));result=update;if(update.sources?.length)onSources(update.sources);}if(done)break;}
- return result;
-}
-function currentSources(sources:Source[]){
- const minimum=Date.now()+5000;
- return sources.filter(source=>!source.http?.expiresAt||source.http.expiresAt>minimum);
-}
-function Modal({
-  title,
-  close,
-  children,
-  wide = false,
-  busy = false,
-  theme,
-  className,
-  openingRect,
-}: {
-  title: string;
-  close: () => void;
-  children: React.ReactNode;
-  wide?: boolean;
-  busy?: boolean;
-  theme?: string;
-  className?: string;
-  openingRect?: DOMRect;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const closing=useRef<ReturnType<typeof setTimeout>|null>(null);
-  function dismiss(){
-    if(busy)return;
-    if(touchWeb()||matchMedia("(prefers-reduced-motion: reduce)").matches){close();return;}
-    if(closing.current)return;
-    ref.current?.classList.add("menu-leaving");
-    closing.current=setTimeout(close,150);
-  }
-  useEffect(() => {
-    const el = ref.current;
-    if(!el)return;
-    const previousFocus=document.activeElement;
-    el.showModal();
-    const initial=el.querySelector<HTMLButtonElement>("button[data-tv-initial]:enabled");
-    if(initial){initial.focus({preventScroll:true});el.scrollTop=0;}
-    const art=el.querySelector<HTMLElement>(".detail-art");
-    if(art&&openingRect)revealDetail(art,openingRect);
-    return () => {
-      if(closing.current)clearTimeout(closing.current);
-      el.close();
-      if(!document.querySelector("dialog[open]")&&previousFocus instanceof HTMLElement&&previousFocus.isConnected){
-        previousFocus.focus({preventScroll:true});
-      }
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className={`modal ${wide ? "wide" : ""} ${theme ? `detail-shell detail-shell-${theme}` : ""} ${className||""}`}
-      aria-label={title}
-      onCancel={e=>{e.preventDefault();dismiss();}}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) dismiss();
-      }}
-    >
-      <header>
-        <h2>{title}</h2>
-        <button aria-label="Cerrar" onClick={dismiss}>
-          <X />
-        </button>
-      </header>
-      {children}
-    </dialog>
-  );
-}
-type WindowAction = "close" | "minimize" | "maximize";
-
-function WindowControls({standalone=false}:{standalone?:boolean}) {
-  const [action,setAction]=useState<((value:WindowAction)=>Promise<void>)>();
-  useEffect(()=>{
-    const desktop=window as Window & {multiversoDesktop?:{windowAction?:(value:WindowAction)=>Promise<void>}};
-    setAction(()=>desktop.multiversoDesktop?.windowAction);
-  },[]);
-  if(!action)return null;
-  const controls=[
-    {value:"close",label:"Cerrar ventana",Icon:X},
-    {value:"minimize",label:"Minimizar ventana",Icon:Minus},
-    {value:"maximize",label:"Maximizar o restaurar ventana",Icon:Maximize2},
-  ] as const;
-  return <div className={"prisma-window-controls"+(standalone?" prisma-window-controls-standalone":"")}
-    role="group" aria-label="Controles de ventana">
-    {controls.map(({value,label,Icon})=><button type="button" key={value} data-action={value}
-      aria-label={label} title={label} onClick={()=>void action(value).catch(()=>{})}>
-      <span><Icon size={9} strokeWidth={2.4} aria-hidden="true"/></span>
-    </button>)}
-  </div>;
-}
-
 export default function Studio({web=false}:{web?:boolean}={}) {
-  const [settingsTab,setSettingsTab]=useState<"general"|"languages"|"sources"|"library">("general");
+  const [settingsTab,setSettingsTab]=useState<SettingsTab>("general");
   const [sourceFilter,setSourceFilter]=useState("");
-  const [prioritySaving,setPrioritySaving]=useState<Set<string>>(()=>new Set());
-  const pendingPriorities=useRef(new Set<string>());
-  const settingsBody=useRef<HTMLDivElement>(null);
   const setupPending=useRef(false);
   const [setupGuide,setSetupGuide]=useState(false);
   const [platform, setPlatform] = useState<Platform | null>(null),
@@ -255,7 +117,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     [episodeWindowStart,setEpisodeWindowStart]=useState(0),
     [episodesLoading, setEpisodesLoading] = useState(false),
     [episodeError,setEpisodeError]=useState(""),
-    [sourceList, setSourceList] = useState<Source[]>([]),
     [sourceErrors, setSourceErrors] = useState<string[]>([]),
     [playKey, setPlayKey] = useState(""),
     [playing, setPlaying] = useState<{
@@ -292,14 +153,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const [theme,setTheme]=useState<Theme>("prisma");
   const [soundEffects,setSoundEffects]=useState(true);
   const [providerType,setProviderType]=useState<CatalogType|null>(null);
-  const [discovery,setDiscovery]=useState<Record<CatalogType,DiscoveryPage>>({
-    movie:emptyDiscovery("movie"),tv:emptyDiscovery("tv"),
-  });
-  const [discoveryError,setDiscoveryError]=useState("");
-  const [discoveryBusy,setDiscoveryBusy]=useState<Partial<Record<CatalogType,boolean>>>({});
-  const [discoveryMoreError,setDiscoveryMoreError]=useState<Partial<Record<CatalogType,string>>>({});
-  const [discoveryRetry,setDiscoveryRetry]=useState(0);
-  const moreDiscoveryRequest=useRef<Partial<Record<CatalogType,AbortController>>>({});
   const [providerPages,setProviderPages]=useState<{key:string; pages:Record<CatalogType,{page:number; totalPages:number}>}>();
   const [providerRequests,setProviderRequests]=useState<Partial<Record<CatalogType,{loading?:boolean; error?:string}>>>({});
   const providerControllers=useRef<Partial<Record<CatalogType,AbortController>>>({});
@@ -544,52 +397,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     api("status").then(value=>{if(active)setStatus(value);}).catch(()=>{});
     return ()=>{active=false;};
   },[profileChosen]);
-  const discoverHome=profileChosen&&profileReady&&!platform;
-  const discoveryReady=discovery.tv.page>0&&discovery.movie.page>0;
-  useEffect(()=>{
-    if(!discoverHome||discoveryReady)return;
-    if(television)tvDiagnostic("catalog-loading");
-    const abort=new AbortController();
-    setDiscoveryError("");
-    void Promise.all((["movie","tv"] as const).map(async type=>{
-      const response=await fetch(`/api/discovery?type=${type}&region=MX`,{signal:abort.signal});
-      if(!response.ok)throw new Error("No se pudo actualizar el catálogo.");
-      return await response.json() as Omit<DiscoveryPage,"page">;
-    })).then(([movie,tv])=>{
-      if(!abort.signal.aborted){
-        startTransition(()=>setDiscovery({movie:{...movie,page:1},tv:{...tv,page:1}}));
-        if(television)tvDiagnostic("catalog-ready");
-      }
-    }).catch(error=>{if(!abort.signal.aborted)setDiscoveryError(error.message);});
-    return()=>abort.abort();
-  },[discoverHome,discoveryReady,discoveryRetry]);
-  useEffect(()=>()=>Object.values(moreDiscoveryRequest.current).forEach(request=>request?.abort()),[]);
-
-  async function moreDiscovery(type: CatalogType){
-    if(moreDiscoveryRequest.current[type])return;
-    const current=discovery[type];
-    if(!current.page||current.page>=current.totalPages)return;
-    const request=new AbortController();
-    moreDiscoveryRequest.current[type]=request;
-    setDiscoveryBusy(before=>({...before,[type]:true}));
-    setDiscoveryMoreError(before=>({...before,[type]:undefined}));
-    const page=current.page+1;
-    try {
-      const response=await fetch(`/api/discovery?type=${type}&region=MX&page=${page}`,{signal:request.signal});
-      if(!response.ok)throw new Error("No se pudieron cargar más títulos.");
-      const result: Omit<DiscoveryPage,"page">=await response.json();
-      if(!request.signal.aborted)setDiscovery(previous=>({...previous,
-        [type]:{...result,page,items:mergeCatalog([...previous[type].items,...result.items])},
-      }));
-    }catch(error){
-      if(!request.signal.aborted)setDiscoveryMoreError(before=>({...before,[type]:(error as Error).message}));
-    }finally{
-      if(moreDiscoveryRequest.current[type]===request){
-        delete moreDiscoveryRequest.current[type];
-        if(!request.signal.aborted)setDiscoveryBusy(before=>({...before,[type]:false}));
-      }
-    }
-  }
+  const {discovery,discoveryReady,discoveryError,discoveryBusy,discoveryMoreError,moreDiscovery,retryDiscovery}=useHomeDiscovery(profileChosen&&profileReady&&!platform,television);
   async function moreProvider(type:CatalogType){
     const current=providerPages?.key===providerQueryKey?providerPages.pages[type]:undefined;
     if(!platform||providerControllers.current[type]||!current||current.page>=current.totalPages)return;
@@ -742,42 +550,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     enter(next==="prisma"?null:next);
     setPanel(null);
   }
-  const detailSources=useRef<{key:string;expires:number;promise:ReturnType<typeof resolveFast>;available:Source[];abort:AbortController;notify?:(sources:Source[])=>void}|null>(null);
-  const episodeIntent=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
-  function targetAudio(m:Media,key:string){
-    const saved=readSeriesTracks(profile,key);
-    if(saved.audioLanguage||saved.audio?.language)return saved.audioLanguage||saved.audio?.language;
-    const settings=readTrackSettings(profile).audio;
-    return resolveTrackSettings(settings,m.originalLanguage)[0];
-  }
-  useEffect(()=>{
-    if(!selected&&!detailSources.current?.notify){
-      detailSources.current?.abort.abort();
-      detailSources.current=null;
-    }
-    return ()=>clearTimeout(episodeIntent.current);
-  },[selected,season,playing]);
-  function warmDetail(item:Media,candidate?:Episode){
-    if(!item.imdb)return;
-    const s=candidate?.season_number,ep=candidate?.episode_number;
-    const key=mediaKey(item,s,ep);
-    const preferredLanguage=targetAudio(item,key);
-    const searchKey=key+":"+preferredLanguage;
-    if(detailSources.current?.key===searchKey&&detailSources.current.expires>Date.now())return;
-    detailSources.current?.abort.abort();
-    const abort=new AbortController();
-    const entry:{key:string;expires:number;available:Source[];abort:AbortController;promise:ReturnType<typeof resolveFast>;notify?:(sources:Source[])=>void}={key:searchKey,abort,expires:Date.now()+45_000,available:[] as Source[],promise:resolveFast({key,type:item.type,imdb:item.imdb,tmdbId:item.tmdbId,title:item.title,year:Number(item.year)||undefined,alternateTitles:item.originalTitle?[item.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage},sources=>{
-      entry.available=sources;
-      entry.notify?.(sources);
-    },abort.signal)};
-    detailSources.current=entry;
-    void entry.promise.catch(()=>{if(detailSources.current===entry)detailSources.current=null;});
-  }
-  function planEpisodeSearch(item:Media,episode:Episode){
-    if(!episodeHasAired(episode))return;
-    clearTimeout(episodeIntent.current);
-    episodeIntent.current=setTimeout(()=>warmDetail(item,episode),250);
-  }
+  const {targetAudio,episodeIntent,warmDetail,planEpisodeSearch,cancelSourceWarmup,resolveWarmedSources}=useSourceSearch({profile,selected,season,playing});
   useEffect(()=>{
     if(television||playing||!selected||!details||selected.id!==details.id||selected.type!==details.type)return;
     const candidate=selected.type==='tv'?episodes.find(episode=>episode.season_number===season&&episodeHasAired(episode)):undefined;
@@ -794,7 +567,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     const version = ++detailVersion.current;
     setSelected(m);
     setDetails(m);
-    setSourceList([]);
     setSourceErrors([]);
     setSeason(progress.find(p=>mediaKey(p.media)===mediaKey(m))?.season || 1);
     if (m.id > 1e12) return;
@@ -820,8 +592,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const preparedEpisode=useRef<{key:string;promise:Promise<Source[]>;sources?:Source[];preferredSourceId?:string;abort:AbortController}|null>(null);
   useEffect(()=>{
     const librariesChanged=()=>{
-      detailSources.current?.abort.abort();
-      detailSources.current=null;
+      cancelSourceWarmup();
       preparedEpisode.current?.abort.abort();
       preparedEpisode.current=null;
     };
@@ -925,69 +696,38 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       const preparedSources=prepared?.key===key&&prepared.sources ? currentSources(prepared.sources) : [];
       if(preparedSources.length){
         setPlayKey(key);
-        setSourceList(preparedSources);
         setPlaying({media:playbackMedia,sources:preparedSources,key,preferredSourceId:prepared?.preferredSourceId,restart,startAt});
         preparedEpisode.current=null;
         return;
       }
       const preferredLanguage=targetAudio(playbackMedia,key);
       const request={key,type:m.type,imdb:full.imdb,tmdbId:playbackMedia.tmdbId,title:m.title,year:Number(full.year||m.year)||undefined,alternateTitles:full.originalTitle?[full.originalTitle]:undefined,season:s,episode:ep,maxQuality:1080,preferredLanguage};
-      const warmed=detailSources.current;
-      const sameSource=(a:Source,b:Source)=>a.id===b.id||
-        Boolean(a.url&&b.url&&httpIdentity(a)===httpIdentity(b)&&a.fileIdx===b.fileIdx&&(!web||
-          (a.providerId??a.provider)===(b.providerId??b.provider)&&a.quality===b.quality));
-      const merge=(old:Source[],updated:Source[])=>[
-        ...old.map(source=>{
-          const fresh=updated.find(item=>sameSource(source,item));
-          return fresh?{...fresh,id:source.id}:source;
-        }),
-        ...updated.filter(item=>!old.some(source=>sameSource(source,item))),
-      ];
       const onSources=(available:Source[])=>{
         if((!desktop&&!web)||requestVersion!==resolveVersion.current||signal.aborted||!available.length)return;
-        candidates=merge(candidates,available);
+        candidates=mergeDiscoveredSources(candidates,available,web);
         if(!earlyStarted){earlyStarted=true;setOpeningPlayback(null);}
         setPlaying(prev=>prev?.key===key&&prev.sourcesPending?
           {...prev,sources:candidates}:
           {media:playbackMedia,sources:candidates,key,restart,startAt,sourcesPending:true});
       };
-      const reuse=warmed?.key===key+":"+preferredLanguage&&warmed.expires>Date.now();
-      if(!reuse)warmed?.abort.abort();
-      if(reuse&&warmed){
-        warmed.notify=onSources;
-        search.signal.addEventListener('abort',()=>warmed.abort.abort(),{once:true});
-        onSources(currentSources(warmed.available));
-      }
       let result;
       try{
-        result=reuse&&warmed?
-          await Promise.race([warmed.promise, new Promise<never>((_,reject)=>{
-            if(signal.aborted)reject(signal.reason);
-            else signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
-          })]).catch(error=>{if(signal.aborted)throw signal.reason;return resolveFast(request,onSources,signal);}):
-          await resolveFast(request,onSources,signal);
-        if(reuse){
-          result={...result,sources:currentSources(result.sources)};
-          if(!result.sources.length&&!signal.aborted)result=await resolveFast(request,onSources,signal);
-        }
+        result=await resolveWarmedSources(request,onSources,signal);
       }catch(error){
-        if(search.signal.aborted) throw signal.reason;
+        if(signal.aborted)throw signal.reason;
         if(!earlyStarted)throw error;
         result={sources:candidates,errors:[]};
-      }finally{
-        if(warmed?.notify===onSources)warmed.notify=undefined;
       }
       if(requestVersion!==resolveVersion.current)return;
       if ((!web&&pickedEpisode||playing) && !result.sources.length && !candidates.length) throw new Error("No hay fuentes disponibles para este episodio.");
       if(earlyStarted&&!result.sources.length)result={...result,sources:candidates};
       setPlayKey(key);
-      setSourceList(result.sources);
       setSourceErrors(
-        result.errors.map((e: any) => `${e.provider}: ${e.message}`),
+        result.errors.map((e) => `${e.provider}: ${e.message}`),
       );
       if (result.sources.length)
         setPlaying(prev=>earlyStarted&&prev?.key===key?
-          {...prev,sources:merge(prev.sources,result.sources),sourcesPending:false}:
+          {...prev,sources:mergeDiscoveredSources(prev.sources,result.sources,web),sourcesPending:false}:
           {media:playbackMedia,sources:result.sources,key,restart,startAt});
       else {
         if(android)notify(result.errors.length?"No se pudo conectar con las fuentes de este título.":"No se encontraron fuentes para reproducir este título.");
@@ -995,7 +735,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         setPlayKey(key);
         setSourceErrors(
           result.errors.length
-            ? result.errors.map((e: any) => `${e.provider}: ${e.message}`)
+            ? result.errors.map((e) => `${e.provider}: ${e.message}`)
             : [
                 "No hay fuentes configuradas para este título. Añade un enlace autorizado o un complemento en Conectores.",
               ],
@@ -1272,81 +1012,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     isFinished(leadProgress,leadProgress.media.type)?"Visto":leadProgress.duration>leadProgress.seconds?
       `Quedan ${Math.ceil((leadProgress.duration-leadProgress.seconds)/60)} min`:null,
   ].filter(Boolean).join(" · "):undefined;
-  const visibleProviders=providers.filter(p=>p.name.toLocaleLowerCase("es").includes(sourceFilter.trim().toLocaleLowerCase("es")));
-  const addonGroups=(["stremio","nuvio"] as const).filter(platform=>!web||platform==="stremio").map(platform=>{
-    const includes=(p:ProviderConfig)=>(p.kind==="stremio"||p.kind==="nuvio-plugin")&&(p.addonPlatform??"stremio")===platform;
-    return {platform, rows:visibleProviders.filter(includes),
-      active:providers.filter(p=>includes(p)&&p.enabled&&p.url).length};
-  });
-  async function installAddon(url:string, platform:"stremio"|"nuvio"){
-    await api("provider",{id:crypto.randomUUID(),name:"",kind:"stremio",addonPlatform:platform,url,priority:5,enabled:true});
-    await loadState();
-    notify("Complemento activo. Luma lo consultará al buscar fuentes.");
-  }
-  function renderProviderList(rows:ProviderConfig[]){
-    return <div className="provider-list">
-      {rows.map(p=><div key={p.id}>
-        <div>
-          <strong>{p.name}</strong>
-          <small><span className="connector-state" data-enabled={p.enabled}>
-            {p.kind==="nuvio-plugin"&&!p.url?"No disponible":p.kind==="stremio"&&!p.url?"Por configurar":p.enabled?"Activo":"Pausado"}
-          </span>{p.builtin&&" · Preinstalado"}</small>
-          {p.setupNote&&<small className="connector-note">{p.setupNote}</small>}
-        </div>
-        <div className="settings-source-actions">
-          <label className="settings-source-priority">
-            Prioridad
-            <select aria-label={`Prioridad de ${p.name}`} value={p.priority} disabled={prioritySaving.has(p.id)}
-              onChange={async event=>{
-                const priority=Number(event.currentTarget.value);
-                if(priority===p.priority||pendingPriorities.current.has(p.id))return;
-                pendingPriorities.current.add(p.id);
-                setPrioritySaving(new Set(pendingPriorities.current));
-                try {
-                  await api("provider-priority",{id:p.id,priority});
-                  await loadState();
-                } catch(error){notify((error as Error).message);}
-                finally {
-                  pendingPriorities.current.delete(p.id);
-                  setPrioritySaving(new Set(pendingPriorities.current));
-                }
-              }}>
-              {Array.from({length:11},(_,priority)=><option key={priority} value={priority}>{priority}</option>)}
-            </select>
-          </label>
-          {((p.kind!=="stremio"&&p.kind!=="nuvio-plugin")||p.url)&&<button type="button" onClick={async ()=>{
-            try {
-              await api("provider-toggle",{id:p.id,enabled:!p.enabled});
-              await loadState();
-            } catch(error){notify((error as Error).message);}
-          }}>{p.enabled?"Pausar":"Activar"}</button>}
-          {p.kind==="stremio"&&!p.url&&p.configureUrl&&
-            <a href={p.configureUrl} target="_blank" rel="noopener noreferrer">Abrir configuración</a>}
-          {p.kind==="stremio"&&<button type="button" onClick={()=>{
-            setConnectorError("");
-            setConnectorEditor(p);
-          }}>Configurar</button>}
-          {p.kind!=="nuvio-plugin"&&<button type="button" aria-label={`Eliminar ${p.name}`} onClick={async ()=>{
-            try {
-              await api(`provider/${p.id}`,undefined,"DELETE");
-              await loadState();
-            } catch(error){notify((error as Error).message);}
-          }}><Trash2 size={18}/></button>}
-        </div>
-      </div>)}
-      {!rows.length&&<p className="muted">{sourceFilter?"No hay conectores con ese nombre.":"Todavía no hay complementos añadidos."}</p>}
-    </div>;
-  }
-  function renderAddonCatalogs(rows:ProviderConfig[]){
-    const active = rows.filter(p=>p.kind==="stremio"&&p.enabled&&p.url&&(!web||p.addonCatalogs!==false));
-    return active.length>0&&<details className="settings-add-source"><summary>Explorar catálogos</summary>
-      {active.map(p=><AddonBrowser key={p.id} provider={p} openInLuma={web?media=>{setPanel(null);void open(media);}:undefined}
-        onPlay={(media,sources,key,preferredSourceId)=>{
-          setPanel(null);
-          setPlaying({media,sources,key,preferredSourceId});
-        }}/>)}
-    </details>;
-  }
   const detailTheme=theme==="prisma"?"prisma":selected?.platform||platform||theme;
   const historyItems=useMemo(()=>recentHistory.filter(record=>titleMatches(record.media)&&
     (!onlyInProgress||!isFinished(record,record.media.type))),[recentHistory,onlyInProgress,term]);
@@ -1384,6 +1049,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     }catch(error){notify((error as Error).message);}
     finally{markingEpisodes.current.delete(key);}
   }
+  const sourcePriority=useSourcePriority(loadState,notify);
   const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen && (!television||panel==="settings"),
     !setupGuide && !panel && !playing && !selected, !television);
   const showReleaseNotice=()=>{
@@ -1532,7 +1198,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           <LiquidSwitch className="prisma-type-switch" label="Tipo de catálogo" value={type}
             options={(['movie','tv'] as const).map(value=>({value,label:catalogTypeLabels[value]}))}
             onChange={value=>{if(platform)setProviderType(value);else changeHomeTab(value);}}/>
-          {!platform&&discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={()=>setDiscoveryRetry(value=>value+1)}>Reintentar</button></p>}
+          {!platform&&discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={retryDiscovery}>Reintentar</button></p>}
           {results.length>0&&<PosterGrid items={results} onOpen={open}/>}
           {loading&&(results.length?<p className="prisma-catalog-status" role="status">Cargando catálogo…</p>:<PosterSkeleton/>)}
           {!loading&&!results.length&&<p className="prisma-catalog-status">No hay títulos en esta selección.</p>}
@@ -1552,54 +1218,14 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                   select:index=>{if(index!==featuredIndex)setFeaturedKey(mediaKey(featured[index]));},
                   next:()=>setFeaturedKey(mediaKey(featured[(featuredIndex+1)%featured.length]))}}/>}
               <div className="prisma-cinema-shelves">
-              {continueWatching.length>0&&<section className="home-continue" aria-labelledby="home-continue-title">
-                <header>
-                  <h2 id="home-continue-title">Continuar viendo</h2>
-                  <button onClick={()=>{
-                    setOnlyInProgress(false);
-                    changeHomeTab("history");
-                    requestAnimationFrame(()=>document.getElementById("home-history-title")?.focus());
-                  }}>Ver todo <ChevronRight size={14}/></button>
-                </header>
-                <ul>
-                  {continueWatching.map(record=>{
-                    const {media}=record;
-                    const season=record.season??record.key.split(":")[2];
-                    const episode=record.episode??record.key.split(":")[3];
-                    const finished=isFinished(record,media.type);
-                    const remaining=Math.ceil(Math.max(0,record.duration-record.seconds)/60);
-                    const label=episode?`T${season} · E${episode}`:media.type==="movie"?"Película":"Serie";
-                    const resume=()=>void playHistory(record);
-                    return <li key={mediaKey(media)}>
-                      <article className="continue-card">
-                        <ContinuePreview media={media} enabled={!television&&!compactWeb&&!(selected||panel||playing||openingPlayback)}>
-                        <button className="continue-cover" data-tv-key={television?mediaKey(media):undefined} onClick={television?()=>void open(media):resume}
-                          aria-label={`${television?"Ver ficha de":finished?"Siguiente episodio de":"Continuar"} ${media.title}`}>
-                          <Artwork src={media.backdrop||media.poster}/>
-                          {!television&&<CoverTitle media={media} enabled/>}
-                          <progress aria-label="Progreso" max={Math.max(1,record.duration)}
-                            value={Math.min(record.seconds,Math.max(1,record.duration))}/>
-                        </button>
-                        </ContinuePreview>
-                        <div className="continue-caption">
-                          <strong title={media.title}>{media.title}</strong>
-                          <small>{label}{finished?" · Visto":remaining?` · Quedan ${remaining} min`:""}</small>
-                        </div>
-                        {!television&&<div className="continue-actions">
-                          <button type="button" className="continue-play" onClick={resume} aria-label={`Continuar ${media.title}`}>
-                            <Play size={14} fill="currentColor"/> {finished?"Siguiente":"Continuar"}
-                          </button>
-                          <button type="button" onClick={()=>void open(media)} aria-label={`Información de ${media.title}`} title="Más información"><Info size={16}/></button>
-                          <button type="button" onClick={()=>void save(media)} aria-label={saved.has(mediaKey(media))?"Quitar de Mi lista":"Guardar en Mi lista"}
-                            aria-pressed={saved.has(mediaKey(media))} title={saved.has(mediaKey(media))?"Quitar de Mi lista":"Guardar en Mi lista"}>
-                            {saved.has(mediaKey(media))?<Check size={16}/>:<Plus size={16}/>}
-                          </button>
-                        </div>}
-                      </article>
-                    </li>;
-                  })}
-                </ul>
-              </section>}
+              <ContinueWatching records={continueWatching} television={television}
+                previewEnabled={!television&&!compactWeb&&!(selected||panel||playing||openingPlayback)}
+                onOpen={open} onContinue={playHistory} onSave={save} saved={saved}
+                onShowHistory={()=>{
+                  setOnlyInProgress(false);
+                  changeHomeTab("history");
+                  requestAnimationFrame(()=>document.getElementById("home-history-title")?.focus());
+                }}/>
               <Suspense fallback={null}><Lumine key={profile} profile={profile} television={television} progress={progress}
                 notes={watchnotes?.profile===profile?watchnotes.entries:[]} watchlist={watchlist} onOpen={open}/></Suspense>
               {discoveryReady&&discovery.movie.demo&&<section className="prisma-shelf" aria-label="Probar reproducción">
@@ -1616,7 +1242,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                   loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
               {watchnotes?.profile===profile&&(!television||socialReady)&&<RecommendationShelves key={profile} progress={progress}
                 notes={watchnotes.entries} watchlist={watchlist} onOpen={open}/>}
-              {discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={()=>setDiscoveryRetry(value=>value+1)}>Reintentar</button></p>}
+              {discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={retryDiscovery}>Reintentar</button></p>}
               {discoveryReady&&<DiscoveryShelves categories={television?tvHighlights:undefined} onOpen={open}
                 onBrowse={(category,shelf)=>{setHomeCategory({category,shelf});window.scrollTo({top:0});}}/>}
               {television&&discoveryReady&&<Suspense fallback={null}><MexicanDiscovery onOpen={open} onBrowse={category=>{
@@ -1723,316 +1349,20 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           <ProfilePicker profiles={profiles} active={profile} onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
         </Modal>
       )}
-      {panel === "library" && (
-        <Modal title="Mi biblioteca" close={() => setPanel(null)} wide>
-          <div className="library-content">
-            {library.length > 0 ? (
-              <Shelf
-                title={web?"Cine abierto y videos propios":"Videos propios"}
-                items={library}
-                onOpen={(m) => {
-                  setPanel(null);
-                  void open(m);
-                }}
-              />
-            ) : (
-              <p className="muted">
-                Tu biblioteca está lista para su primer video.
-              </p>
-            )}
-            <form
-              className="form"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const f = new FormData(form);
-                try {
-                  await api("library", {
-                    title: f.get("title"),
-                    url: f.get("url"),
-                    subtitle: f.get("subtitle") || undefined,
-                    authorized: f.get("authorized") === "on",
-                    platform: f.get("platform") || undefined,
-                  });
-                  await loadState();
-                  notify("Video añadido a tu biblioteca");
-                  form.reset();
-                } catch (e) {
-                  notify((e as Error).message);
-                }
-              }}
-            >
-              <h3>Agregar un video autorizado</h3>
-              <div className="form-row">
-                <label>
-                  Título
-                  <input
-                    name="title"
-                    required
-                    placeholder="Mi película, viaje o cortometraje"
-                  />
-                </label>
-                <label>
-                  Experiencia
-                  <select name="platform">
-                    <option value="">Biblioteca personal</option>
-                    {platforms.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label>
-                URL del video, HLS o DASH
-                <input
-                  name="url"
-                  type="url"
-                  required
-                  placeholder="https://mi-servidor/video.m3u8"
-                />
-              </label>
-              <label>
-                Subtítulos WebVTT (opcional)
-                <input
-                  name="subtitle"
-                  type="url"
-                  placeholder="https://mi-servidor/subtitulos.vtt"
-                />
-              </label>
-              <label className="checkbox">
-                <input name="authorized" type="checkbox" required />
-                Tengo autorización para reproducir este contenido.
-              </label>
-              <button className="primary">
-                <Plus size={18} /> Agregar video
-              </button>
-            </form>
-            <p className="muted">
-              El servidor de video debe permitir CORS. Para archivos de tu
-              equipo, sírvelos desde un servidor multimedia accesible.
-            </p>
-            <button
-              className="text-button"
-              onClick={async () => {
-                try {
-                  await api("library", {
-                    title: "Big Buck Bunny · muestra abierta",
-                    url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-                    authorized: true,
-                  });
-                  await loadState();
-                  notify("Muestra abierta añadida");
-                } catch (e) {
-                  notify((e as Error).message);
-                }
-              }}
-            >
-              Añadir Big Buck Bunny para probar el reproductor
-            </button>
-          </div>
-        </Modal>
-      )}
-      {panel === "settings" && (
-        <Modal title="Ajustes" className="prisma-settings-modal" close={() => setPanel(null)} wide>
-          <nav className="settings-tabs" aria-label="Secciones de ajustes">
-            {([["general","General"],["languages","Idiomas"],["sources","Fuentes"],["library","La biblioteca"]] as const).map(([id,label])=><button key={id} type="button"
-              aria-pressed={settingsTab===id} aria-controls={"settings-"+id} onClick={()=>{
-                setSettingsTab(id);if(settingsBody.current)settingsBody.current.scrollTop=0;
-              }}>{label}</button>)}
-          </nav>
-          <div className="settings-scroll" ref={settingsBody}>
-          <section className="settings-section" id="settings-general" hidden={settingsTab!=="general"}>
-          {!television && !web && <LumaReleaseSetting release={releaseNotice.release} show={()=>releaseNotice.setOpen(true)} update={lumaUpdate}/>}
-          {web&&<p className="web-capabilities">En iPhone y iPad, abre Compartir en Safari y toca «Añadir a pantalla de inicio».</p>}
-          <h3>Experiencia</h3>
-          <section className="prisma-appearance" aria-labelledby="prisma-appearance-heading">
-            <div>
-              <h3 id="prisma-appearance-heading">Apariencia</h3>
-              <p>Elige qué diseño abre Luma. Los temas de plataforma también activan sus diseños propios al explorar.</p>
-            </div>
-            <MenuSelect label="Tema de inicio" value={theme} onChange={value=>selectTheme(value as Theme)}
-              options={[{label:"Luma",value:"prisma"},...platforms.map(item=>({label:item.name,value:item.id}))]}/>
-          </section>
-          <label className="prisma-sound-setting">
-            <span><strong>Sonidos de interfaz</strong><small>{television?"Navegación con el mando, mensajes e invitaciones.":"Toques, mensajes e invitaciones."}</small></span>
-            <input type="checkbox" checked={soundEffects} onChange={event=>{
-              const enabled=event.currentTarget.checked;
-              setSoundEffects(enabled);
-              localStorage.setItem("prisma:sound-effects",enabled?"on":"off");
-            }}/>
-          </label>
-          {!web&&<LumaDiscordSetting/>}
-          <div className="prisma-settings-links">
-            <button className="secondary" onClick={openCastReceiver}><Cast size={17}/> Recibir en esta pantalla</button>
-            <button className="secondary" onClick={()=>setSetupGuide(true)}><Link2 size={16}/> Asistente de configuración</button>
-            <button className="secondary" onClick={()=>setPanel("library")}><FolderOpen size={16}/> Mi biblioteca</button>
-            <button className="secondary" onClick={()=>setPanel("references")}><ArrowUpRight size={16}/> Referencias</button>
-          </div>
-          {television?<details className="settings-add-source tv-settings-status">
-            <summary>Estado de Luma y novedades</summary>
-            <LumaReleaseSetting release={releaseNotice.release} show={showReleaseNotice} update={lumaUpdate}/>
-            <div className="tv-system-status">
-              <span>{status?.tmdb?"TMDB conectado":"Cinemeta · Sin cuenta"}</span>
-              <span>{providers.filter(p=>p.enabled).length} fuentes activas</span>
-            </div>
-            <button type="button" className="secondary" onClick={renewMetadata}><RefreshCw size={16}/> Renovar metadatos</button>
-            <button type="button" className="secondary" onClick={()=>tvDiagnostic("show")}>Diagnóstico de TV</button>
-          </details>:<>
-          <h3>Estado de Luma</h3>
-          <div className="settings-summary">
-            <div>
-              <Layers3 />
-              <strong>Catálogo</strong>
-              <span>
-                {status?.tmdb ? "TMDB conectado" : "Cinemeta · Sin cuenta"}
-                {status?.tvdbConfigured&&<> · <a href="https://thetvdb.com/" target="_blank" rel="noreferrer">TheTVDB</a></>}
-              </span>
-            </div>
-            <div>
-              <MonitorPlay />
-              <strong>Reproductor</strong>
-              <span>HTTP · HLS · DASH</span>
-            </div>
-            <div>
-              <Link2 />
-              <strong>Fuentes</strong>
-              <span>{providers.filter((p) => p.enabled).length} activas</span>
-            </div>
-          </div>
-          <p className="muted">
-            Credenciales guardadas en este equipo. Disponibilidad:
-            México. Los metadatos se renuevan al consultarlos tras 6 horas;
-            puedes forzar su renovación.
-          </p>
-          <button className="secondary" onClick={renewMetadata}>
-            <RefreshCw size={16} /> Renovar metadatos
-          </button>
-          </>}
-          </section>
-          <section className="settings-section" id="settings-languages" hidden={settingsTab!=="languages"}>
-            <TrackSettingsForm key={profile} profile={profile}/>
-          </section>
-          <section className="settings-section" id="settings-library" hidden={settingsTab!=="library"}>
-            <LumaLibrarySetting progress={progress} web={web}/>
-          </section>
-          <section className="settings-section" id="settings-sources" hidden={settingsTab!=="sources"}>
-          <div className="settings-sources-header"><h3>Conectores</h3>
-            <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar conectores" placeholder="Filtrar conectores" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
-          </div>
-          {web&&<p className="web-capabilities">Pega el enlace de Stremio de tu proveedor. Luma consulta los complementos activos al buscar fuentes. La reproducción web necesita enlaces directos HTTPS.</p>}
-          <p className="muted">Ajusta la prioridad de cada fuente. Un número mayor favorece las fuentes comparables con buena respuesta.</p>
-          {nuve&&<div className="tv-nuve-setting">
-            <div><strong>Nuve+</strong><small>{nuve.enabled&&nuve.url?"Activo":nuve.url?"En pausa":"Sin conectar"}</small></div>
-            <button type="button" className="secondary" onClick={()=>{
-              setConnectorError("");
-              setConnectorEditor(nuve);
-            }}><Link2 size={17}/> {nuve.url?"Editar Nuve+":"Conectar Nuve+"}</button>
-          </div>}
-          <div className="prisma-settings-links">
-            {providers.filter(provider=>provider.builtin&&["Nuve Debrid","Nuve Deluxe · TV","Nuve AIO","Primer Latino","TorBox · AIOStreams","AIOStreams"].includes(provider.name)).map(provider=>
-              <button type="button" className="secondary" key={provider.id} onClick={()=>{
-                setConnectorError("");
-                setConnectorEditor(provider);
-              }}><Link2 size={17}/> {(provider.url?"Editar ":"Conectar ")+(provider.name.startsWith("TorBox")?"TorBox":provider.name)}</button>)}
-          </div>
-          {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group" open={web||undefined}>
-            <summary><span>Complementos {platform==="nuvio"?"Nuvio":"Stremio"}</span><small>{active} {active===1?"activo":"activos"}</small></summary>
-            <div className="settings-addon-body">
-              <AddonInstall platform={platform} install={installAddon}/>
-              {renderProviderList(rows)}
-              {renderAddonCatalogs(rows)}
-              {platform==="nuvio"&&!providers.some(p=>p.kind==="nuvio-plugin")&&<NuvioRepositories install={installAddon}/>}
-            </div>
-          </details>)}
-          {renderProviderList(visibleProviders.filter(p=>p.kind!=="stremio"&&p.kind!=="nuvio-plugin"))}
-          <details className="settings-add-source">
-          <summary>Añadir un conector</summary>
-          <form
-            className="form"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const form = e.currentTarget;
-              const f = new FormData(form);
-              try {
-                await api("provider", {
-                  id: crypto.randomUUID(),
-                  name: f.get("name"),
-                  kind: f.get("kind"),
-                  url: f.get("url"),
-                  priority: Number(f.get("priority")),
-                  enabled: true,
-                  mediaKey: f.get("key") || undefined,
-                });
-                await loadState();
-                notify("Conector guardado");
-                form.reset();
-              } catch (e) {
-                notify((e as Error).message);
-              }
-            }}
-          >
-            <div className="form-row">
-              <label>
-                Nombre
-                <input
-                  name="name"
-                  required
-                  maxLength={80}
-                  placeholder="Mi servidor"
-                />
-              </label>
-              <label>
-                Tipo
-                <select name="kind">
-                  <option value="direct">HTTP / HTTPS directo</option>
-                  {!web&&<option value="prowlarr">Prowlarr · servidor propio</option>}
-                  {!web&&<option value="catalog-http">Catálogo HTTP autorizado</option>}
-                  {!web&&<option value="realdebrid">Real-Debrid · enlace</option>}
-                  {!web&&<option value="alldebrid">AllDebrid · enlace</option>}
-                </select>
-              </label>
-            </div>
-            <label>
-              URL del video, catálogo o servidor
-              <input
-                name="url"
-                type="url"
-                required
-                placeholder="https://mi-proveedor/manifest.json"
-              />
-            </label>
-            <div className="form-row">
-              <label>
-                Clave del título
-                <input
-                  name="key"
-                  defaultValue={playKey || (selected ? mediaKey(selected) : "")}
-                  placeholder="movie:123 o tv:123:1:1"
-                />
-              </label>
-              <label>
-                Prioridad
-                <select name="priority" defaultValue="5">
-                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p className="muted">
-              Los conectores de Debrid usan la clave del servicio guardada en este equipo.
-            </p>
-            <button className="primary">
-              <Plus size={18} /> Guardar conector
-            </button>
-          </form>
-          </details>
-          </section>
-          </div>
-        </Modal>
-      )}
+      {panel==="library"&&<LibraryModal web={web} library={library} close={()=>setPanel(null)}
+        onOpen={media=>{setPanel(null);void open(media);}} loadState={loadState} notify={notify}/>}
+      {panel==="settings"&&<SettingsModal close={()=>setPanel(null)} settingsTab={settingsTab} setSettingsTab={setSettingsTab}
+        web={web} television={television} theme={theme} selectTheme={selectTheme}
+        soundEffects={soundEffects} setSoundEffects={setSoundEffects} releaseNotice={releaseNotice}
+        showReleaseNotice={showReleaseNotice} lumaUpdate={lumaUpdate} profile={profile} progress={progress}
+        providers={providers} status={status} openCastReceiver={openCastReceiver} onSetup={()=>setSetupGuide(true)}
+        onLibrary={()=>setPanel("library")} onReferences={()=>setPanel("references")} renewMetadata={renewMetadata}
+        onDiagnostics={()=>tvDiagnostic("show")} sources={<SourceSettings web={web} providers={providers} nuve={nuve}
+          sourceFilter={sourceFilter} setSourceFilter={setSourceFilter} initialKey={playKey||(selected?mediaKey(selected):"")} priority={sourcePriority}
+          loadState={loadState} notify={notify} onConfigure={provider=>{setConnectorError("");setConnectorEditor(provider);}}
+          onOpen={media=>{setPanel(null);void open(media);}} onPlay={(media,sources,key,preferredSourceId)=>{
+            setPanel(null);setPlaying({media,sources,key,preferredSourceId});
+          }}/>}/>}
       {setupGuide&&<Modal title="¡Bienvenido a Luma!" className="prisma-setup-modal" close={()=>setSetupGuide(false)}>
         <SetupGuide providers={providers} onClose={()=>setSetupGuide(false)} onConfigure={item=>{
           setConnectorError("");setConnectorEditor(item);
@@ -2174,172 +1504,36 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           </p>
         </Modal>
       )}
-      {selected && details && !playing && (
-        <Modal
-          key={mediaKey(selected)}
-          theme={detailTheme}
-          title={details.title}
-          openingRect={detailOpening.current}
-          close={() => {
-            detailVersion.current++;
+      {selected&&details&&!playing&&<TitleDetails key={mediaKey(selected)} details={details} theme={detailTheme}
+        openingRect={detailOpening.current} television={television} showPreview={!television&&!compactWeb}
+        close={()=>{
+          detailVersion.current++;
+          clearTimeout(episodeIntent.current);
+          setSelected(null);
+          setDetails(null);
+        }}
+        playback={{busy,hasProgress:!!detailProgress(details),play:()=>void playDetail(details),errors:sourceErrors,key:playKey,
+          openSettings:()=>{setSelected(null);setSettingsTab("sources");setPanel("settings");}}}
+        watchlist={{saved:saved.has(mediaKey(selected)),toggle:()=>void save(selected)}}
+        room={{available:!!ownCloudProfile,creating:creatingParty,picking:partyDraft===mediaKey(details),
+          toggle:()=>{
+            if(details.type==="movie"){void makeParty(details);return;}
+            setPartyDraft(partyDraft===mediaKey(details)?undefined:mediaKey(details));
+          }}}
+        episodeList={{items:episodes,season,setSeason,windowStart:episodeWindowStart,setWindowStart:setEpisodeWindowStart,
+          loading:episodesLoading,error:episodeError,progress,
+          prepare:episode=>planEpisodeSearch(details,episode),cancelPrepare:()=>clearTimeout(episodeIntent.current),
+          play:episode=>{
             clearTimeout(episodeIntent.current);
-            setSelected(null);
-            setDetails(null);
-          }}
-          wide
-        >
-          <div
-            className={`detail detail-${detailTheme}`}
-          >
-            <div className="detail-art">
-              <Artwork src={details.backdrop||details.poster} eager />
-              {!television&&!compactWeb&&<DetailPreview media={details}/>}
-              <div className="detail-art-shade"/>
-              <h2>{detailTheme==="prisma"?<CoverTitle key={mediaKey(details)} media={details} enabled/>:details.title}</h2>
-            </div>
-            <div className="detail-body">
-              <div className="detail-meta">
-                {details.year}{" "}
-                <span>{details.type === "tv" ? "Serie" : "Película"}</span>
-                {Number.isFinite(details.rating)&&<span>★ {details.rating.toFixed(1)}</span>}
-              </div>
-              <p>{details.overview}</p>
-              {(details.metadataSource==="tvdb"||episodes.some(episode=>episode.metadataSource==="tvdb"))&&
-                <small className="tvdb-credit">Metadatos de <a href="https://thetvdb.com/" target="_blank" rel="noreferrer">TheTVDB</a></small>}
-              <div className="detail-actions">
-                <button
-                  className="primary detail-play"
-                  data-tv-initial={television?"":undefined}
-                  disabled={busy}
-                  onClick={() => void playDetail(details)}
-                >
-                  <Play size={19} fill={television?"currentColor":"none"}/>{" "}
-                  {detailProgress(details) ? "Continuar viendo" : "Reproducir"}
-                </button>
-                <button className="secondary" onClick={() => save(selected)}>
-                  {saved.has(mediaKey(selected)) ? (
-                    <Check size={18} />
-                  ) : (
-                    <Plus size={18} />
-                  )}{" "}
-                  Mi lista
-                </button>
-                {ownCloudProfile&&<button className="secondary" disabled={busy||creatingParty}
-                  aria-pressed={details.type==="tv"?partyDraft===mediaKey(details):undefined}
-                  onClick={()=>{
-                    if(details.type==="movie"){void makeParty(details);return;}
-                    if(partyDraft===mediaKey(details)){setPartyDraft(undefined);return;}
-                    setPartyDraft(mediaKey(details));
-                    requestAnimationFrame(()=>{
-                      const episodes=document.getElementById("party-episode-picker");
-                      const dialog=episodes?.closest("dialog");
-                      if(!episodes||!dialog)return;
-                      const section=episodes.getBoundingClientRect(),viewport=dialog.getBoundingClientRect();
-                      if(section.top>=viewport.top&&section.top<viewport.bottom-100)return;
-                      dialog.scrollTo({top:dialog.scrollTop+section.top-viewport.top-72,
-                        behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
-                    });
-                  }}>
-                  <UsersRound size={17}/> Ver juntos
-                </button>}
-              </div>
-              {(details.cast?.length || details.directors?.length) ? <details className="detail-credits"><summary>Reparto y equipo</summary>{details.cast?.length ? <p><strong>Reparto:</strong> {details.cast.join(", ")}</p> : null}{details.directors?.length ? <p><strong>Dirección:</strong> {details.directors.join(", ")}</p> : null}</details> : null}
-              {details.type === "tv" && (
-                <div className="episodes" id="party-episode-picker">
-                  <div>
-                    <h3>{partyDraft===mediaKey(details)?"Elige un episodio para la sala":"Episodios"}</h3>
-                    <MenuSelect variant="season" label="Temporada" value={season} onChange={value=>setSeason(Number(value))}
-                      options={(details.seasons?.length?details.seasons:[{season_number:1,name:"Temporada 1"}])
-                        .map(item=>({value:item.season_number,label:item.name||`Temporada ${item.season_number}`}))}/>
-                  </div>
-                  {episodeWindowStart>0&&<button type="button" className="episode-window-control"
-                    onClick={()=>setEpisodeWindowStart(Math.max(0,episodeWindowStart-40))}>Mostrar episodios anteriores</button>}
-                  {episodes.slice(episodeWindowStart,episodeWindowStart+40).map((ep) => {
-                    const aired=episodeHasAired(ep);
-                    const inPartyPicker=partyDraft===mediaKey(details);
-                    const record=progress.find(p=>p.key===mediaKey(details,ep.season_number,ep.episode_number));
-                    const watched=!!record&&isFinished(record,"tv");
-                    return (
-                    <div className="social-episode-row" key={ep.id}>
-                    <button
-                      className="episode"
-                      key={ep.id}
-                      disabled={creatingParty||!aired}
-                      onPointerEnter={()=>planEpisodeSearch(details,ep)}
-                      onPointerLeave={()=>clearTimeout(episodeIntent.current)}
-                      onFocus={()=>planEpisodeSearch(details,ep)}
-                      onBlur={()=>clearTimeout(episodeIntent.current)}
-                      onClick={() => {
-                        clearTimeout(episodeIntent.current);
-                        if(partyDraft===mediaKey(details))void makeParty(details,ep);
-                        else void resolve(details, season, ep.episode_number);
-                      }}
-                    >
-                      <span>{ep.episode_number}{!aired&&<small> · {ep.air_date}</small>}</span>
-                      <Artwork
-                        src={episodeImage(ep)}
-                      />
-                      <div>
-                        <strong>{ep.name}</strong>
-                        <p>{ep.overview}</p>
-                        {record&&!watched&&<span className="episode-progress">{`Continuar en ${clockTime(record.seconds)} / ${clockTime(record.duration)}`}<progress max={record.duration} value={record.seconds} aria-label={`Progreso del episodio ${ep.episode_number}`}/></span>}
-                      </div>
-                      {partyDraft===mediaKey(details)?<UsersRound size={18}/>:<Play size={18}/>}
-                    </button>
-                    {aired&&!inPartyPicker&&<button type="button" className="episode-watched" aria-disabled={watched} data-tv-retain-focus
-                      aria-label={watched?`Episodio ${ep.episode_number} visto`:`Marcar episodio ${ep.episode_number} como visto`}
-                      title={watched?"Visto":"Marcar como visto"} onClick={()=>void markEpisodeWatched(details,ep,record)}>
-                      {watched?<CheckCircle2 size={18}/>:<Check size={17}/>}
-                    </button>}
-                    {ownCloudProfile&&aired&&!inPartyPicker&&
-                      <button type="button" className="episode-share-group" title="Compartir episodio"
-                        aria-label={`Compartir episodio ${ep.episode_number} en un grupo`}
-                        onClick={()=>{
-                          setShareEpisode({key:mediaKey(details,ep.season_number,ep.episode_number),
-                          title:details.title.slice(0,160),name:(ep.name||`Episodio ${ep.episode_number}`).slice(0,160)});
-                          setSelected(null);setDetails(null);setPanel("groups");
-                        }}><Send size={16} aria-hidden="true"/></button>}
-                    </div>
-                  );})}
-                  {episodeWindowStart+40<episodes.length&&<button type="button" className="episode-window-control"
-                    onClick={()=>setEpisodeWindowStart(Math.min(Math.max(0,episodes.length-40),episodeWindowStart+40))}>
-                    Mostrar siguientes episodios · {episodes.length-episodeWindowStart-40} restantes
-                  </button>}
-                  {episodesLoading&&<p role="status" className="muted">Cargando episodios…</p>}
-                  {episodeError&&!episodesLoading&&<p role="alert" className="muted">{episodeError}</p>}
-                  {!episodes.length && !episodesLoading && !episodeError && (
-                    <p className="muted">
-                      No hay episodios disponibles para esta temporada.
-                    </p>
-                  )}
-                </div>
-              )}
-              {sourceErrors.length > 0 && (
-                <div className="source-empty">
-                  {sourceErrors.map((s, i) => (
-                    <p key={i}>{s}</p>
-                  ))}
-                  <code>{playKey || mediaKey(details)}</code>
-                  <button
-                    className="secondary"
-                    onClick={() => {
-                      setSelected(null);
-                      setSettingsTab("sources");
-                      setPanel("settings");
-                    }}
-                  >
-                    <Link2 size={17} /> Configurar fuentes
-                  </button>
-                </div>
-              )}
-              <small className="muted">
-                Clave de catálogo: {mediaKey(details)} · Los metadatos no
-                incluyen derechos de reproducción.
-              </small>
-            </div>
-          </div>
-        </Modal>
-      )}
+            if(partyDraft===mediaKey(details))void makeParty(details,episode);
+            else void resolve(details,season,episode.episode_number);
+          },
+          markWatched:(episode,record)=>void markEpisodeWatched(details,episode,record),
+          share:episode=>{
+            setShareEpisode({key:mediaKey(details,episode.season_number,episode.episode_number),
+              title:details.title.slice(0,160),name:(episode.name||"Episodio "+episode.episode_number).slice(0,160)});
+            setSelected(null);setDetails(null);setPanel("groups");
+          }}}/>}
       {openingPlayback&&!playing&&<PlaybackPending onCancel={()=>{
         resolveVersion.current++;
         resolveSearch.current?.abort();
@@ -2399,13 +1593,3 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     </>
   );
 }
-
-
-
-
-
-
-function tvDiagnostic(detail:string){
-  window.dispatchEvent(new CustomEvent("luma:tv-diagnostic",{detail}));
-}
-

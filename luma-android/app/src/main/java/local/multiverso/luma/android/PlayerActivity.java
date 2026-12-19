@@ -1,24 +1,16 @@
 package local.multiverso.luma.android;
 
 import android.app.*;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.Rect;
 import android.net.Uri;
 import android.os.*;
-import android.util.Rational;
 import android.view.*;
 import android.widget.*;
 import androidx.media3.common.*;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.DataSource;
-import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultDataSource;
-import androidx.media3.datasource.TransferListener;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.*;
 import androidx.media3.exoplayer.source.*;
@@ -58,28 +50,13 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private double partySentSeconds;
     private boolean partySentPaused;
     private boolean controlsVisible = true, scrubbing;
-    private long tvSeekPosition=C.TIME_UNSET;
-    private long tvSeekOrigin;
+    private TvPlaybackTransport tvTransport;
     private TvSeekOverlay tvSeekOverlay;
     private TvPauseCard tvPauseCard;
     private final android.graphics.Rect subtitleBounds=new android.graphics.Rect();
     private int subtitleTextHeight;
-    private int tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
-    private final Runnable commitTvSeek=this::finishTvSeek;
-    private final Runnable hideTvSeek=()->tvSeekOverlay.hide(true,this::updateTvLowerChrome);
     private final Runnable hideControls = () -> setControls(false);
-    private static final String PIP_ACTION="local.multiverso.luma.android.PIP_CONTROL";
-    private boolean offerSkip,offerNext,pipReceiverRegistered;
-    private final BroadcastReceiver pipReceiver=new BroadcastReceiver(){
-        @Override public void onReceive(Context context,Intent intent){
-            if(player==null||!isInPictureInPictureMode())return;
-            switch(intent.getIntExtra("control",0)){
-                case 1 -> togglePlayback();
-                case 2 -> {if(offerSkip)player.seekTo(skipTarget);}
-                case 3 -> {if(offerNext)playNext();}
-            }
-        }
-    };
+    private boolean offerSkip,offerNext;
     private JSONObject following;
     private JSONArray episodeList;
     private java.util.Map<Long,Double> episodeProgress=java.util.Map.of();
@@ -98,7 +75,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private JSONArray subsenseTracks;
     private String activeProfile, key, host;
     private long firstFrameSince,lastSaved,roomAt,skipTarget;
-    private InitialMediaTransfer initialTransfer;
+    private PlayerDiagnostics.InitialMediaTransfer initialTransfer;
     private int season,episode,retries;
     private boolean locked,stopped,partyPending,segmentRequested,rendered,userPaused;
     private boolean skipExternalSubtitles,providerNotice;
@@ -137,13 +114,14 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         recordSourceHealth(false);
         if(tryAnother(position,true)){attempts++;retries++;}
     };
-    private float startX,startY;
-    private float startBrightness,startVolume;
-    private long startPosition, gesturePosition;
-    private int gesture;
     private boolean television;
     private boolean live;
     private DefaultMediaSourceFactory mediaFactory;
+
+    private final PlayerPictureInPicture pictureInPicture=new PlayerPictureInPicture(
+        this,()->player,()->surface,()->television,()->offerSkip,()->offerNext,
+        ()->skip.getText().toString(),this::togglePlayback,()->player.seekTo(skipTarget),this::playNext
+    );
 
     @Override public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
@@ -207,7 +185,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             if(controller!=null){controller.hide(WindowInsets.Type.systemBars());controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
         }else root.setSystemUiVisibility(5894);
         surface.setOnClickListener(view->setControls(!controlsVisible));
-        if(!television)surface.setOnTouchListener(this::handleGesture);
+        if(!television)surface.setOnTouchListener(new PlayerTouchGestures(this,()->player,()->locked,this::showGesture));
         else surface.setFocusable(false);
         softwarePreferred=BuildConfig.DEBUG&&getIntent().getBooleanExtra("softwareFixture",false);
         var renderers=new NextRenderersFactory(this);
@@ -230,11 +208,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             new String[]{"es-419","es","es-ES"}:subtitleLanguages);
         player.setTrackSelectionParameters(preferences.build());
         surface.setPlayer(player);player.addListener(this);
-        if(getPackageManager().hasSystemFeature("android.software.picture_in_picture")){
-            androidx.core.content.ContextCompat.registerReceiver(this,pipReceiver,new IntentFilter(PIP_ACTION),
-                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
-            pipReceiverRegistered=true;
-        }
+        pictureInPicture.register();
         long position=bundle==null?getIntent().getLongExtra("position",0):bundle.getLong("position");
         boolean start=bundle==null?!getIntent().getBooleanExtra("partyStartsPaused",false):bundle.getBoolean("playing",true);
         if(television&&start){
@@ -401,7 +375,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             icon(secondaryControls,"tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
             icon(secondaryControls,"subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
             if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
-                icon(secondaryControls,"pip","Ventana flotante",this::pip);
+                icon(secondaryControls,"pip","Ventana flotante",pictureInPicture::enter);
             icon(secondaryControls,"expand","Pantalla y calidad",this::displayOptions);
         }
         toolbar.addView(primaryControls);
@@ -463,6 +437,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             var seekLayout=new FrameLayout.LayoutParams(dp(360),dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             seekLayout.bottomMargin=dp(24);
             root.addView(tvSeekOverlay,seekLayout);
+            tvTransport=new TvPlaybackTransport(handler,()->player,()->activeMenu!=null,()->controlsVisible,
+                playButton,skip,next,timeline,tvSeekHint,tvControlLabel,tvSeekOverlay,
+                this::togglePlayback,this::setControls,this::scheduleHide,this::updateClock,this::updateTvLowerChrome);
             root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
                 int width=Math.min(dp(480),(r-l)/2);
                 if(width>0&&seekLayout.width!=width){
@@ -581,7 +558,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private long shownSecond=Long.MIN_VALUE, shownEndSecond=Long.MIN_VALUE;
 
-    private static String formatTime(long time){
+    static String formatTime(long time){
         long seconds=Math.max(0,time/1000);
         return seconds>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60):
             String.format(java.util.Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
@@ -595,131 +572,14 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }
     }
 
-    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
-        if(!television||player==null)return super.dispatchKeyEvent(event);
-        int key=event.getKeyCode();
-        if(event.getAction()==KeyEvent.ACTION_UP&&key==tvCapturedKey){
-            tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
-            if(tvSeekPosition!=C.TIME_UNSET)finishTvSeek();
-            return true;
-        }
-        if(activeMenu!=null)return super.dispatchKeyEvent(event);
-        if(event.getAction()==KeyEvent.ACTION_DOWN){
-            boolean shortcutFocused=skip.hasFocus()||next.hasFocus();
-            switch(key){
-                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,KeyEvent.KEYCODE_MEDIA_PLAY,KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                    if(event.getRepeatCount()==0){
-                        if(key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)togglePlayback();
-                        else player.setPlayWhenReady(key==KeyEvent.KEYCODE_MEDIA_PLAY);
-                        revealTvControls(playButton);
-                    }
-                    return captureTvKey(key);
-                }
-                case KeyEvent.KEYCODE_MEDIA_REWIND,KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                    previewTvSeek(key==KeyEvent.KEYCODE_MEDIA_REWIND?-tvSeekStep(event):tvSeekStep(event));
-                    return captureTvKey(key);
-                }
-                case KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if((!controlsVisible&&!shortcutFocused)||tvCapturedKey==key){
-                        previewTvSeek(key==KeyEvent.KEYCODE_DPAD_LEFT?-tvSeekStep(event):tvSeekStep(event));
-                        return captureTvKey(key);
-                    }
-                }
-                case KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    View shortcut=skip.isShown()?skip:next.isShown()?next:null;
-                    if(key==KeyEvent.KEYCODE_DPAD_UP&&shortcut!=null&&!shortcutFocused){
-                        shortcut.requestFocus();
-                        scheduleHide();
-                        return captureTvKey(key);
-                    }
-                    if(!controlsVisible){
-                        revealTvControls(playButton);
-                        return captureTvKey(key);
-                    }
-                }
-                case KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER -> {
-                    if(event.getRepeatCount()>0)return true;
-                    if(!controlsVisible&&!shortcutFocused){
-                        if(tvSeekPosition!=C.TIME_UNSET)finishTvSeek();
-                        else togglePlayback();
-                        revealTvControls(playButton);
-                        return captureTvKey(key);
-                    }
-                }
-            }
-            scheduleHide();
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    private boolean captureTvKey(int key){
-        tvCapturedKey=key;
-        return true;
-    }
-
-    private void revealTvControls(View focus){
-        if(!controlsVisible)setControls(true);
-        focus.requestFocus();
-        scheduleHide();
-    }
-
-    private static long tvSeekStep(KeyEvent event){
-        return event.getRepeatCount()>=7?30000:10000;
-    }
-
-    private void previewTvSeek(long by){
-        long duration=player.getDuration();
-        if(!player.isCurrentMediaItemSeekable()||duration<=0)return;
-        if(tvSeekPosition==C.TIME_UNSET)tvSeekOrigin=player.getCurrentPosition();
-        long base=tvSeekPosition==C.TIME_UNSET?tvSeekOrigin:tvSeekPosition;
-        tvSeekPosition=Math.max(0,Math.min(duration,base+by));
-        int played=(int)(1000*tvSeekPosition/duration);
-        long delta=tvSeekPosition-tvSeekOrigin;
-        String offset=delta==0?"":(delta<0?"−":"+")+formatTime(Math.abs(delta));
-        if(controlsVisible){
-            timeline.setProgress(played);
-            updateClock(tvSeekPosition);
-            tvSeekHint.setVisibility(delta==0?View.GONE:View.VISIBLE);
-            tvControlLabel.setVisibility(delta==0?View.VISIBLE:View.INVISIBLE);
-            tvSeekHint.setText(offset);
-            scheduleHide();
-        }else{
-            handler.removeCallbacks(hideTvSeek);
-            tvSeekOverlay.show(formatTime(tvSeekPosition),offset,played);
-            updateTvLowerChrome();
-        }
-        handler.removeCallbacks(commitTvSeek);
-        handler.postDelayed(commitTvSeek,850);
-    }
-
-    private void finishTvSeek(){
-        long position=tvSeekPosition;
-        clearTvSeek();
-        if(player!=null&&position!=C.TIME_UNSET&&player.isCurrentMediaItemSeekable())player.seekTo(position);
-        if(tvSeekOverlay.getVisibility()==View.VISIBLE){
-            handler.removeCallbacks(hideTvSeek);
-            handler.postDelayed(hideTvSeek,1600);
-        }
-        scheduleHide();
-    }
-
-    private void clearTvSeek(){
-        handler.removeCallbacks(commitTvSeek);
-        tvSeekPosition=C.TIME_UNSET;
-        tvSeekHint.setText("");
-        tvSeekHint.setVisibility(View.GONE);
-        tvControlLabel.setVisibility(View.VISIBLE);
-    }
-
-    private void dismissTvSeekOverlay(){
-        handler.removeCallbacks(hideTvSeek);
-        tvSeekOverlay.hide(false,this::updateTvLowerChrome);
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        return (tvTransport!=null&&player!=null&&tvTransport.handleKey(event))||super.dispatchKeyEvent(event);
     }
 
     @Override public void onBackPressed(){
         if(television&&tvSeekOverlay.getVisibility()==View.VISIBLE){
-            clearTvSeek();
-            dismissTvSeekOverlay();
+            tvTransport.clearSeek();
+            tvTransport.dismissOverlay();
             return;
         }
         if(television&&controlsVisible&&rendered&&player!=null&&player.isPlaying()){
@@ -731,7 +591,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private void setControls(boolean show){
         controlsVisible=show&&!locked&&!isInPictureInPictureMode();
-        if(television&&controlsVisible)dismissTvSeekOverlay();
+        if(television&&controlsVisible)tvTransport.dismissOverlay();
         for(View view:new View[]{actions,transport}){
             view.animate().cancel();
             boolean tvMotion=television&&view==transport&&android.animation.ValueAnimator.areAnimatorsEnabled();
@@ -887,8 +747,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void load(long position,boolean autoplay) {
         if(player==null)return;
         if(television){
-            clearTvSeek();
-            dismissTvSeekOverlay();
+            tvTransport.clearSeek();
+            tvTransport.dismissOverlay();
         }
         sourceGeneration++;
         providerNotice=false;
@@ -935,7 +795,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             });
         }
         var network=new OkHttpDataSource.Factory(mediaBuilder.build());
-        initialTransfer=new InitialMediaTransfer(source);
+        initialTransfer=new PlayerDiagnostics.InitialMediaTransfer(source);
         network.setTransferListener(initialTransfer);
         var factory=new DefaultDataSource.Factory(this,network);
         mediaFactory=new DefaultMediaSourceFactory(()->current==null?factory.createDataSource():
@@ -969,41 +829,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private String sourceIdentity(){
-        JSONObject selected=selectedSource();
-        String label=selected==null?"":selected.optString("provider").trim();
-        if(label.isEmpty()&&selected!=null)label=selected.optString("name").trim();
-        if(label.isEmpty()&&source!=null)label=source.getHost();
-        if(label.isEmpty())label="La fuente";
-        label=label.replaceAll("[\\r\\n\\t]"," ").trim();
-        return label.length()>56?label.substring(0,56):label;
-    }
-
-    private String describePlaybackError(PlaybackException error){
-        String reason="error de Media3 "+error.errorCode;
-        Throwable cause=error;
-        for(int depth=0;cause!=null&&depth<8;depth++,cause=cause.getCause()){
-            if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException response){
-                int code=response.responseCode;
-                reason=switch(code){
-                    case 401,403 -> "el servidor rechazó la solicitud (HTTP "+code+")";
-                    case 404 -> "el servidor no encontró el archivo (HTTP 404)";
-                    case 416 -> "el servidor rechazó el rango solicitado (HTTP 416)";
-                    case 429 -> "el servidor limitó las solicitudes (HTTP 429)";
-                    default -> "respuesta HTTP "+code;
-                };
-                break;
-            }
-            if(cause instanceof java.net.UnknownHostException){reason="no se pudo resolver el servidor";break;}
-            if(cause instanceof javax.net.ssl.SSLException){reason="falló la conexión TLS";break;}
-            if(cause instanceof java.net.SocketTimeoutException||cause instanceof java.io.InterruptedIOException){
-                reason="se agotó el tiempo de conexión o lectura";break;
-            }
-            if(cause instanceof androidx.media3.common.ParserException){
-                reason="Media3 no pudo interpretar el contenedor o manifiesto";break;
-            }
-            if(cause instanceof java.io.EOFException){reason="la respuesta llegó incompleta";break;}
-        }
-        return sourceIdentity()+": "+reason+".";
+        return PlayerDiagnostics.sourceIdentity(selectedSource(),source);
     }
 
     private JSONObject selectedSource(){
@@ -1100,7 +926,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             save(true);
             if(following!=null){
                 offerNext=true;
-                if(isInPictureInPictureMode())refreshPip();
+                if(isInPictureInPictureMode())pictureInPicture.refresh();
                 else if(!locked)next.setVisibility(View.VISIBLE);
             }
         }
@@ -1127,7 +953,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(!ready)setControls(true);
         updateTvPauseCard();
         monitorBuffer();
-        if(isInPictureInPictureMode())refreshPip();
+        if(isInPictureInPictureMode())pictureInPicture.refresh();
         if(!stopped&&activeProfile!=null&&activeProfile.equals(host))handler.post(this::party);
     }
 
@@ -1168,7 +994,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private final Runnable updateTransport=new Runnable(){
         @Override public void run(){
             if(player==null||stopped)return;
-            if(controlsVisible&&!scrubbing&&tvSeekPosition==C.TIME_UNSET){
+            if(controlsVisible&&!scrubbing&&(tvTransport==null||!tvTransport.isSeeking())){
                 long duration=player.getDuration();
                 long position=player.getCurrentPosition();
                 if(!television)timeline.setEnabled(player.isCurrentMediaItemSeekable()&&duration>0);
@@ -1190,10 +1016,10 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             long request=getIntent().getLongExtra("playRequestedAt",-1);
             if(startupDuration<0&&request>=0)startupDuration=SystemClock.elapsedRealtime()-request;
             if(season>=0&&!episodeLookupStarted){episodeLookupStarted=true;findNext();}
-            playbackFacts=readPlaybackFacts();
+            playbackFacts=PlayerDiagnostics.readPlaybackFacts(player,selectedSource());
             if(playbackFacts!=null)save(true);
         }
-        long firstByte=initialTransfer==null?-1:initialTransfer.firstByteMs;
+        long firstByte=initialTransfer==null?-1:initialTransfer.firstByteMs();
         getSharedPreferences("luma",MODE_PRIVATE).edit().putString("diagnostic",
             "Primer fotograma: "+(SystemClock.elapsedRealtime()-firstFrameSince)+" ms"+
             (firstByte>=0?"\nPrimer byte del medio: "+firstByte+" ms":"")+"\nReintentos: "+retries
@@ -1203,70 +1029,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private boolean episodeLookupStarted;
     private long startupDuration=-1;
 
-    private JSONObject readPlaybackFacts(){
-        var video=player.getVideoFormat();
-        if(video==null||video.width<=0||video.height<=0||video.width>16384||video.height>16384)return null;
-        var audioLanguages=new java.util.TreeSet<String>();
-        var subtitleLanguages=new java.util.TreeSet<String>();
-        try{
-            for(var group:player.getCurrentTracks().getGroups()){
-                var languages=switch(group.getType()){
-                    case C.TRACK_TYPE_AUDIO -> audioLanguages;
-                    case C.TRACK_TYPE_TEXT -> subtitleLanguages;
-                    default -> null;
-                };
-                if(languages==null)continue;
-                for(int i=0;i<group.length&&languages.size()<16;i++){
-                    String code=group.getTrackFormat(i).language;
-                    if(code!=null&&!"und".equals(code)&&code.matches("(?i)[a-z]{2,3}(?:-[a-z0-9]{2,8})?"))languages.add(code);
-                }
-            }
-            JSONObject selected=selectedSource();
-            String kind=selected==null?"http":selected.optString("kind","http");
-            if(!java.util.Set.of("http","hls","dash","torrent").contains(kind))kind="http";
-            String mime=video.sampleMimeType;
-            String codec= mime==null ? "" : switch(mime){
-                case "video/avc" -> "h264";
-                case "video/hevc" -> "hevc";
-                default -> mime.substring(mime.indexOf('/')+1);
-            };
-            var facts=new JSONObject().put("transport",kind).put("width",video.width).put("height",video.height)
-                .put("audio",new JSONArray(audioLanguages)).put("subtitles",new JSONArray(subtitleLanguages));
-            if(codec.matches("(?i)[a-z0-9_.-]{1,32}"))facts.put("codec",codec);
-            return facts;
-        }catch(org.json.JSONException invalid){return null;}
-    }
-
-    private static final class InitialMediaTransfer implements TransferListener {
-        private final Uri initialUri;
-        private long requestedAt=-1;
-        private volatile long firstByteMs=-1;
-        private volatile long lastNetworkByteAt=-1;
-
-        InitialMediaTransfer(Uri uri) {
-            initialUri=uri;
-        }
-
-        @Override public void onTransferInitializing(DataSource data,DataSpec request,boolean network) {
-            if(network&&requestedAt<0&&initialUri.equals(request.uri))requestedAt=SystemClock.elapsedRealtime();
-        }
-        @Override public void onTransferStart(DataSource data,DataSpec request,boolean network) {}
-        @Override public void onBytesTransferred(DataSource data,DataSpec request,boolean network,int bytes) {
-            if(network&&bytes>0){
-                long now=SystemClock.elapsedRealtime();
-                lastNetworkByteAt=now;
-                if(requestedAt>=0&&firstByteMs<0&&initialUri.equals(request.uri))firstByteMs=now-requestedAt;
-            }
-        }
-        @Override public void onTransferEnd(DataSource data,DataSpec request,boolean network) {}
-        boolean hasRecentNetworkProgress(long now,long withinMs){return lastNetworkByteAt>0&&now-lastNetworkByteAt<withinMs;}
-    }
     @Override public void onPlayerError(PlaybackException error){
         if(player==null||stopped)return;
         long position=player.getCurrentPosition();boolean wasPlaying=player.getPlayWhenReady();
         boolean decodingError=error.errorCode>=4001&&error.errorCode<=4006;
         playbackFailure=decodingError?sourceIdentity()+": el dispositivo no pudo decodificar esta edición."
-            :describePlaybackError(error);
+            :PlayerDiagnostics.describePlaybackError(error,sourceIdentity());
         android.util.Log.w("LumaPlayback",playbackFailure);
         if(decodingError&&error instanceof ExoPlaybackException renderer&&renderer.rendererFormat!=null){
             String mime=renderer.rendererFormat.sampleMimeType;
@@ -1405,7 +1173,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 offerSkip=target!=null;this.offerNext=nextAvailable;
                 if(target!=null){skipTarget=(long)(target.optDouble("target")*1000);skip.setText(target.optString("label"));}
                 if(isInPictureInPictureMode()){
-                    if(changed)refreshPip();
+                    if(changed)pictureInPicture.refresh();
                 }else{
                     skip.setVisibility(offerSkip?View.VISIBLE:View.GONE);
                     next.setVisibility(nextAvailable?View.VISIBLE:View.GONE);
@@ -1564,9 +1332,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         handler.removeCallbacks(hideControls);
         updateTvPauseCard();
         if(tvSeekOverlay!=null){
-            clearTvSeek();
-            dismissTvSeekOverlay();
-            tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
+            tvTransport.clearSeek();
+            tvTransport.dismissOverlay();
+            tvTransport.clearCapturedKey();
         }
         handler.removeCallbacks(updateTransport);
         if(!isInPictureInPictureMode()){
@@ -1580,7 +1348,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(roomChatDialog!=null)roomChatDialog.dismiss();
         if(chatTone!=null)chatTone.release();
         handler.removeCallbacksAndMessages(null);
-        if(pipReceiverRegistered)unregisterReceiver(pipReceiver);
+        pictureInPicture.close();
         if(torrent!=null)torrent.cancel();
         if(player!=null){player.release();player=null;}
         if(torrent!=null){app.artwork.execute(torrent::close);torrent=null;}
@@ -1591,44 +1359,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     @Override public void onUserLeaveHint(){
         super.onUserLeaveHint();
-        if(!television&&player!=null&&player.isPlaying())pip();
+        if(!television&&player!=null&&player.isPlaying())pictureInPicture.enter();
     }
 
-    private void pip(){
-        if(television||player==null||!getPackageManager().hasSystemFeature("android.software.picture_in_picture")||isInPictureInPictureMode())return;
-        try{
-            enterPictureInPictureMode(pipParams());
-        }catch(IllegalStateException|IllegalArgumentException ignored){}
-    }
-
-    private PictureInPictureParams pipParams(){
-        Rect area=new Rect();
-        VideoSize size=player.getVideoSize();
-        float aspect=size.width>0&&size.height>0?(size.width*size.pixelWidthHeightRatio)/size.height:16f/9;
-        int ratio=Math.round(Math.max(.43f,Math.min(2.38f,aspect))*1000);
-        View video=surface.getVideoSurfaceView();
-        (video==null?surface:video).getGlobalVisibleRect(area);
-        var options=new java.util.ArrayList<RemoteAction>();
-        boolean playing=player.getPlayWhenReady();
-        options.add(pipAction(1,playing?"Pausar":"Reproducir",playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play));
-        if(offerSkip)options.add(pipAction(2,skip.getText().toString(),android.R.drawable.ic_media_ff));
-        if(offerNext)options.add(pipAction(3,"Siguiente episodio",android.R.drawable.ic_media_next));
-        PictureInPictureParams.Builder parameters=new PictureInPictureParams.Builder()
-            .setAspectRatio(new Rational(ratio,1000)).setActions(options);
-        if(!area.isEmpty())parameters.setSourceRectHint(area);
-        return parameters.build();
-    }
-
-    private RemoteAction pipAction(int control,String label,int icon){
-        Intent intent=new Intent(PIP_ACTION).setPackage(getPackageName()).putExtra("control",control);
-        var pending=PendingIntent.getBroadcast(this,control,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        return new RemoteAction(android.graphics.drawable.Icon.createWithResource(this,icon),label,label,pending);
-    }
-
-    private void refreshPip(){
-        try{setPictureInPictureParams(pipParams());}
-        catch(IllegalStateException|IllegalArgumentException ignored){}
-    }
     @Override public void onPictureInPictureModeChanged(boolean enabled,Configuration configuration){
         super.onPictureInPictureModeChanged(enabled,configuration);
         if(enabled&&activeMenu!=null)activeMenu.dismiss();
@@ -2138,41 +1871,6 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 }
             });
         }).setNegativeButton("Cancelar",null).show();
-    }
-
-    private boolean handleGesture(View view,MotionEvent event) {
-        if(locked||isInPictureInPictureMode()||player==null)return false;
-        switch(event.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:
-                startX=event.getX();startY=event.getY();gesture=0;startPosition=player.getCurrentPosition();gesturePosition=startPosition;
-                startVolume=player.getVolume();startBrightness=getWindow().getAttributes().screenBrightness;
-                if(startBrightness<0)startBrightness=.5f;
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                float x=event.getX()-startX,y=event.getY()-startY;
-                if(gesture==0&&Math.max(Math.abs(x),Math.abs(y))>dp(18))
-                    gesture=Math.abs(x)>Math.abs(y)?1:startX>view.getWidth()/2f?2:3;
-                if(gesture==1&&player.isCurrentMediaItemSeekable()){
-                    gesturePosition=Math.max(0,Math.min(player.getDuration(),startPosition+(long)(x/Math.max(1,view.getWidth())*120000)));
-                    showGesture(formatTime(gesturePosition));
-                }
-                if(gesture==2){
-                    player.setVolume(Math.max(0,Math.min(1,startVolume-y/Math.max(1,view.getHeight()))));
-                    showGesture("Volumen "+Math.round(player.getVolume()*100)+" %");
-                }
-                if(gesture==3){
-                    var layout=getWindow().getAttributes();layout.screenBrightness=Math.max(.05f,Math.min(1,startBrightness-y/Math.max(1,view.getHeight())));
-                    getWindow().setAttributes(layout);
-                    showGesture("Brillo "+Math.round(layout.screenBrightness*100)+" %");
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-                if(gesture==1&&gesturePosition!=startPosition)player.seekTo(gesturePosition);
-                if(gesture==0)view.performClick();
-                return true;
-            case MotionEvent.ACTION_CANCEL:gesture=0;return true;
-            default:return true;
-        }
     }
 
     private void showGesture(String text){

@@ -10,7 +10,7 @@ import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import { trackLabel, trackLanguage, matchesTrackLanguage } from "@/lib/track-language.cjs";
 import { playbackSourceLabel } from "@/lib/luma/playback-labels";
 import LumaRoomChat from "./LumaRoomChat";
-import {ArrowLeft,Cast,ChevronRight,Settings2,RotateCcw,RotateCw,Maximize,Minimize,Minus,Square,PictureInPicture2,Gauge,AudioLines,Subtitles,Activity,ListVideo,X} from "lucide-react";
+import {ArrowLeft,Cast,ChevronRight,RotateCcw,RotateCw,Maximize,Minimize,Minus,Square,PictureInPicture2,Gauge,AudioLines,Subtitles,Activity,ListVideo,X} from "lucide-react";
 import NextEpisodeButton from "./NextEpisodeButton";
 import {episodeCue,playbackSkip,usePauseEpisode,usePlaybackSegments} from "./playback-segments";
 import PlaybackLoading, {useLoadingBack} from "./PlaybackLoading";
@@ -19,10 +19,12 @@ import type WebPlayer from "./Player";
 import SubtitlePicker from "./SubtitlePicker";
 import { compareSources, diversifySources, preferredRecoverySource, isNuveSource } from "@/lib/source-ranking";
 import { releaseAudioHint } from "@/lib/language-search";
-import {findSpanishSubtitle,isSpanishSubtitle,readSubtitle,type RemoteSubtitle,spanishTrack} from "./automatic-subtitles";
+import {findSpanishSubtitle,isSpanishSubtitle,type RemoteSubtitle,spanishTrack} from "./automatic-subtitles";
 import {subtitleVtt} from "@/lib/subtitles";
 import {preferredTrack,readSeriesTracks,saveSeriesTracks,trackPreference} from "./series-tracks";
 import {usePartyPlayback} from "./WatchParty";
+import NativeSubtitleSettings from "./player/NativeSubtitleSettings";
+import {useNativeSubtitleSync} from "./player/useNativeSubtitleSync";
 export default function NativePlayer({media,sources,profile,playKey,resume,onClose,onProgress,episodeProgress,onWeb,nextEpisode,onSelectEpisode,preferredSourceId,sourcesPending,nuvioProviders,party,onCast}:ComponentProps<typeof WebPlayer>&{onWeb:()=>void}){
  const [trackSettings]=useState(()=>readTrackSettings(profile));
  const [seriesTracks,setSeriesTracks]=useState(()=>readSeriesTracks(profile,playKey));
@@ -709,11 +711,6 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
      });
  },[bridge,state.generation,subtitleReady,remoteExhausted,manualSubtitle,spanishId,searching,subtitleSearching,
    donorReady,alternateSources.length,sourcesPending,donorRevision]);
- const [autoSync,setAutoSync]=useState(()=>localStorage.getItem("multiverso:auto-subtitle-sync")!=="off");
- useEffect(()=>{
-   void bridge.subtitleSyncEnabled?.(autoSync).catch(()=>{});
-   return()=>{void bridge.subtitleSyncEnabled?.(false).catch(()=>{});};
- },[autoSync,bridge]);
  async function findSubtitles(language:string){
    if(!language||subtitleSearching||searching)return;
    const generation=state.generation;
@@ -734,112 +731,9 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    const seconds=Math.max(-60,Math.min(60,(latest.current.subDelay||0)+delta));
    void control("subDelay",Math.round(seconds*10)/10);
  }
- const [syncing,setSyncing]=useState(false);
- const [syncStatus,setSyncStatus]=useState("");
- const [syncSeconds,setSyncSeconds]=useState(0);
- useEffect(()=>{
-   if(!syncing)return;
-   const began=performance.now();
-   const timer=setInterval(()=>setSyncSeconds(Math.floor((performance.now()-began)/1000)),250);
-   return()=>clearInterval(timer);
- },[syncing]);
- const syncAttempt=useRef({key:"",count:0,position:0,done:false,nextPosition:0});
- const syncPending=useRef(false);
- const syncFollow=useRef<string|undefined>(undefined);
- const syncRun=useRef<AbortController|null>(null);
- const selectedSubtitle=subtitleTracks.find(track=>track.selected);
- const selectedAudio=tracks.find(track=>track.type==="audio"&&track.selected);
- const trackSyncKey=`${state.generation}:${selectedAudio?.id}:${selectedSubtitle?.id}`;
- const seekRevision=state.subtitleSeekRevision||0;
- const syncKey=`${trackSyncKey}:${seekRevision}`;
- const canSync=!!selectedSubtitle&&(selectedSubtitle.external||
-   /^(ass|ssa|subrip|srt|webvtt|mov_text|text)$/i.test(selectedSubtitle.codec||""));
-
- async function syncSubtitles(automatic=false){
-   if(!bridge.subtitleSync||syncPending.current||!canSync)return;
-   const generation=state.generation;
-   if(syncAttempt.current.key!==syncKey)syncAttempt.current={key:syncKey,count:0,position:0,done:false,nextPosition:0};
-   const attempt=syncAttempt.current;
-   attempt.position=latest.current.time;
-   const run=new AbortController();
-   syncRun.current=run;
-   syncPending.current=true;
-   setSyncing(true);
-   setSyncSeconds(0);
-   setSyncStatus("");
-   try{
-     let result=await bridge.subtitleSync(generation,automatic);
-     const retryUntil=performance.now()+12000;
-     while(!automatic&&result.status==="retry"&&performance.now()<retryUntil&&!run.signal.aborted){
-       setSyncStatus(result.reason==="busy"?"En cola para sincronizar…":"Se reintentará cuando el vídeo se estabilice.");
-       await new Promise(resolve=>setTimeout(resolve,650));
-       if(run.signal.aborted)break;
-       setSyncStatus("");
-       result=await bridge.subtitleSync(generation,automatic);
-     }
-     const fallback=nextSubtitleVariant.current;
-     if(!run.signal.aborted&&result.status==="uncertain"&&fallback&&fallback.generation===generation&&bridge.subtitleVariants&&
-       manualSubtitleGeneration.current!==generation){
-       nextSubtitleVariant.current=undefined;
-       const {candidate}=fallback;
-       const signal=AbortSignal.any([run.signal,AbortSignal.timeout(4200)]);
-       const text=await readSubtitle(candidate,signal).catch(()=>undefined);
-       if(text&&!run.signal.aborted&&manualSubtitleGeneration.current!==generation){
-         await bridge.subtitleVariants(generation,[{text,language:candidate.language,title:candidate.release||trackLabel(candidate.language),
-           fps:candidate.fps,hashMatch:candidate.hashMatch}]);
-         if(!run.signal.aborted)result=await bridge.subtitleSync(generation,automatic);
-       }
-     }
-     if(run.signal.aborted)return;
-     const current=latest.current.tracks||[];
-     if(latest.current.generation!==generation||(latest.current.subtitleSeekRevision||0)!==seekRevision||
-       current.find((track:any)=>track.type==="audio"&&track.selected)?.id!==selectedAudio?.id||
-       !["replaced","selected"].includes(result.status)&&current.find((track:any)=>track.type==="sub"&&track.selected)?.id!==selectedSubtitle?.id)return;
-     if(result.status!=="retry"||!result.reason)attempt.count++;
-     if(["applied","aligned","replaced","selected"].includes(result.status))syncFollow.current=trackSyncKey;
-     const retryUnavailable=automatic&&attempt.count<=2&&
-       (result.status==="unavailable"||result.status==="uncertain"&&["no-dialogue","insufficient-evidence","sparse-dialogue","missing-local-cues","ambiguous"].includes(result.reason));
-     const awaitSegment=autoSync&&result.reason==="edition-mismatch";
-     const followDialogue=autoSync&&result.scope==="current-fragment";
-     attempt.nextPosition=followDialogue?latest.current.time+(result.confidenceState==="locked"?90:32):
-       awaitSegment?latest.current.time+32:retryUnavailable?attempt.position+8:0;
-     if(followDialogue||awaitSegment)attempt.count=0;
-     attempt.done=!followDialogue&&!awaitSegment&&!retryUnavailable&&!["retry","deferred","cancelled"].includes(result.status);
-     if(result.status==="applied"||result.status==="replaced"){
-       const rate=result.scale&&Math.abs(result.scale-1)>.0001?` · ${result.scale.toFixed(4)}×`:"";
-       const confirmation=result.confidenceState==="provisional"?"Ajuste de este tramo en verificación":
-         result.scope==="current-fragment"?"Sincronizados con este tramo":"Subtítulos sincronizados";
-       setSyncStatus(`${confirmation} (${result.offset>0?"+":""}${result.offset.toFixed(1)} s${rate}).`);
-     }else if(result.status==="uncertain"){
-       setSyncStatus(retryUnavailable&&syncFollow.current===trackSyncKey?"Se conserva el ajuste mientras se verifica este tramo.":
-         result.reason==="no-dialogue"?"Espera a que haya más diálogo y vuelve a sincronizar.":
-         result.reason==="missing-local-cues"?"Esta variante tiene pocas líneas en este tramo. Prueba otra variante.":
-         result.reason==="sparse-dialogue"?"Encontré pocas frases para confirmar el desfase. Puedes reintentar cuando siga el diálogo.":
-         result.reason==="ambiguous"?"Hay dos desfases posibles. Se conserva el ajuste actual.":
-         result.reason==="edition-mismatch"?"Este tramo parece tener otro corte. Se conserva el ajuste hasta confirmarlo.":
-         result.reason==="playback-speed"?"Vuelve a velocidad 1× para sincronizar.":
-         "No pude confirmar el desfase de esta variante. Se conserva el ajuste actual.");
-     }else if(!automatic)setSyncStatus(({
-       aligned:"Los subtítulos ya están alineados.",
-       unsupported:"Esta pista no se puede analizar. Prueba un archivo SRT o VTT.",
-       retry:"La reproducción sigue inestable. Puedes reintentar o ajustar el desfase manualmente.",
-       unavailable:"No pude analizar este tramo. Reintenta con el vídeo en marcha y diálogo audible.",
-       resume:"Reanuda el vídeo y vuelve a sincronizar.",
-       manual:"Se conservó tu ajuste manual.",
-       selected:"Se eligió una variante sincronizada.",
-     } as Record<string,string>)[result.status]||"");
-   }catch(error){
-     if(!run.signal.aborted&&!automatic&&latest.current.generation===generation)setSyncStatus((error as Error).message);
-   }finally{syncPending.current=false;setSyncing(false);}
- }
- useEffect(()=>{setSyncStatus("");return()=>syncRun.current?.abort();},[trackSyncKey,seekRevision]);
- useEffect(()=>{
-   if(!(autoSync||seekRevision&&syncFollow.current===trackSyncKey)||searching||!canSync||!selectedAudio||!subtitleReady||(!seekRevision&&state.time<10)||state.paused||state.muted||!state.volume||
-      state.buffering||state.seeking||state.duration-state.time<19)return;
-   const attempt=syncAttempt.current;
-   if(attempt.key===syncKey&&(attempt.done||attempt.count>=4||state.time<attempt.nextPosition||Math.abs(state.time-attempt.position)<5))return;
-   void syncSubtitles(true);
- },[autoSync,searching,canSync,syncKey,subtitleReady,state.time,state.duration,state.paused,state.muted,state.volume,state.buffering,state.seeking]);
+ const subtitleSync=useNativeSubtitleSync({
+   bridge,state,latest,tracks,subtitleTracks,searching,subtitleReady,nextSubtitleVariant,manualSubtitleGeneration,
+ });
  const panelContent=panel&&<aside ref={menu} aria-labelledby="native-menu-title" inert={panelClosing} className={`native-side player-menu${panelClosing?" menu-leaving":""}`} data-panel={panel}
    data-subtitle-view={panel==="subtitles"?(subtitleSettings?"settings":"tracks"):undefined}>
    <div className="player-menu-heading">
@@ -920,60 +814,17 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
        })}:{kind:"opensubtitles",language:variant.language,id:variant.id,episodeKey:playKey}});
      }}/>
    </div>}
-   {subtitleSettings&&<section className="subtitle-settings-screen" data-syncing={syncing} aria-label="Ajustes de subtítulos">
-     <div className="subtitle-sync-actions" aria-busy={syncing}>
-       <span className="sync-mark sync-wave" data-listening={syncing} aria-hidden="true">
-         <i/><i/><i/><i/><i/>
-       </span>
-       <output className="sync-offset" aria-label="Desfase de subtítulos">{state.subDelay>0?"+":""}{(state.subDelay||0).toFixed(1)} <small>s</small></output>
-       {syncing?<p role="status">{syncStatus||(state.subtitleSyncPhase==="matching"?"Comparando con el diálogo…":"Escuchando voces…")}
-         {" "}<span aria-hidden="true">{Math.floor(syncSeconds/60)}:{String(syncSeconds%60).padStart(2,"0")}</span></p>:
-         syncStatus&&<p role="status">{syncStatus}</p>}
-       <button className="sync-apply" disabled={!canSync||!bridge.subtitleSync} onClick={()=>{
-         if(!syncing){void syncSubtitles();return;}
-         syncRun.current?.abort();
-         syncAttempt.current.done=true;
-         void bridge.subtitleSyncStop?.(state.generation)?.catch(()=>{});
-         setSyncStatus("Sincronización detenida.");
-       }}>
-         {syncing?"Detener sincronización":syncStatus?"Volver a sincronizar":"Sincronizar"}
-       </button>
-       <label><input type="checkbox" checked={autoSync} onChange={event=>{
-         setAutoSync(event.target.checked);
-         if(!event.target.checked)syncFollow.current=undefined;
-         localStorage.setItem("multiverso:auto-subtitle-sync",event.target.checked?"on":"off");
-       }}/> Ajustar automáticamente</label>
-     </div>
-     <details className="native-advanced subtitle-timing">
-       <summary>Ajuste manual y archivo</summary>
-       <div>
-         <button aria-label="Adelantar subtítulos 0.1 segundos" onClick={()=>adjustSubtitles(-.1)}>−</button>
-         <button aria-label="Retrasar subtítulos 0.1 segundos" onClick={()=>adjustSubtitles(.1)}>+</button>
-         <button aria-label="Restablecer sincronización" onClick={()=>{setSyncStatus("");void control("subReset");}}>Restablecer</button>
-       </div>
-     <label className="subtitle-file-label">Añadir archivo
-       <input type="file" accept=".srt,.vtt,.ass,.ssa" onChange={async event=>{
-         const file=event.currentTarget.files?.[0];
-         if(!file)return;
-         takeSubtitleControl();
-         try{
-           await bridge.subtitle(subtitleVtt(await file.text()),file.name.replace(/\.[^.]+$/,""),"und",state.generation);
-         }catch(error){setError((error as Error).message);}
-       }}/>
-     </label>
-     </details>
-   {bridge.alternateSubtitles&&<details className="native-advanced">
-     <summary>Subtítulos de otras fuentes</summary>
-     <label className="http-track-filter"><input type="checkbox" checked={httpOnly} disabled={searching||subtitleSearching}
-       onChange={event=>setHttpOnly(event.target.checked)}/> Solo HTTP/HTTPS <small>{httpSources.length} disponibles</small></label>
-     <MenuSelect label="Idioma de subtítulos externos" value="" disabled={subtitleSearching||searching}
-       onChange={value=>{if(value)void findSubtitles(value);}}
-       options={[{value:"",label:subtitleSearching?"Buscando…":"Selecciona un idioma"},
-         ...[...new Set([preferredSubtitleLanguage,"es-419","es-ES","es","en",originalLanguage])].filter(code=>code!=="und")
-           .map(code=>({value:code,label:trackLabel(code)+(code===preferredSubtitleLanguage?" · Preferido":"")}))]}/>
-     {subtitleSearchMessage&&<p role="status">{subtitleSearchMessage}</p>}
-   </details>}
-   </section>}
+   {subtitleSettings&&<NativeSubtitleSettings sync={subtitleSync} supportsSync={!!bridge.subtitleSync}
+     syncPhase={state.subtitleSyncPhase} delay={state.subDelay||0} onAdjust={adjustSubtitles}
+     onReset={()=>void control("subReset")} onUpload={async file=>{
+       takeSubtitleControl();
+       try{
+         await bridge.subtitle(subtitleVtt(await file.text()),file.name.replace(/\.[^.]+$/,""),"und",state.generation);
+       }catch(error){setError((error as Error).message);}
+     }}
+     alternate={bridge.alternateSubtitles?{httpOnly,setHttpOnly,available:httpSources.length,
+       busy:searching||subtitleSearching,searching:subtitleSearching,preferredLanguage:preferredSubtitleLanguage,
+       originalLanguage,message:subtitleSearchMessage,find:findSubtitles}:undefined}/>}
  </>}
    </div>
  </aside>;
@@ -1031,4 +882,3 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    </div>,chrome):<>{controls}{party&&<LumaRoomChat key={party.room.host+playKey} room={party.room} profile={profile} compact/>}</>}
  </dialog>;
 }
-
