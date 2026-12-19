@@ -4,11 +4,11 @@ import {useEffect,useId,useRef,useState,type FormEvent} from "react";
 import {Send,Shuffle,Sparkles,X} from "lucide-react";
 import {type Media,type Progress,type WatchNote} from "@/lib/types";
 import {chatWithLumine,curatorCandidate,type LumineMessage} from "@/lib/luma/curator";
-import {lumineFeeds,rememberSuggestions,retrieveMexicanTitles,shuffleCandidates} from "@/lib/luma/mexican-recommendations";
+import {lumineFeeds,rememberSuggestions,retrieveRecommendationPool,shuffleCandidates} from "@/lib/luma/mexican-recommendations";
 import {rankMexicanTitles,recommendationSignals,referencedTitle,titleAliases} from "@/lib/luma/taste-ranking";
-import {canonicalTitle,fuzzyTitleScore,genreSearchCategories} from "@/lib/luma/catalog-search";
+import {fuzzyTitleScore} from "@/lib/luma/catalog-search";
 import {findTitles} from "@/lib/luma/find-title";
-import {curatedTv} from "@/lib/luma/catalog-programs";
+import {lumineRequest,lumineTaste} from "@/lib/luma/lumine-request";
 import {PosterShelf} from "./PrismaCatalog";
 
 const prompts=["Un anime de acción","Una película de suspenso","Series de ciencia ficción","Un K-drama"];
@@ -48,50 +48,47 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
     if(!value||request.current)return;
     const run=new AbortController();
     request.current=run;
-    const turns:ChatTurn[]=[...history,{role:"user",text:value}];
+    const turns:ChatTurn[]=[...history.slice(-23),{role:"user",text:value}];
     setHistory(turns);
     setPrompt("");
     setBusy(true);
     const signals=recommendationSignals(progress,notes,watchlist);
-    const extract=value.match(/\b(?:como|parecid[oa]s? a|similar(?:es)? a|sobre|qu[eé] opinas de)\s+(.+?)(?:\s+(?:pero|sin|excepto)\b|[.!?;,]|$)/i)?.[1];
-    const genre=genreSearchCategories(value);
-    const likelyTitle=extract||(!genre.length&&value.split(/\s+/).length<=6&&!/[?¿]/.test(value)?canonicalTitle(value):"");
-    const similar=/\b(?:como|parecid|similar)/i.test(value);
-    const prior=history.at(-1)?.items?.[0];
+    const query=lumineRequest(value,history);
     let answer="";
     let shown:Media[]=[];
     try{
-      const saved=[...watchlist,...progress.slice(0,80).map(row=>row.media)];
+      const saved=[...watchlist,...signals.positive.map(row=>row.media),...query.previous];
       const known=referencedTitle(value,saved);
-      const lookup=likelyTitle?await findTitles(likelyTitle,1,run.signal).catch(()=>null):null;
-      const exact=lookup?.items.find(hit=>fuzzyTitleScore(likelyTitle,[hit.media.title,hit.media.originalTitle])>=.86)?.media;
-      const anchor=known??exact??(similar?prior:undefined);
-      const wantsPicks=similar||!!genre.length||/\b(?:recomi|sugie|algo|ver|otra|otros)/i.test(value);
-      let candidates:Media[]=anchor?[anchor]:[];
-      if(wantsPicks){
-        const feeds=lumineFeeds(value,signals,0,anchor);
-        const pool=await retrieveMexicanTitles(feeds,1,run.signal).catch(()=>[]);
-        const picks=rankMexicanTitles(pool,signals,{anchor,prompt:value,limit:10}).filter(media=>curatedTv(media,
-          media.originalLanguage==="ja"?"Anime":media.originalLanguage==="ko"?"K-dramas":""));
-        candidates=[...candidates,...picks.filter(media=>!anchor||media.id!==anchor.id||media.type!==anchor.type)];
+      const lookup=query.subject&&!known?await findTitles(query.subject,1,run.signal).catch(()=>null):null;
+      const exact=lookup?.items.find(hit=>fuzzyTitleScore(query.subject,[hit.media.title,hit.media.originalTitle])>=.86)?.media;
+      const anchor=query.reference??known??exact;
+      // An explicit new category can replace the previous turn's anchor.
+      const relatedAnchor=(query.reference&&!query.explicit||query.subject)?anchor:undefined;
+      let picks:Media[]=[];
+      if(query.suggestions){
+        const feeds=lumineFeeds(query.prompt,signals,round.current++,relatedAnchor);
+        const pool=await retrieveRecommendationPool(feeds,run.signal).catch(()=>[]);
+        picks=rankMexicanTitles(pool,signals,{anchor:relatedAnchor,prompt:query.prompt,excluded:query.exclude,limit:12});
       }
       if(run.signal.aborted)return;
+      const candidates=query.suggestions?picks:anchor?[anchor]:[];
       const meta=candidates.map(curatorCandidate);
-      const result=await chatWithLumine(turns.map(({role,text})=>({role,text})),meta,run.signal).catch(()=>null);
-      if(result){
+      const result=await chatWithLumine(turns.map(({role,text})=>({role,text})),meta,run.signal,{
+        goal:query.suggestions?"suggest":anchor?"title":"chat",taste:lumineTaste(signals),request:query.prompt,
+      }).catch(()=>null);
+      if(result&&(!query.suggestions||!candidates.length||result.keys.length)){
         answer=result.answer;
-        const keys=new Set(result.keys);
-        shown=candidates.filter(media=>keys.has(curatorCandidate(media).key)).slice(0,5);
-        if(anchor&&!shown.length)shown=[anchor];
-      }else if(anchor&&!wantsPicks){
+        const byKey=new Map(candidates.map(media=>[curatorCandidate(media).key,media]));
+        shown=result.keys.flatMap(key=>byKey.get(key)??[]).slice(0,5);
+        if(anchor&&!query.suggestions&&!shown.length)shown=[anchor];
+      }else if(anchor&&!query.suggestions){
         answer=anchor.overview||"Encontré "+anchor.title+" en el catálogo.";
         shown=[anchor];
-      }else if(candidates.length>(anchor?1:0)){
-        answer=anchor?"Encontré opciones parecidas a "+anchor.title+" en el catálogo.":"Encontré estas opciones en el catálogo de México.";
-        shown=candidates.filter(media=>media!==anchor).slice(0,5);
+      }else if(picks.length){
+        answer=relatedAnchor?"Encontré opciones parecidas a "+relatedAnchor.title+".":"Encontré estas opciones en el catálogo de México.";
+        shown=picks.slice(0,5);
       }else{
-        answer=anchor?"Encontré "+anchor.title+", pero ahora mismo no hay coincidencias fiables para esa petición.":"No pude obtener una respuesta. Puedes reintentar o buscar un título concreto.";
-        shown=anchor?[anchor]:[];
+        answer=query.suggestions?"No encontré títulos que encajen con esa petición en el catálogo de México. ¿Hay algún género que quieras cambiar?":"No pude responder en este momento. Puedes reintentar o buscar un título concreto.";
       }
     }catch{
       answer="No pude obtener una respuesta. Inténtalo de nuevo.";

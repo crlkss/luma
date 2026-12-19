@@ -70,7 +70,7 @@ final class PlayerControls {
         view.setText(text);
         view.setTextColor(Color.WHITE);
         view.setTextSize(size);
-        if (bold) view.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        view.setTypeface(PlayerAppearance.typeface(context,bold));
         return view;
     }
 
@@ -105,7 +105,7 @@ final class PlayerControls {
 
         void update(String name, String label) {
             setContentDescription(label);
-            setImageDrawable(new Symbol(name));
+            setImageDrawable(new Symbol(getContext(),name));
         }
         void setUnread(int count){
             if(unread==count)return;
@@ -136,31 +136,9 @@ final class PlayerControls {
         private final Path path;
         private final boolean filled;
 
-        Symbol(String icon) {
+        Symbol(Context context,String icon) {
             filled = icon.equals("play") || icon.equals("pause");
-            path = PathParser.createPathFromPathData(switch (icon) {
-                case "back" -> "M19 12H5 M5 12l6-6 M5 12l6 6";
-                case "close" -> "M6 6l12 12 M6 18L18 6";
-                case "check" -> "M5 12l4 4L19 6";
-                case "play" -> "M8 5 Q7 4 7 6V18Q7 20 9 19L19 13Q21 12 19 11Z";
-                case "pause" -> "M7 5h3q1 0 1 1v12q0 1-1 1H7q-1 0-1-1V6q0-1 1-1Z M14 5h3q1 0 1 1v12q0 1-1 1h-3q-1 0-1-1V6q0-1 1-1Z";
-                case "rewind" -> "M5 9a8 8 0 1 1-1 5 M5 4v5h5 M12 10v6";
-                case "forward" -> "M19 9a8 8 0 1 0 1 5 M19 4v5h-5 M12 10v6";
-                case "audio" -> "M3 9h4l5-4v14l-5-4H3Z M16 9q3 3 0 6 M19 6q6 6 0 12";
-                case "tracks" -> "M2 10v4 M6 6v12 M10 3v18 M14 8v8 M18 5v14 M22 10v4";
-                case "cast" -> "M3 8V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-5 M3 11a9 9 0 0 1 9 9 M3 15a5 5 0 0 1 5 5 M3 20h.01";
-                case "network" -> "M2 12h4l3-8 5 16 3-8h5";
-                case "chat" -> "M5 4h14q2 0 2 2v10q0 2-2 2h-8l-5 3v-3H5q-2 0-2-2V6q0-2 2-2Z M7 9h10 M7 13h6";
-                case "speed" -> "M4 18a9 9 0 1 1 16 0 M12 14l5-5 M12 14h.01";
-                case "expand" -> "M9 4H4v5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5";
-                case "muted" -> "M3 9h4l5-4v14l-5-4H3Z M16 10l5 5 M21 10l-5 5";
-                case "subtitles" -> "M5 5h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Z M6.5 10h4m3 0h4m-11 4h4m3 0h4";
-                case "episodes" -> "M4 6h16 M4 12h9 M4 18h9 M16 12l5 3-5 3Z";
-                case "options" -> "M4 6h6m4 0h6M4 12h11m4 0h1M4 18h2m4 0h10M10 4v4m5 2v4m-5 2v4";
-                case "pip" -> "M20 10V6q0-1-1-1H5q-1 0-1 1v12q0 1 1 1h6 M14 11h7q1 0 1 1v6q0 1-1 1h-7q-1 0-1-1v-6q0-1 1-1Z";
-                case "lock" -> "M8 10V7a4 4 0 0 1 8 0v3 M7 10h10q2 0 2 2v7q0 2-2 2H7q-2 0-2-2v-7q0-2 2-2Z M12 14v3";
-                default -> "M5 12h0.01 M12 12h0.01 M19 12h0.01";
-            });
+            path = PathParser.createPathFromPathData(PlayerAppearance.path(context,icon));
         }
 
         @Override public void draw(Canvas canvas) {
@@ -170,7 +148,7 @@ final class PlayerControls {
             canvas.scale(bounds.width() / 24f, bounds.height() / 24f);
             paint.setColor(ink);
             paint.setStyle(filled ? Paint.Style.FILL : Paint.Style.STROKE);
-            paint.setStrokeWidth(1.8f);
+            paint.setStrokeWidth(1.65f);
             paint.setStrokeJoin(Paint.Join.ROUND);
             paint.setStrokeCap(Paint.Cap.ROUND);
             canvas.drawPath(path, paint);
@@ -258,7 +236,7 @@ final class PlayerControls {
             row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
             if (option.selected()) {
                 ImageView check=new ImageView(activity);
-                Symbol glyph=new Symbol("check");
+                Symbol glyph=new Symbol(activity,"check");
                 glyph.ink=0xff151515;
                 check.setImageDrawable(glyph);
                 check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

@@ -1,19 +1,22 @@
 import {mediaKey,type Media,type Progress,type WatchNote} from "../types";
-import {catalogProgram,isWesternTv} from "./catalog-programs";
+import {catalogProgram,hasReleased,isWesternLanguage,isWesternTv} from "./catalog-programs";
 import {fuzzyTitleScore} from "./catalog-search";
 
 const ignoredWords=new Set(("acerca ahora algo algun alguna anda ante aquel aqui asi bajo cada casi como con contra cuando cual cuales cuyo donde desde despues durante ella ellas ello ellos entre eran esa esas ese eso esta estas este estos fue fueron hace hacia hasta hay incluso juego las les los mas mediante menos mientras mismo muchas mucho muy nada nadie otra otro para parte pero poco porque puede pueden primera quien realidad sera sobre solo son sus tambien tanto tiene tienen toda todas todo todos tras una unas uno unos vez vida mundo historia serie series pelicula peliculas anime the and for from his her into its more she that their them they this was were what when where who with world young after before through").split(" "));
 const topics={
-  crimen:["detective","policial","policia","asesinato","criminal","investigacion","crimen","pistas","murder","detective","crime"],
+  crimen:["detective","policial","policia","asesinato","criminal","investigacion","crimen","crimenes","detectives","policias","pistas","murder","detective","crime"],
   magia:["magia","hechizo","hechicero","bruja","mago","fantasia","magic","witch","wizard"],
   espacio:["espacio","extraterrestre","espacial","planeta","galaxia","space","alien","interstellar"],
   futuro:["futuro","viaje temporal","viajes en el tiempo","distopia","futurista","inteligencia artificial","robot","cyberpunk","future","dystopia","time travel"],
   aventura:["accion","aventura","batalla","combate","superheroe","heroes","pelea","artes marciales","action","battle","martial arts"],
-  romance:["amor","romance","romantica","romantico","enamora","pareja","love","romantic"],
+  romance:["amor","romance","romantica","romantico","enamora","enamorarse","enamorada","pareja","noviazgo","primer amor","triangulo amoroso","amor secreto","love","romantic"],
   terror:["terror","horror","miedo","pesadilla","embrujado","demonio","zombi","sangriento","sobrenatural","haunted","zombie"],
   humor:["comedia","divertida","risa","reir","humor","graciosa","comedy","funny","humorous"],
   familia:["familia","ninos","infantil","familiar","family","children"],
   supervivencia:["supervivencia","sobrevivir","desastre","apocalipsis","atrapado","survival","apocalypse","disaster"],
+  escuela:["instituto","secundaria","estudiantes","colegio","universidad","universitaria","campus","high school"],
+  trabajo:["oficina","empresa","empresario","contrato","heredero","compañeros de trabajo","office","workplace"],
+  historico:["epoca","dinastia","joseon","reinado","historica","palacio","historical","period drama"],
   deporte:["deporte","deportes","futbol","baloncesto","competencia","atleta","sports","soccer","basketball"],
 } as const;
 type Topic=keyof typeof topics;
@@ -42,16 +45,17 @@ export function titleAliases(media:Media){
   return aliases;
 }
 
-function family(media:Media){
-  if(media.originalLanguage==="ja"&&media.genres?.includes(16))return "anime";
-  if(media.type==="tv"&&media.originalLanguage==="ko"&&media.genres?.includes(18))return "kdrama";
+export function recommendationFamily(media:Media){
+  const language=media.originalLanguage?.toLowerCase().split("-")[0];
+  if(language==="ja"&&media.genres?.includes(16))return "anime";
+  if(media.type==="tv"&&language==="ko"&&media.genres?.includes(18))return "kdrama";
   return media.type;
 }
 
 function describe(media:Media){
   const text=normalize((media.overview||"").slice(0,1600));
   return {
-    family:family(media),
+    family:recommendationFamily(media),
     groups:new Set((media.genres??[]).map(id=>groups[id]??String(id))),
     topics:new Set(extractTopics(text)),
     words:new Set(words(text)),
@@ -88,14 +92,14 @@ export function recommendationSignals(progress:Progress[],notes:WatchNote[],watc
   const ratings=new Map(notes.map(note=>[note.key,note.rating]));
   const saved=watchlist.flatMap(media=>titleAliases(media));
   const savedKeys=new Set(saved);
-  const entries=new Map<string,{media:Media;weight:number;negative:number;seen:boolean}>();
+  const entries=new Map<string,{media:Media;weight:number;negative:number;seen:boolean;episodes:Set<string>}>();
   const keysByAlias=new Map<string,string>();
   function record(media:Media){
     if(media.id<1||media.live||catalogProgram(media))return;
     const aliases=titleAliases(media);
     const key=aliases.map(alias=>keysByAlias.get(alias)).find(Boolean)??aliases[0];
     let entry=entries.get(key);
-    if(!entry){entry={media,weight:0,negative:0,seen:false};entries.set(key,entry);}
+    if(!entry){entry={media,weight:0,negative:0,seen:false,episodes:new Set()};entries.set(key,entry);}
     for(const alias of aliases)keysByAlias.set(alias,key);
     if(!entry.media.overview&&media.overview)entry.media=media;
     return entry;
@@ -104,21 +108,21 @@ export function recommendationSignals(progress:Progress[],notes:WatchNote[],watc
     const entry=record(media);
     if(entry)entry.weight=Math.max(entry.weight,.55);
   }
-  for(const row of progress.slice(0,650)){
+  for(const row of [...progress].sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0)).slice(0,650)){
     const entry=record(row.media);
     if(!entry)continue;
     const completion=row.duration>0?Math.max(0,Math.min(1,row.seconds/row.duration)):0;
     const days=Math.max(0,(now-Date.parse(row.updatedAt))/86_400_000);
-    const freshness=Number.isFinite(days)?.28+.72*Math.exp(-days/130):.35;
+    const freshness=Number.isFinite(days)?.16+.84*Math.exp(-days/45):.3;
     if(row.seconds>=90||completion>=.12)entry.seen=true;
-    if(completion>=.25&&row.seconds>=180){
-      const strong=.45+1.9*completion+Number(completion>=.8)*.65;
-      // A long-running series contributes as one title, with a small repeat bonus.
-      const signal=strong*freshness;
-      entry.weight=Math.min(Math.max(signal,entry.weight)+Math.min(signal,entry.weight)*.14,3.6);
+    if(completion>=.2&&row.seconds>=180){
+      const signal=(.45+1.9*completion+Number(completion>=.8)*.75)*freshness;
+      entry.weight=Math.max(entry.weight,signal);
+      if(days<=60&&row.media.type==="tv"&&completion>=.55)entry.episodes.add(row.key);
     }
   }
   for(const entry of entries.values()){
+    entry.weight+=Math.min(3,Math.max(0,entry.episodes.size-1))*.12;
     const rating=titleAliases(entry.media).map(key=>ratings.get(key)).find(value=>typeof value==="number");
     if(typeof rating==="number"&&rating<6){entry.negative=1+(6-rating)*.35;entry.weight=0;}
     else if(typeof rating==="number"&&rating>=7)entry.weight+=.8+(rating-7)*.52;
@@ -148,7 +152,14 @@ function textSimilarity(left:Set<string>,right:Set<string>,weights:Map<string,nu
 }
 function similarity(a:Description,b:Description,weights:Map<string,number>){
   if((a.family==="anime"||b.family==="anime"||a.family==="kdrama"||b.family==="kdrama")&&a.family!==b.family)return 0;
-  return .43*overlap(a.groups,b.groups)+.25*overlap(a.topics,b.topics)+.32*textSimilarity(a.words,b.words,weights);
+  const sharedGenres=overlap(a.groups,b.groups);
+  const genericDrama=a.groups.has("drama")&&b.groups.has("drama")&&
+    ![...a.groups].some(group=>group!=="drama"&&b.groups.has(group));
+  const themes=overlap(a.topics,b.topics);
+  const synopsis=textSimilarity(a.words,b.words,weights);
+  const sameFamily=a.family===b.family;
+  return (genericDrama?.07:.42)*sharedGenres+.35*themes+.23*synopsis+
+    (sameFamily&&(a.family==="anime"||a.family==="kdrama")?.08:0);
 }
 function hasTopic(media:Media,doc:Description,topic:Topic){
   return doc.topics.has(topic)||(genresByTopic[topic]??[]).some(id=>media.genres?.includes(id));
@@ -159,14 +170,16 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
 }={}){
   const {anchor,excluded,recent,shuffle=false,round=0,limit=18,year=new Date().getFullYear()}=options;
   const intent=recommendationIntent(options.prompt??"");
+  const today=options.year?year+"-12-31":new Date().toISOString().slice(0,10);
   const anchorDoc=anchor?describe(anchor):undefined;
   const anchorKeys=new Set(anchor?titleAliases(anchor):[]);
   const used=new Set<string>();
   const documents=items.flatMap(media=>{
-    if(!media.poster||media.live||media.id<1||catalogProgram(media))return [];
+    if(!media.poster||media.live||media.id<1||catalogProgram(media)||!hasReleased(media,today))return [];
     const keys=titleAliases(media);
     if(keys.some(key=>used.has(key)||signals.seen.has(key)||excluded?.has(key)||anchorKeys.has(key)))return [];
     const doc=describe(media);
+    if(doc.family==="movie"&&media.originalLanguage&&!anchor&&!isWesternLanguage(media))return [];
     if((intent.type&&intent.type!==media.type)||(intent.family&&intent.family!==doc.family))return [];
     if(anchorDoc&&(anchor!.type!==media.type||anchorDoc.family!==doc.family||
       (doc.family==="tv"&&isWesternTv(anchor!)&&!isWesternTv(media))))return [];
@@ -184,10 +197,11 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
   const query=new Set(intent.words);
   const scores=documents.flatMap(({media,doc})=>{
     const related=anchorDoc?similarity(anchorDoc,doc,weights):0;
-    if(anchorDoc&&related<.16)return [];
+    if(anchorDoc&&related<.2)return [];
     const affinities=positive.map(seed=>similarity(seed.doc,doc,weights)*seed.weight).sort((a,b)=>b-a);
     const aversion=Math.max(0,...negative.map(seed=>similarity(seed.doc,doc,weights)*seed.negative));
     const queryTopics=intent.include.filter(topic=>hasTopic(media,doc,topic)).length;
+    if(intent.include.length&&!queryTopics)return [];
     const queryMatch=textSimilarity(query,doc.words,weights);
     const titleMatch=intent.words.some(word=>word.length>=5&&includesWord(normalize(media.title),word));
     const goodYear=doc.year>=1900&&doc.year<=year;
@@ -195,9 +209,13 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
     const confidence=media.voteCount===undefined?.68:media.voteCount/(media.voteCount+25);
     const quality=Number.isFinite(media.rating)&&media.rating>0?(media.rating*confidence+6.4*(1-confidence))/10:.61;
     const taste=(affinities[0]??0)+.24*(affinities[1]??0)+.10*(affinities[2]??0);
-    if(shuffle&&aversion>=.65&&taste<aversion*.6)return [];
+    if(aversion>=.65&&taste<aversion*.6)return [];
+    const personal=!anchor&&!options.prompt&&positive.length>0;
+    const familyWeight=personal?Math.max(0,...positive.filter(seed=>seed.doc.family===doc.family).map(seed=>seed.weight)):0;
+    const familyBonus=(doc.family==="kdrama"||doc.family==="anime")?familyWeight*.19:0;
+    if(personal&&!shuffle&&taste<.28&&familyBonus===0)return [];
     const repeated=recent&&titleAliases(media).some(key=>recent.has(key));
-    const score=related*4.6+taste*(shuffle?1.35:query.size?.53:1)+queryMatch*2.5+
+    const score=related*5.1+taste*(shuffle?1.5:query.size?.45:1.4)+familyBonus+queryMatch*2.5+
       (intent.include.length?queryTopics/intent.include.length*2.1:0)+(titleMatch?.46:0)+
       quality*.75+freshness*(shuffle?.55:.35)-aversion*(shuffle?1.15:.89)-(repeated?2.4:0)+
       Number(titleAliases(media).some(key=>signals.saved.has(key)))*.15+((media.id+round*7)%17)*.006;

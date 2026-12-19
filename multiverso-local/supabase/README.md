@@ -8,12 +8,11 @@ To activate Groq, add `GROQ_API_KEY` under Supabase Dashboard → Edge Function
 Secrets (never as a `NEXT_PUBLIC_*`, app setting, APK resource, or checked-in
 file), then deploy `luma-curator`. `GROQ_MODEL` is optional and defaults to
 `openai/gpt-oss-20b`.
-After deployment, the same button is available in the shared app on desktop,
-web, Android, and Android TV. The app sends genre/type/decade aggregates, a
-bounded list of candidates available in Mexico, and the question explicitly
-submitted to Lumine, when present. It does not send profile names or the
-viewed-title list. If Groq is unreachable, the app ranks the same regional
-candidates locally.
+On Desktop, Web and Android, the chat sends the current question, a bounded
+conversation, broad taste labels and public details of the selected candidates.
+It does not upload the profile name or the viewing log. On Android TV, Shuffle
+ranks regional candidates on the device. Both clients use the same taste and
+catalog rules, so suggestions can continue when Groq is unavailable.
 
 Deploy the function from `multiverso-local` with the Supabase CLI:
 

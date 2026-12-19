@@ -21,14 +21,15 @@ import {chatSound} from "@/lib/luma/chat";
 import type {SharedEpisode} from "@/lib/luma/social-client";
 import SetupGuide from "./SetupGuide";
 import {LumaReleaseNotice, LumaUpdatePrompt, useLumaUpdate, useReleaseNotice} from "./LumaReleaseSetting";
-import RecommendationShelves from "./RecommendationShelves";
+import HomeDiscoveryRows from "./studio/HomeDiscoveryRows";
+import GenreTiles from "./studio/GenreTiles";
 import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,touchWeb} from "./CatalogMotion";
 import TitleDetails from "./studio/TitleDetails";
 import LibraryModal from "./studio/LibraryModal";
 import ContinueWatching from "./studio/ContinueWatching";
 import {mergeCatalog,tvDiagnostic,useHomeDiscovery,type DiscoveryPage} from "./studio/useHomeDiscovery";
-import {homeDiscoveryCategories,platformCollections,searchGenreCategories} from "@/lib/home-discovery";
+import {platformCollections} from "@/lib/home-discovery";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {flushSync} from "react-dom";
 import {
@@ -41,7 +42,6 @@ import {
   RefreshCw,
   History,
   Settings2, UsersRound, Bell, MessagesSquare,
-  Sparkles, Moon, Zap, Laugh, Heart, Orbit, Drama,
 } from "lucide-react";
 import {
   Media,
@@ -75,20 +75,9 @@ const Community=lazy(()=>import("./Community"));
 const LiveTV=lazy(()=>import("./LiveTV"));
 const Player=lazy(()=>import("./Playback"));
 const Lumine=lazy(()=>import("./Lumine"));
-const MexicanDiscovery=lazy(()=>import("./MexicanDiscovery"));
-const tvHighlights=homeDiscoveryCategories.slice(0,6);
 
 type CatalogType = Media["type"];
 type HomeTab = "home" | "history" | "list" | "community" | "live" | "profile" | CatalogType;
-const searchPicks=[
-  {id:"anime",facet:"Anime",type:"tv",title:"Anime",description:"Mundos animados",icon:Sparkles,tone:"violet"},
-  {id:"kdrama",facet:"K-dramas",type:"tv",title:"K-dramas",description:"Historias de Corea",icon:Heart,tone:"rose"},
-  {id:"action",facet:"Acción",type:"movie",title:"Acción",description:"Películas de ritmo rápido",icon:Zap,tone:"amber"},
-  {id:"comedy",facet:"Comedia",type:"movie",title:"Comedia",description:"Películas para reír",icon:Laugh,tone:"teal"},
-  {id:"scifi",facet:"Ciencia ficción",type:"tv",title:"Ciencia ficción",description:"Series de otros mundos",icon:Orbit,tone:"blue"},
-  {id:"thriller",facet:"Suspenso",type:"movie",title:"Suspenso",description:"Películas con tensión",icon:Moon,tone:"slate"},
-  {id:"drama",facet:"Drama",type:"tv",title:"Drama",description:"Series para engancharte",icon:Drama,tone:"plum"},
-] as const;
 const themeKey = "prisma:theme";
 const experiences = {
   netflix: lazy(()=>import("./experiences/Netflix")),
@@ -990,12 +979,12 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     return resolve(media,1,1,false,undefined,first);
   }
   const recentHistory=useMemo(()=>latestByTitle(progress),[progress]);
-  const continueWatching=recentHistory.filter(record=>record.seconds>0&&
-    (record.media.type==="tv"||!isFinished(record,"movie"))).slice(0,5);
+  const continueWatching=useMemo(()=>recentHistory.filter(record=>record.seconds>0&&
+    (record.media.type==="tv"||!isFinished(record,"movie"))).slice(0,5),[recentHistory]);
   const featured=mergeCatalog([
     ...continueWatching.map(record=>record.media),
-    ...discovery.tv.items.filter(media=>media.backdrop),
-    ...discovery.movie.items.filter(media=>media.backdrop),
+    ...discovery.tv.items.filter(media=>media.backdrop&&(discovery.tv.demo||curatedHome(media))),
+    ...discovery.movie.items.filter(media=>media.backdrop&&(discovery.movie.demo||curatedHome(media))),
   ]).slice(0,5);
   const [featuredKey,setFeaturedKey]=useState<string|null>(null);
   const pinnedIndex=featured.findIndex(item=>mediaKey(item)===featuredKey);
@@ -1095,17 +1084,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       <div key={globalSearch?"search":homeCategory?.category.id||platform||(homeTab==="tv"||homeTab==="movie"?"catalog":homeTab)} className={`platform-transition${platformLeaving?" is-leaving":""}`}>
       {globalSearch?<main className="prisma-search minimal-home">
         <GlobalSearch compact open={open} close={()=>setGlobalSearch(false)} explore={<div className="search-explore">
-          <section aria-label="Explorar géneros">
-            <h2>Explorar géneros</h2>
-            <div className="luma-genre-tiles">{searchPicks.map(({icon:Icon,tone,description,...category})=>
-              <button type="button" key={category.id} data-tone={tone} onClick={()=>browseSearchGenre(category)}>
-                <Icon size={27} aria-hidden="true"/><span><strong>{category.title}</strong><small>{description}</small></span><ChevronRight size={17} aria-hidden="true"/>
-              </button>)}</div>
-            <details className="luma-more-genres"><summary>Todos los géneros <ChevronDown size={16} aria-hidden="true"/></summary>
-              <div className="search-genres">{searchGenreCategories.map(category=>
-                <button type="button" key={category.id} onClick={()=>browseSearchGenre(category)}>{category.title}<ChevronRight size={16}/></button>)}</div>
-            </details>
-          </section>
+          <GenreTiles onBrowse={browseSearchGenre}/>
           <PosterShelf title="Populares ahora" items={mergeCatalog([
             ...discovery.movie.items.slice(0,6),...discovery.tv.items.slice(0,6),
           ])} onOpen={open}/>
@@ -1237,18 +1216,18 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               <ProvidersRow onOpen={enter}/>
               {(["movie","tv"] as const).map(type=><PosterShelf key={type}
                 title={discovery[type].demo?`${catalogTypeLabels[type]} para explorar`:`${catalogTypeLabels[type]} populares`}
-                items={discovery[type].items.filter(curatedHome)} onOpen={open} onMore={()=>changeHomeTab(type)}
+                items={discovery[type].items.filter(media=>discovery[type].demo||curatedHome(media))} onOpen={open} onMore={()=>changeHomeTab(type)}
                 pagination={{more:discovery[type].page>0&&discovery[type].page<discovery[type].totalPages,
                   loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
-              {watchnotes?.profile===profile&&(!television||socialReady)&&<RecommendationShelves key={profile} progress={progress}
-                notes={watchnotes.entries} watchlist={watchlist} onOpen={open}/>}
               {discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={retryDiscovery}>Reintentar</button></p>}
-              {discoveryReady&&<DiscoveryShelves categories={television?tvHighlights:undefined} onOpen={open}
-                onBrowse={(category,shelf)=>{setHomeCategory({category,shelf});window.scrollTo({top:0});}}/>}
-              {television&&discoveryReady&&<Suspense fallback={null}><MexicanDiscovery onOpen={open} onBrowse={category=>{
-                setHomeCategory({category,mexicoOnly:true,shelf:{items:[],page:0,totalPages:1}});
-                window.scrollTo({top:0,behavior:"instant"});
-              }}/></Suspense>}
+              <HomeDiscoveryRows key={profile} television={television} ready={discoveryReady}
+                personalized={profileReady&&(!television||socialReady)}
+                progress={progress} notes={watchnotes?.profile===profile?watchnotes.entries:[]} watchlist={watchlist}
+                discovery={discovery} continuing={continueWatching} onOpen={open}
+                onBrowse={(category,shelf)=>{
+                  setHomeCategory({category,shelf,mexicoOnly:category.facet!=="Palma de Oro"});
+                  window.scrollTo({top:0,behavior:"instant"});
+                }}/>
               <details className="spanish-streaming">
                 <summary>Series gratis en español</summary>
                 <div>

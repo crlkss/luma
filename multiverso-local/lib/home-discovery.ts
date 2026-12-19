@@ -23,12 +23,10 @@ export const homeDiscoveryCategories = [
   {id:"family",type:"movie",facet:"Familia",title:"Películas para toda la familia"},
   {id:"documentary",type:"tv",facet:"Documentales",title:"Series documentales"},
   {id:"adventure",type:"movie",facet:"Aventura",title:"Películas de aventura"},
-  {id:"top-tv",type:"tv",facet:"Mejor valoradas",title:"Series mejor valoradas"},
   {id:"romance",type:"movie",facet:"Romance",title:"Películas románticas"},
   {id:"mystery",type:"tv",facet:"Misterio",title:"Series de misterio"},
   {id:"fantasy",type:"movie",facet:"Fantasía",title:"Películas de fantasía"},
   {id:"tv-comedy",type:"tv",facet:"Comedia",title:"Series de comedia"},
-  {id:"top-movie",type:"movie",facet:"Mejor valoradas",title:"Películas mejor valoradas"},
   {id:"tv-scifi",type:"tv",facet:"Ciencia ficción",title:"Series de ciencia ficción y fantasía"},
 ] satisfies HomeDiscoveryCategory[];
 

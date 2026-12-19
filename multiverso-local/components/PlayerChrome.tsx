@@ -1,21 +1,20 @@
 "use client";
 import type {Episode,Media} from "@/lib/types";
-import {PlaybackGlyph,VolumeGlyph} from "./PlaybackGlyphs";
+import {PlaybackGlyph,PlayerGlyph,VolumeGlyph,type PlaybackSymbol} from "./PlaybackGlyphs";
 import {NativeTimeline} from "./NativeTimeline";
 import NextEpisodeButton from "./NextEpisodeButton";
 import {episodeCue,playbackSkip,usePauseEpisode,usePlaybackSegments} from "./playback-segments";
 import {useEffect,useRef,useState,ReactNode} from "react";
-import {ArrowLeft,AudioLines,Cast,Captions,Check,Expand,Maximize,Minimize,Radio,RotateCcw,RotateCw,Settings2,PictureInPicture2,ListVideo,X} from "lucide-react";
 const time=(n:number)=>{n=Math.max(0,Math.floor(n||0));return `${n>=3600?Math.floor(n/3600)+":":""}${String(Math.floor(n/60)%60).padStart(2,"0")}:${String(n%60).padStart(2,"0")}`;};
 type Panel="settings"|"episodes"|"audio"|"subtitles"|"sources"|"speed"|"display";
 type WebPanels={audio:ReactNode;subtitles:ReactNode;sources:ReactNode;onSubtitlesOpen:()=>void};
 const speeds=[.5,.75,1,1.25,1.5,2];
 const webTools=[
- {id:"audio",label:"Audio",icon:AudioLines},
- {id:"subtitles",label:"Subtítulos",icon:Captions},
- {id:"sources",label:"Conexión y fuentes",icon:Radio},
+ {id:"audio",label:"Audio",icon:"tracks"},
+ {id:"subtitles",label:"Subtítulos",icon:"subtitles"},
+ {id:"sources",label:"Conexión y fuentes",icon:"network"},
  {id:"speed",label:"Velocidad"},
- {id:"display",label:"Pantalla",icon:Expand},
+ {id:"display",label:"Pantalla",icon:"expand"},
 ] as const;
 export default function PlayerChrome({player,playKey,media,loading,title,overview,episodeDetails,seasonLabel,episodePosition,onNextEpisode,onClose,onSeek,children,episodePanel,webPanels,onCast}:{player:any;playKey:string;media:Media;loading:boolean;title:string;overview?:string;episodeDetails?:Pick<Episode,"name"|"overview">;seasonLabel?:string;episodePosition?:string;onNextEpisode?:()=>Promise<void>;onClose:()=>void;onSeek:(seconds:number)=>void;children:ReactNode;episodePanel?:ReactNode;webPanels?:WebPanels;onCast?:()=>void}){
  const root=useRef<HTMLDivElement>(null),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -116,10 +115,10 @@ export default function PlayerChrome({player,playKey,media,loading,title,overvie
    }catch{setNotice("La ventana flotante estará disponible cuando cargue el vídeo.");}
  }
  const volumeButton=<button type="button" aria-label={state.muted?"Activar sonido":"Silenciar"} onClick={()=>valid()&&player.muted(!state.muted)}><VolumeGlyph level={state.muted?0:state.volume}/></button>;
- const transport=<><button aria-label={state.paused?"Reproducir":"Pausar"} onClick={toggle}><PlaybackGlyph paused={state.paused}/></button><button aria-label="Retroceder 10 segundos" onClick={()=>seek(-10)}><RotateCcw/><small>10</small></button><button aria-label="Avanzar 10 segundos" onClick={()=>seek(10)}><RotateCw/><small>10</small></button></>;
- const episodes=episodePanel&&<button aria-label="Temporadas y episodios" title="Temporadas y episodios" aria-expanded={panel==="episodes"&&!panelClosing} onClick={e=>togglePanel("episodes",e.currentTarget)}><ListVideo/></button>;
+ const transport=<><button aria-label={state.paused?"Reproducir":"Pausar"} onClick={toggle}><PlaybackGlyph paused={state.paused}/></button><button aria-label="Retroceder 10 segundos" onClick={()=>seek(-10)}><PlayerGlyph name="rewind"/><small>10</small></button><button aria-label="Avanzar 10 segundos" onClick={()=>seek(10)}><PlayerGlyph name="forward"/><small>10</small></button></>;
+ const episodes=episodePanel&&<button aria-label="Temporadas y episodios" title="Temporadas y episodios" aria-expanded={panel==="episodes"&&!panelClosing} onClick={e=>togglePanel("episodes",e.currentTarget)}><PlayerGlyph name="episodes"/></button>;
  return <div ref={root} className={`cinema-chrome ${shown?"is-visible":""}${loading?" is-loading":""}`} data-video-fit={webPanels?fit:undefined} onPointerMove={wake} onPointerDown={wake} onFocusCapture={wake} onKeyDown={e=>{const target=e.target as HTMLElement;const key=e.key.toLowerCase();if(key==="escape"&&panel){e.preventDefault();e.stopPropagation();closePanel();return;}if(target.closest("input:not([type=range]),select,textarea,button")||(key!==" "&&target.closest("input[type=range]")))return;if([" ","k","arrowleft","arrowright","m","f"].includes(key)){e.preventDefault();wake();if(key===" "||key==="k")toggle();if(key==="arrowleft")seek(-10);if(key==="arrowright")seek(10);if(key==="m"&&valid())player.muted(!player.muted());if(key==="f")void fullscreen();}}} tabIndex={0} aria-label="Controles del reproductor">
-  {loading&&<button type="button" className="web-loading-back" aria-label="Cancelar reproducción" onClick={onClose}><ArrowLeft size={20}/></button>}
+  {loading&&<button type="button" className="web-loading-back" aria-label="Cancelar reproducción" onClick={onClose}><PlayerGlyph name="back" size={20}/></button>}
   <div className="cinema-hit" onClick={()=>{root.current?.focus({preventScroll:true});if(panel){closePanel();return;}if(webPanels&&matchMedia("(pointer: coarse)").matches){wake();return;}toggle();}} onDoubleClick={()=>{if(!webPanels||!matchMedia("(pointer: coarse)").matches)void fullscreen();}} aria-hidden="true"/>
   {pauseCard&&<div className="web-pause-card" aria-hidden="true">
     <div><small>Estás viendo</small><h2>{title}</h2>
@@ -129,17 +128,17 @@ export default function PlayerChrome({player,playKey,media,loading,title,overvie
     </div>
 
   </div>}
-  <header className="cinema-top"><button aria-label="Volver y guardar progreso" onClick={onClose}><ArrowLeft size={17} strokeWidth={1.9}/></button><div><h2>{title}</h2>{episodePosition&&<small className="cinema-episode">{episodePosition}</small>}</div>{onCast&&<button type="button" aria-label="Transmitir a Luma" title="Transmitir a Luma" onClick={onCast}><Cast size={20}/></button>}{webPanels&&volumeButton}</header>
+  <header className="cinema-top"><button aria-label="Volver y guardar progreso" onClick={onClose}><PlayerGlyph name="back" size={17}/></button><div><h2>{title}</h2>{episodePosition&&<small className="cinema-episode">{episodePosition}</small>}</div>{onCast&&<button type="button" aria-label="Transmitir a Luma" title="Transmitir a Luma" onClick={onCast}><PlayerGlyph name="cast" size={20}/></button>}{webPanels&&volumeButton}</header>
   {panel==="episodes"&&<aside className={panelClass} inert={panelClosing} data-panel="episodes" aria-label="Episodios"><div className="cinema-settings-title player-menu-heading"><h3>Episodios</h3><button onClick={closePanel} aria-label="Cerrar episodios">✕</button></div><div className="player-menu-body">{episodePanel}</div></aside>}
   {panel==="settings"&&<aside className={panelClass} inert={panelClosing} aria-label="Opciones de reproducción"><div className="cinema-settings-title player-menu-heading"><h3>Tu reproducción</h3><button onClick={closePanel} aria-label="Cerrar opciones">✕</button></div><div className="player-menu-body">{children}<label>Velocidad<select value={state.rate} onChange={e=>valid()&&player.playbackRate(Number(e.target.value))}>{[.5,.75,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n===1?"Normal":`${n}×`}</option>)}</select></label></div></aside>}
   {webPanels&&webTool&&<aside className={panelClass} inert={panelClosing} data-panel={webTool.id} aria-label={webTool.label} key={webTool.id}>
-    <div className="player-menu-heading"><h3>{webTool.label}</h3><button ref={panelClose} onClick={closePanel} aria-label={`Cerrar ${webTool.label.toLowerCase()}`}><X/></button></div>
+    <div className="player-menu-heading"><h3>{webTool.label}</h3><button ref={panelClose} onClick={closePanel} aria-label={`Cerrar ${webTool.label.toLowerCase()}`}><PlayerGlyph name="close"/></button></div>
     <div className="player-menu-body web-panel-body">
-      {webTool.id==="speed" ? speeds.map(rate=><button key={rate} className="native-track" aria-pressed={state.rate===rate} onClick={()=>{if(valid()){player.playbackRate(rate);closePanel();}}}><span>{rate===1?"Normal":`${rate}×`}</span>{state.rate===rate&&<Check size={15}/>}</button>) :
+      {webTool.id==="speed" ? speeds.map(rate=><button key={rate} className="native-track" aria-pressed={state.rate===rate} onClick={()=>{if(valid()){player.playbackRate(rate);closePanel();}}}><span>{rate===1?"Normal":`${rate}×`}</span>{state.rate===rate&&<PlayerGlyph name="check" size={15}/>}</button>) :
         webTool.id==="display" ? <>
-          {(["contain","cover"] as const).map(mode=><button key={mode} className="native-track" aria-pressed={mode===fit} onClick={()=>{setFit(mode);closePanel();}}><span>{mode==="contain"?"Ajustar a la pantalla":"Llenar la pantalla"}</span>{mode===fit&&<Check size={15}/>}</button>)}
-          {(document.fullscreenEnabled||!matchMedia("(display-mode: standalone)").matches)&&<button className="native-track" onClick={()=>void fullscreen()}><span>{full?"Salir de pantalla completa":"Pantalla completa"}</span>{full?<Minimize size={16}/>:<Maximize size={16}/>}</button>}
-          {canUsePiP&&<button type="button" className="native-track" onClick={()=>void webPictureInPicture()}><span>Ventana flotante</span><PictureInPicture2 size={16}/></button>}
+          {(["contain","cover"] as const).map(mode=><button key={mode} className="native-track" aria-pressed={mode===fit} onClick={()=>{setFit(mode);closePanel();}}><span>{mode==="contain"?"Ajustar a la pantalla":"Llenar la pantalla"}</span>{mode===fit&&<PlayerGlyph name="check" size={15}/>}</button>)}
+          {(document.fullscreenEnabled||!matchMedia("(display-mode: standalone)").matches)&&<button className="native-track" onClick={()=>void fullscreen()}><span>{full?"Salir de pantalla completa":"Pantalla completa"}</span>{full?<PlayerGlyph name="contract" size={16}/>:<PlayerGlyph name="expand" size={16}/>}</button>}
+          {canUsePiP&&<button type="button" className="native-track" onClick={()=>void webPictureInPicture()}><span>Ventana flotante</span><PlayerGlyph name="pip" size={16}/></button>}
         </> : webPanels[webTool.id]}
     </div>
   </aside>}
@@ -153,8 +152,8 @@ export default function PlayerChrome({player,playKey,media,loading,title,overvie
   {pauseEpisode?.name&&<p className="player-episode-name">{pauseEpisode.name}</p>}
   <div className="cinema-buttons">{webPanels?<><div className="web-inline-transport">{transport}</div><span className="cinema-spacer"/>{episodes}{webTools.map(({id,label,...tool})=>
     <button type="button" key={id} aria-label={label} title={label} aria-expanded={panel===id&&!panelClosing} onClick={e=>togglePanel(id,e.currentTarget)}>
-      {"icon" in tool?<tool.icon/>:<strong>{state.rate}×</strong>}
-    </button>)}</>:<>{transport}{volumeButton}<input className="cinema-volume" style={{"--volume-width":1+(1-(state.muted?0:state.volume))*.11,"--volume":`${state.muted?0:state.volume*100}%`} as React.CSSProperties} aria-label="Volumen" type="range" min="0" max="1" step=".05" value={state.muted?0:state.volume} onChange={e=>{if(valid()){player.volume(Number(e.target.value));player.muted(false);}}}/><span className="cinema-spacer"/>{episodes}<button aria-label="Audio, subtítulos, calidad y fuentes" aria-expanded={panel==="settings"&&!panelClosing} onClick={e=>togglePanel("settings",e.currentTarget)}><Settings2/></button><button aria-label="Ventana flotante" onClick={async()=>{try{const v=root.current?.closest("dialog")?.querySelector("video");if(document.pictureInPictureElement)await document.exitPictureInPicture();else if(v&&document.pictureInPictureEnabled)await v.requestPictureInPicture();else setNotice("Ventana flotante no disponible en este navegador.");}catch{setNotice("La ventana flotante estará disponible cuando cargue el vídeo.");}}}><PictureInPicture2/></button><button aria-label={full?"Salir de pantalla completa":"Pantalla completa"} onClick={()=>void fullscreen()}>{full?<Minimize/>:<Maximize/>}</button></>}</div>{notice&&<p role="status" onClick={()=>setNotice("")}>{notice}</p>}</div>
+      {"icon" in tool?<PlayerGlyph name={tool.icon as PlaybackSymbol}/>:<strong>{state.rate}×</strong>}
+    </button>)}</>:<>{transport}{volumeButton}<input className="cinema-volume" style={{"--volume-width":1+(1-(state.muted?0:state.volume))*.11,"--volume":`${state.muted?0:state.volume*100}%`} as React.CSSProperties} aria-label="Volumen" type="range" min="0" max="1" step=".05" value={state.muted?0:state.volume} onChange={e=>{if(valid()){player.volume(Number(e.target.value));player.muted(false);}}}/><span className="cinema-spacer"/>{episodes}<button aria-label="Audio, subtítulos, calidad y fuentes" aria-expanded={panel==="settings"&&!panelClosing} onClick={e=>togglePanel("settings",e.currentTarget)}><PlayerGlyph name="options"/></button><button aria-label="Ventana flotante" onClick={async()=>{try{const v=root.current?.closest("dialog")?.querySelector("video");if(document.pictureInPictureElement)await document.exitPictureInPicture();else if(v&&document.pictureInPictureEnabled)await v.requestPictureInPicture();else setNotice("Ventana flotante no disponible en este navegador.");}catch{setNotice("La ventana flotante estará disponible cuando cargue el vídeo.");}}}><PlayerGlyph name="pip"/></button><button aria-label={full?"Salir de pantalla completa":"Pantalla completa"} onClick={()=>void fullscreen()}>{full?<PlayerGlyph name="contract"/>:<PlayerGlyph name="expand"/>}</button></>}</div>{notice&&<p role="status" onClick={()=>setNotice("")}>{notice}</p>}</div>
  </div>;
 }
 

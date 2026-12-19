@@ -39,6 +39,21 @@ final class SharedCatalog {
     }
 
     JSONObject browse(String type,String platform,String facet,int page,boolean mexicoOnly) throws Exception {
+        if(facet.equals("Palma de Oro")){
+            var films=new JSONArray();
+            if(type.equals("movie")&&platform.isBlank()&&page==1&&!mexicoOnly){
+                var requests=java.util.stream.LongStream.of(915935,497828,496243,505192).mapToObj(id->
+                    java.util.concurrent.CompletableFuture.supplyAsync(()->{
+                        try{return detail("movie",id);}
+                        catch(Exception unavailable){return null;}
+                    })).toList();
+                for(var request:requests){
+                    var film=request.join();
+                    if(film!=null)films.put(film);
+                }
+            }
+            return new JSONObject().put("items",films).put("page",page).put("totalPages",1).put("demo",false);
+        }
         var filters=new java.util.LinkedHashMap<String,String>();
         filters.put("page",Integer.toString(page));
         filters.put("sort_by","popularity.desc");
@@ -94,7 +109,19 @@ final class SharedCatalog {
             filters.put("with_genres","18");
             filters.put("vote_count.gte","15");
         }
-        if(facet.equals("Historias reales"))filters.put("with_keywords","9672");
+        switch(facet){
+            case "Historias reales" -> filters.put("with_keywords","9672");
+            case "Giros inesperados" -> filters.put("with_genres","9648,53");
+            case "Realidades extrañas" -> filters.put("with_genres","10765,9648");
+            case "De temporada" -> {
+                int month=java.time.LocalDate.now(java.time.ZoneId.of("America/Mexico_City")).getMonthValue();
+                if(month==10)filters.put("with_keywords","3335");
+                else if(month>=11||month==1)filters.put("with_keywords","207317");
+                else if(month==2)filters.put("with_keywords","160404");
+                else if(month>=6&&month<=8)filters.put("with_keywords","14714");
+                else filters.put("with_genres","12");
+            }
+        }
         if(facet.equals("Mejor valoradas")){
             filters.put("sort_by","vote_average.desc");
             filters.put("vote_count.gte","200");

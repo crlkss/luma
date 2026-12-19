@@ -52,6 +52,20 @@ en el servidor. La app conserva la reproducción directa cuando está disponible
    configuración del servidor. Evita instalar esos mismos complementos con
    credenciales privadas en la PWA.
 
+### Oracle Cloud Always Free
+
+Una instancia Ampere A1 en la región principal sirve para pilotear la pasarela.
+El contenedor incluye Node y FFmpeg y usa las dependencias ARM64 de Debian.
+Para empezar, prueba el paso directo de HLS y una conversión individual con
+un vídeo autorizado. Mide el primer fotograma desde iPhone y el uso del disco
+antes de aumentar la concurrencia. Oracle puede recuperar instancias gratuitas
+inactivas. [Límites y condiciones de Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+
+El despliegue necesita una instancia accesible para administración y un
+nombre HTTPS público. Configura ese nombre en la PWA una vez validada la
+reproducción en Safari. El puerto interno del contenedor puede permanecer
+en localhost desde el proxy HTTPS.
+
 El servicio espera HLS sin cifrado o archivos HTTP(S) autorizados. Las fuentes
 con DRM, enlaces caducados, orígenes que rechazan al servidor y formatos sin un
 decodificador compatible pueden fallar. El estado 206 se entrega solo para

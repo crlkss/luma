@@ -1,7 +1,7 @@
 import {mediaKey,type Media} from "../types";
-import {curatedTv} from "./catalog-programs";
+import {curatedTv,hasReleased} from "./catalog-programs";
 import {genreSearchCategories} from "./catalog-search";
-import {recommendationIntent,recommendationSignals,titleAliases} from "./taste-ranking";
+import {recommendationFamily,recommendationIntent,recommendationSignals,titleAliases} from "./taste-ranking";
 
 export type MexicanFeed={type:Media["type"];facet:string};
 export const varietyFeeds:MexicanFeed[]=[
@@ -24,7 +24,7 @@ export async function mexicanPage(feed:MexicanFeed,page:number,signal:AbortSigna
   const response=await fetch("/api/discovery?"+key,{signal});
   if(!response.ok)throw Error("No se pudo consultar el catálogo de México.");
   const data=await response.json() as {items?:Media[];totalPages?:number};
-  const items=(data.items??[]).filter(item=>item.id>0&&item.poster&&!item.live&&curatedTv(item,feed.facet));
+  const items=(data.items??[]).filter(item=>item.id>0&&item.poster&&!item.live&&hasReleased(item)&&curatedTv(item,feed.facet));
   const result={items,totalPages:Math.min(500,Math.max(0,Number(data.totalPages)||0))};
   if(result.items.length&&pages.size>=48)pages.delete(pages.keys().next().value!);
   if(result.items.length)pages.set(key,{page:result,expires:Date.now()+240_000});
@@ -32,8 +32,8 @@ export async function mexicanPage(feed:MexicanFeed,page:number,signal:AbortSigna
 }
 
 export function seedFeed(media:Media):MexicanFeed{
-  if(media.originalLanguage==="ja"&&media.genres?.includes(16))return {type:media.type,facet:"Anime"};
-  if(media.type==="tv"&&media.originalLanguage==="ko"&&media.genres?.includes(18))return {type:"tv",facet:"K-dramas"};
+  if(recommendationFamily(media)==="anime")return {type:media.type,facet:"Anime"};
+  if(recommendationFamily(media)==="kdrama")return {type:"tv",facet:"K-dramas"};
   const options:[number,string][]=[[878,"Ciencia ficción"],[10765,"Ciencia ficción"],[27,"Terror"],[9648,"Misterio"],
     [80,"Crimen"],[53,"Suspenso"],[10749,"Romance"],[35,"Comedia"],[10759,"Acción"],[28,"Acción"],[16,"Animación"],[18,"Drama"]];
   const facet=options.find(([id])=>media.genres?.includes(id))?.[1]??"";
@@ -116,6 +116,17 @@ export async function retrieveMexicanTitles(feeds:MexicanFeed[],page:number,sign
     for(const item of result.value)unique.set(mediaKey(item),item);
   }
   return [...unique.values()];
+}
+
+export async function retrieveRecommendationPool(feeds:MexicanFeed[],signal:AbortSignal){
+  const tasks=feeds.map(feed=>retrieveMexicanTitles([feed],1,signal));
+  for(const feed of feeds.slice(0,Math.min(2,6-feeds.length))){
+    if(feed.facet)tasks.push(mexicanPage(feed,2,signal).then(page=>page.items));
+  }
+  const rows=await Promise.allSettled(tasks);
+  signal.throwIfAborted();
+  if(rows.length&&rows.every(row=>row.status==="rejected"))throw Error("No se pudo consultar el catálogo de México.");
+  return rows.flatMap(row=>row.status==="fulfilled"?row.value:[]);
 }
 
 export function rememberSuggestions(target:Set<string>,media:Media[],cap=180){

@@ -5,7 +5,7 @@
   "scripts": {
     "prebuild": "node scripts/build-nuvio-runtime.cjs",
     "build": "next build --webpack",
-    "check": "npm run prebuild && tsc --noEmit && node --import tsx --test tests/provider-integration.test.ts tests/episode-numbering.test.ts tests/http-global.test.ts tests/catalog-search.test.ts tests/luma-contracts.test.ts tests/source-lookup-cache.test.ts tests/source-recovery.test.ts tests/cache-policy.test.cjs tests/startup-race.test.cjs tests/subtitle-selection.test.ts",
+    "check": "npm run prebuild && tsc --noEmit && node --import tsx --test tests/provider-integration.test.ts tests/episode-numbering.test.ts tests/http-global.test.ts tests/catalog-search.test.ts tests/recommendations.test.ts tests/luma-contracts.test.ts tests/source-lookup-cache.test.ts tests/source-recovery.test.ts tests/cache-policy.test.cjs tests/startup-race.test.cjs tests/subtitle-selection.test.ts",
     "start": "next start --hostname 127.0.0.1 --port 3001",
     "web:start": "node scripts/start-web.mjs",
     "desktop:package": "npm run build && node desktop/prepare.cjs && electron-builder --config desktop/electron-builder.cjs --win nsis --x64",

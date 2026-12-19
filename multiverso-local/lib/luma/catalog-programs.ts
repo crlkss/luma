@@ -19,7 +19,7 @@ export const westernTvCountries = [
   "AU","NZ","PL","CZ","SK","HU","RO","BG","GR","CY","EE","LV","LT","UA","HR","SI","RS",
 ].join("|");
 
-function isWesternLanguage(media:Pick<Media,"originalLanguage">){
+export function isWesternLanguage(media:Pick<Media,"originalLanguage">){
   const language=media.originalLanguage?.toLowerCase().split("-")[0];
   return !!language&&westernLanguages.has(language);
 }
@@ -28,9 +28,13 @@ export function isWesternTv(media:Pick<Media,"type"|"originalLanguage">){
   return media.type!=="tv"||isWesternLanguage(media);
 }
 
+export function hasReleased(media:Pick<Media,"releaseDate"|"year">,today=new Date().toISOString().slice(0,10)){
+  if(media.releaseDate&&/^\d{4}-\d{2}-\d{2}$/.test(media.releaseDate))return media.releaseDate<=today;
+  return !/^\d{4}$/.test(media.year)||media.year<=today.slice(0,4);
+}
+
 export function curatedHome(media:Media){
-  return !!media.poster&&!media.live&&isWesternLanguage(media)&&curatedTv(media)&&
-    (!media.releaseDate||media.releaseDate<=new Date().toISOString().slice(0,10));
+  return !!media.poster&&!media.live&&isWesternLanguage(media)&&curatedTv(media)&&hasReleased(media);
 }
 
 export function wantsWesternTv(facet:string){

@@ -2,12 +2,15 @@
 
 import {useEffect,useMemo,useRef,useState} from "react";
 import {mediaKey,type Media,type Progress,type WatchNote} from "@/lib/types";
-import {retrieveMexicanTitles,seedFeed,type MexicanFeed} from "@/lib/luma/mexican-recommendations";
+import {retrieveRecommendationPool,seedFeed,type MexicanFeed} from "@/lib/luma/mexican-recommendations";
 import {rankMexicanTitles,recommendationSignals,titleAliases} from "@/lib/luma/taste-ranking";
 import {PosterShelf} from "./PrismaCatalog";
 
-export default function RecommendationShelves({progress,notes,watchlist,onOpen}:{
+const empty:Media[]=[];
+
+export default function RecommendationShelves({progress,notes,watchlist,onOpen,excluded,onPreview}:{
   progress:Progress[];notes:WatchNote[];watchlist:Media[];onOpen:(media:Media)=>void;
+  excluded:ReadonlySet<string>;onPreview:(media:Media[])=>void;
 }){
   const [near,setNear]=useState(false);
   const [pool,setPool]=useState<{plan:string;items:Media[]}>({plan:"",items:[]});
@@ -44,7 +47,7 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen}:
     if(!near)return;
     const run=new AbortController();
     const feeds=JSON.parse(plan) as MexicanFeed[];
-    void retrieveMexicanTitles(feeds,1,run.signal).then(items=>{
+    void retrieveRecommendationPool(feeds,run.signal).then(items=>{
       if(!run.signal.aborted)setPool({plan,items});
     }).catch(()=>{});
     return()=>run.abort();
@@ -52,23 +55,24 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen}:
 
   const rows=useMemo(()=>{
     if(!pool.items.length||pool.plan!==plan)return [];
-    const used=new Set<string>();
+    const used=new Set(excluded);
     const marked=(items:Media[])=>{
       for(const media of items)for(const key of titleAliases(media))used.add(key);
       return items;
     };
-    const main=marked(rankMexicanTitles(pool.items,signals,{limit:12}));
     const more=anchors.flatMap(({media})=>{
       const items=rankMexicanTitles(pool.items,signals,{anchor:media,excluded:used,limit:10});
       if(items.length<4)return [];
       return [{id:mediaKey(media),title:titleAliases(media).some(key=>signals.seen.has(key))?
         `Porque viste ${media.title}`:`Si te gusta ${media.title}`,items:marked(items)}];
     });
+    const main=rankMexicanTitles(pool.items,signals,{excluded:used,limit:10});
     return [
       ...(main.length?[{id:"for-you",title:anchors.length?"Para ti":"Descubre en México",items:main}]:[]),
       ...more,
     ];
-  },[pool,plan,signals,anchors]);
+  },[pool,plan,signals,anchors,excluded]);
+  useEffect(()=>{onPreview(rows.length?rows.flatMap(row=>row.items):empty);},[rows,onPreview]);
   return <div ref={anchor} className="prisma-recommendations">
     {rows.map(row=><PosterShelf key={row.id} title={row.title} items={row.items} onOpen={onOpen}/>)}
   </div>;

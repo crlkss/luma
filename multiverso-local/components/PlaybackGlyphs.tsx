@@ -1,11 +1,18 @@
-type GlyphProps = { paused: boolean };
+import glyphs from "@/lib/luma/playback-glyphs.json";
 
-export function PlaybackGlyph({paused}: GlyphProps) {
-  return <svg className="playback-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    {paused
-      ? <path d="M8 4.5 19.5 12 8 19.5Z" fill="currentColor" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round"/>
-      : <g fill="currentColor"><rect x="5.5" y="3.75" width="4.5" height="16.5" rx="1.6"/><rect x="14" y="3.75" width="4.5" height="16.5" rx="1.6"/></g>}
+export type PlaybackSymbol=keyof typeof glyphs;
+
+export function PlayerGlyph({name,size=24}:{name:PlaybackSymbol;size?:number}){
+  const filled=name==="play"||name==="pause";
+  return <svg className="luma-player-glyph" width={size} height={size} viewBox="0 0 24 24"
+    aria-hidden="true" focusable="false">
+    <path d={glyphs[name]} fill={filled?"currentColor":"none"} stroke={filled?"none":"currentColor"}
+      strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round"/>
   </svg>;
+}
+
+export function PlaybackGlyph({paused}:{paused:boolean}){
+  return <span className="playback-glyph"><PlayerGlyph name={paused?"play":"pause"}/></span>;
 }
 
 export function VolumeGlyph({level}: {level: number}) {

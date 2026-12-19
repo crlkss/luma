@@ -1,11 +1,11 @@
 import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCinemeta,stremioType,type CinemetaItem} from "@/lib/cinemeta-format";
 import type {Media} from "@/lib/types";
-import {catalogProgram,curatedTv} from "@/lib/luma/catalog-programs";
+import {catalogProgram,curatedTv,hasReleased} from "@/lib/luma/catalog-programs";
 import {canonicalTitle,fuzzyTitleScore,genreSearchCategories,titleSearchProbes} from "@/lib/luma/catalog-search";
 import {readTitleIndex} from "@/lib/luma/title-index";
 import {gatewayRead,gatewayStatus} from "@/lib/catalog-gateway";
 
-type Snapshot = {library:Media[];platforms:Record<string,Media[]>;regional?:Record<string,Media[]>};
+type Snapshot = {library:Media[];platforms:Record<string,Media[]>;regional?:Record<string,Media[]>;festival?:Media[]};
 const endpoint = "https://v3-cinemeta.strem.io/";
 const normalize = (value:string) => value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
 const cached = new Map<string,{until:number;data:unknown}>();
@@ -70,9 +70,10 @@ export function browserCatalog(fetcher:typeof fetch) {
     return {value,local,seen};
   }
   async function discovery(type:Media["type"],page:number,facet:string,signal:AbortSignal,mexicoOnly=false){
+    if(facet==="Palma de Oro")return {items:page===1&&type==="movie"?(await readSnapshot()).festival??[]:[],totalPages:1,demo:false};
     if(mexicoOnly){
       const snapshot=await readSnapshot();
-      const special=facet==="Anime"||facet==="K-dramas";
+      const special=["Anime","K-dramas","Mejor valoradas","Historias reales","De temporada","Giros inesperados","Realidades extrañas"].includes(facet);
       const genre=genreSearchCategories(facet).find(row=>row.type===type)?.facet;
       const genreIds:Record<string,number>={Acción:type==="tv"?10759:28,Aventura:type==="tv"?10759:12,
         Comedia:35,Crimen:80,Drama:18,Misterio:9648,"Ciencia ficción":type==="tv"?10765:878,
@@ -81,7 +82,7 @@ export function browserCatalog(fetcher:typeof fetch) {
         Historia:36,Música:10402,Guerra:10752,"Guerra y política":10768,Western:37,Infantil:10762};
       const pool=[...(snapshot.regional?.[`${type}:${special?facet:""}`]??[]),
         ...(special?[]:Object.values(snapshot.platforms).flat().filter(item=>item.type===type))];
-      let items=[...new Map(pool.filter(item=>curatedTv(item,facet)&&
+      let items=[...new Map(pool.filter(item=>hasReleased(item)&&curatedTv(item,facet)&&
         (!genre||!genreIds[genre]||item.genres?.includes(genreIds[genre])))
         .map(item=>[item.id,item])).values()];
       if(facet==="Mejor valoradas")items=items.sort((a,b)=>b.rating-a.rating);

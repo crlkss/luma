@@ -63,11 +63,19 @@ export async function catalogSnapshot() {
         ...(sort==="vote_average.desc"?{"vote_count.gte":"180"}:{})}),{results:[]});
       return [key,result.results.filter(row=>!row.adult&&!isProgram(row,type)).map(row=>media(row,type,platform))];
     }))));
+  const month=Number(new Intl.DateTimeFormat("es-MX",{timeZone:"America/Mexico_City",month:"numeric"}).format(new Date()));
+  const seasonal=month===10?"3335":month>=11||month===1?"207317":month===2?"160404":month>=6&&month<=8?"14714":"";
   const regional = await Promise.all([
     ["movie","",{}],["tv","",{}],
+    ["movie","Mejor valoradas",{sort_by:"vote_average.desc","vote_count.gte":"200"}],
+    ["tv","Mejor valoradas",{sort_by:"vote_average.desc","vote_count.gte":"200"}],
+    ["movie","Historias reales",{with_keywords:"9672"}],
+    ["movie","De temporada",seasonal?{with_keywords:seasonal}:{with_genres:"12"}],
+    ["movie","Giros inesperados",{with_genres:"9648,53"}],
+    ["tv","Realidades extrañas",{with_genres:"10765,9648"}],
     ["movie","Anime",{with_genres:"16",with_original_language:"ja"}],
     ["tv","Anime",{with_genres:"16",with_original_language:"ja"}],
-    ["tv","K-dramas",{with_genres:"18",with_origin_country:"KR",with_original_language:"ko"}],
+    ["tv","K-dramas",{with_genres:"18",with_origin_country:"KR",with_original_language:"ko","vote_count.gte":"15"}],
   ].map(async ([type,facet,filters])=>{
     const pages=await Promise.all([1,2,3].map(page=>safely(read(`discover/${type}`,{
       watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy",page:String(page),
@@ -76,5 +84,7 @@ export async function catalogSnapshot() {
     return [`${type}:${facet}`,pages.flatMap(page=>page.results)
       .filter(row=>!row.adult&&!isProgram(row,type)).map(row=>media(row,type))];
   }));
-  return {library,platforms:Object.fromEntries(platformLists),regional:Object.fromEntries(regional)};
+  const festival=await Promise.all([915935,497828,496243,505192].map(id=>safely(read("movie/"+id),null)));
+  return {library,platforms:Object.fromEntries(platformLists),regional:Object.fromEntries(regional),
+    festival:festival.filter(row=>row&&!row.adult).map(row=>media(row,"movie"))};
 }

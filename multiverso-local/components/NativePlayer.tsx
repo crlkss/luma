@@ -1,5 +1,5 @@
 "use client";
-import {PlaybackGlyph,VolumeGlyph} from "./PlaybackGlyphs";
+import {PlaybackGlyph,PlayerGlyph,VolumeGlyph} from "./PlaybackGlyphs";
 import {LiquidSwitch} from "./PrismaNavigation";
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,ComponentProps} from "react";
 import {createPortal} from "react-dom";
@@ -10,7 +10,7 @@ import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import { trackLabel, trackLanguage, matchesTrackLanguage } from "@/lib/track-language.cjs";
 import { playbackSourceLabel } from "@/lib/luma/playback-labels";
 import LumaRoomChat from "./LumaRoomChat";
-import {ArrowLeft,Cast,ChevronRight,RotateCcw,RotateCw,Maximize,Minimize,Minus,Square,PictureInPicture2,Gauge,AudioLines,Subtitles,Activity,ListVideo,X} from "lucide-react";
+import {ChevronRight,Minus,Square} from "lucide-react";
 import NextEpisodeButton from "./NextEpisodeButton";
 import {episodeCue,playbackSkip,usePauseEpisode,usePlaybackSegments} from "./playback-segments";
 import PlaybackLoading, {useLoadingBack} from "./PlaybackLoading";
@@ -482,7 +482,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    }} onPointerMove={event=>{
      if(event.currentTarget.hasPointerCapture(event.pointerId))void bridge.pipDrag("move").catch(()=>{});
    }} onLostPointerCapture={()=>void bridge.pipDrag?.("end")?.catch(()=>{})}><span/></button>}
- {state.pip&&<button className="pip-restore" aria-label="Volver al reproductor" title="Volver al reproductor" onClick={()=>void control("pip")}><Maximize size={15}/></button>}
+ {state.pip&&<button className="pip-restore" aria-label="Volver al reproductor" title="Volver al reproductor" onClick={()=>void control("pip")}><PlayerGlyph name="expand" size={15}/></button>}
  {state.pip&&starting&&<PlaybackLoading/>}
  {state.pip&&!starting&&(terminalError||episodeError)&&<div className="pip-loading-indicator" role="status">
    {episodeError||"No se pudo cargar"}
@@ -493,11 +493,11 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    onNext={()=>switchEpisode(nextEpisode.play)}/>}
  {skipTo!==null&&nextVisible&&<button ref={nextButton} className="skip-intro-button" title={skip?.label+" · F8"} onClick={()=>void control("seek",skipTo)}><span>{skip?.label}</span><kbd>F8</kbd></button>}
  <header ref={header} className="native-header">
-   <button aria-label="Volver a la biblioteca" onClick={()=>void close()}><ArrowLeft size={17} strokeWidth={1.9}/></button>
+   <button aria-label="Volver a la biblioteca" onClick={()=>void close()}><PlayerGlyph name="back" size={17}/></button>
    <div><h2>{media.title}</h2>{media.type==="tv"&&episode&&<small>Temporada {season} · Episodio {episode}</small>}</div>
    {onCast&&<button type="button" aria-label="Transmitir a Luma" title="Transmitir a Luma"
-     onClick={()=>onCast(()=>latest.current.time??resume,()=>{void close();})}><Cast size={19}/></button>}
-   <button aria-label="Conexión y fuentes" title="Conexión y fuentes" aria-pressed={panel==="network"} onClick={()=>toggle("network")}><Activity size={20}/></button>
+     onClick={()=>onCast(()=>latest.current.time??resume,()=>{void close();})}><PlayerGlyph name="cast" size={19}/></button>}
+   <button aria-label="Conexión y fuentes" title="Conexión y fuentes" aria-pressed={panel==="network"} onClick={()=>toggle("network")}><PlayerGlyph name="network" size={20}/></button>
    {!state.pip&&!state.fullscreen&&bridge.windowAction&&<span className="playback-window-actions">
      <button type="button" aria-label="Minimizar ventana" title="Minimizar" onClick={()=>void bridge.windowAction("minimize")}><Minus size={16}/></button>
      <button type="button" aria-label="Maximizar o restaurar ventana" title="Maximizar o restaurar" onClick={()=>void bridge.windowAction("maximize")}><Square size={13}/></button>
@@ -508,18 +508,18 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
   {pauseEpisode?.name&&<p className="player-episode-name">{pauseEpisode.name}</p>}
   <div className="native-control-row">
     <button disabled={!ready} aria-label={state.paused?'Reproducir':'Pausar'} onClick={()=>control('pause')}>{<PlaybackGlyph paused={!!state.paused}/>}</button>
-    <button disabled={!ready} aria-label="Retroceder 10 segundos" onClick={()=>control('seek',Math.max(0,(state.time||0)-10))}><RotateCcw/><small>10</small></button>
-    <button disabled={!ready} aria-label="Avanzar 10 segundos" onClick={()=>control('seek',(state.time||0)+10)}><RotateCw/><small>10</small></button>
+    <button disabled={!ready} aria-label="Retroceder 10 segundos" onClick={()=>control('seek',Math.max(0,(state.time||0)-10))}><PlayerGlyph name="rewind"/><small>10</small></button>
+    <button disabled={!ready} aria-label="Avanzar 10 segundos" onClick={()=>control('seek',(state.time||0)+10)}><PlayerGlyph name="forward"/><small>10</small></button>
     <button disabled={!ready} aria-label={state.muted?"Activar sonido":"Silenciar"} onClick={()=>control('mute')}><VolumeGlyph level={state.muted?0:(state.volume??100)/100}/></button>
     <input className="native-volume" style={{"--volume-width":1+(1-(state.muted?0:(state.volume??100)/100))*.11,"--volume":`${state.muted?0:state.volume??100}%`} as React.CSSProperties} disabled={!ready} aria-label="Volumen" type="range" min="0" max="100" value={state.muted?0:(state.volume??100)} onChange={e=>{if(state.muted)void control("mute");void control('volume',e.currentTarget.valueAsNumber);}}/>
     <span className="floating-time">{playbackTime(state.time)} <span>/ {playbackTime(state.duration)}</span></span>
     <span className="native-buffer-label" role="status">{ready&&(episodeError||error)?episodeError||error:state.buffering?'Cargando…':audioNotice}</span>
-    <button disabled={!ready} aria-label="Opciones de reproducción" title="Opciones de reproducción" aria-pressed={panel==='speed'} onClick={()=>toggle('speed')}><Gauge/><span>{state.speed??1}×</span></button>
-    {onSelectEpisode&&episode&&<button disabled={starting} aria-label="Temporadas y episodios" title="Temporadas y episodios" aria-expanded={panel==="episodes"} onClick={()=>toggle("episodes")}><ListVideo/></button>}
-    <button disabled={!ready} aria-label="Audio" title="Audio" aria-pressed={panel==='audio'} onClick={()=>toggle('audio')}><AudioLines/></button>
-    <button disabled={!ready} aria-label="Subtítulos" title="Subtítulos" aria-pressed={panel==='subtitles'} onClick={()=>toggle('subtitles')}><Subtitles/></button>
-    <button disabled={!ready} aria-label={state.pip?"Restaurar ventana":"Ventana flotante"} title={state.pip?"Restaurar ventana":"Ventana flotante"} onClick={()=>control('pip')}>{state.pip?<Maximize/>:<PictureInPicture2/>}</button>
-    <button aria-label={state.fullscreen?"Salir de pantalla completa":"Pantalla completa"} onClick={()=>control('fullscreen')}>{state.fullscreen?<Minimize/>:<Maximize/>}</button>
+    <button disabled={!ready} aria-label="Opciones de reproducción" title="Opciones de reproducción" aria-pressed={panel==='speed'} onClick={()=>toggle('speed')}><PlayerGlyph name="speed"/><span>{state.speed??1}×</span></button>
+    {onSelectEpisode&&episode&&<button disabled={starting} aria-label="Temporadas y episodios" title="Temporadas y episodios" aria-expanded={panel==="episodes"} onClick={()=>toggle("episodes")}><PlayerGlyph name="episodes"/></button>}
+    <button disabled={!ready} aria-label="Audio" title="Audio" aria-pressed={panel==='audio'} onClick={()=>toggle('audio')}><PlayerGlyph name="tracks"/></button>
+    <button disabled={!ready} aria-label="Subtítulos" title="Subtítulos" aria-pressed={panel==='subtitles'} onClick={()=>toggle('subtitles')}><PlayerGlyph name="subtitles"/></button>
+    <button disabled={!ready} aria-label={state.pip?"Restaurar ventana":"Ventana flotante"} title={state.pip?"Restaurar ventana":"Ventana flotante"} onClick={()=>control('pip')}>{state.pip?<PlayerGlyph name="expand"/>:<PlayerGlyph name="pip"/>}</button>
+    <button aria-label={state.fullscreen?"Salir de pantalla completa":"Pantalla completa"} onClick={()=>control('fullscreen')}>{state.fullscreen?<PlayerGlyph name="contract"/>:<PlayerGlyph name="expand"/>}</button>
   </div>
  </footer>
  </>;
@@ -737,11 +737,11 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
  const panelContent=panel&&<aside ref={menu} aria-labelledby="native-menu-title" inert={panelClosing} className={`native-side player-menu${panelClosing?" menu-leaving":""}`} data-panel={panel}
    data-subtitle-view={panel==="subtitles"?(subtitleSettings?"settings":"tracks"):undefined}>
    <div className="player-menu-heading">
-     {inSubmenu&&<button className="subtitle-back" type="button" aria-label="Volver al menú anterior" onClick={goBack}><ArrowLeft size={17}/></button>}
+     {inSubmenu&&<button className="subtitle-back" type="button" aria-label="Volver al menú anterior" onClick={goBack}><PlayerGlyph name="back" size={17}/></button>}
      <h3 id="native-menu-title">{panel==='audio'?(audioPage==="sync"?"Sincronizar audio":"Audio"):panel==='subtitles'?(subtitleSettings?'Sincronizar con audio':'Subtítulos'):panel==='speed'?'Reproducción':panel==='episodes'?'Episodios':'Conexión y fuentes'}</h3>
      {!inSubmenu&&(panel==="audio"||panel==="subtitles")&&<button type="button" aria-label={panel==="audio"?"Sincronizar audio":"Sincronizar subtítulos"}
-       title={panel==="audio"?"Sincronizar audio":"Sincronizar subtítulos"} onClick={()=>panel==="audio"?setAudioPage("sync"):setSubtitleSettings(true)}><AudioLines size={17}/></button>}
-     <button aria-label="Cerrar panel" onClick={closePanel}><X/></button>
+       title={panel==="audio"?"Sincronizar audio":"Sincronizar subtítulos"} onClick={()=>panel==="audio"?setAudioPage("sync"):setSubtitleSettings(true)}><PlayerGlyph name="tracks" size={17}/></button>}
+     <button aria-label="Cerrar panel" onClick={closePanel}><PlayerGlyph name="close"/></button>
    </div>
    <div className="player-menu-body" key={panel==="audio"?audioPage:panel==="subtitles"?subtitleSettings?"sync":"tracks":panel}>
  {panel==='episodes'&&onSelectEpisode&&<EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={episode=>switchEpisode(()=>onSelectEpisode(episode))}/>}
@@ -854,7 +854,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    event.preventDefault();
  }} onCancel={e=>{e.preventDefault();if(starting||!ready)void close();else if(inSubmenu)goBack();else if(panel)closePanel();else if(state.fullscreen)void control('fullscreen');else void close();}}>
 
- {(starting||!ready)&&<button className="loading-back" aria-label="Cancelar reproducción" onClick={()=>void close()}><ArrowLeft size={20}/></button>}
+ {(starting||!ready)&&<button className="loading-back" aria-label="Cancelar reproducción" onClick={()=>void close()}><PlayerGlyph name="back" size={20}/></button>}
  <div className="native-content"><div ref={area} className="native-video-area" aria-label="Vídeo mpv integrado">
  {!ready&&(state.phase==="files"?<section className="native-loading-card" aria-label="Selecciona el archivo">
    {state.files?.map((f:any)=><button key={f.index} onClick={()=>setFileIdx(f.index)}>{f.name}</button>)}

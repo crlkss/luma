@@ -188,3 +188,11 @@ tasks.named('preBuild') { dependsOn 'bundleCapacitorWeb' }
 
 
 
+
+def playerArtwork = layout.buildDirectory.dir('generated/playerArtwork')
+android.sourceSets.main.assets.srcDir playerArtwork
+tasks.register('copyPlayerArtwork', Sync) {
+    from rootProject.file(sharedRoot.get() + '/lib/luma/playback-glyphs.json')
+    into playerArtwork
+}
+tasks.named('preBuild') { dependsOn 'copyPlayerArtwork' }

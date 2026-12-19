@@ -1,13 +1,14 @@
 "use client";
+import {distinctShelf,shelfKeys} from "@/lib/luma/shelf-previews";
 
-import {memo,useCallback,useEffect,useRef,useState,type CSSProperties} from "react";
+import {memo,useCallback,useEffect,useMemo,useRef,useState,type CSSProperties} from "react";
 import {ArrowUpRight, Check, ChevronLeft, ChevronRight, Info, Play, Plus} from "lucide-react";
 import {homeDiscoveryCategories,seasonalCollection,type HomeDiscoveryCategory} from "@/lib/home-discovery";
 import {type Media, type Platform, mediaKey, platforms} from "@/lib/types";
 import {Artwork} from "./Primitives";
 import CoverTitle,{logoFor} from "./experiences/CoverTitle";
 import {touchWeb} from "./CatalogMotion";
-import {catalogProgram,curatedTv} from "@/lib/luma/catalog-programs";
+import {catalogProgram,curatedTv,hasReleased} from "@/lib/luma/catalog-programs";
 import {mediaGenreLabels} from "@/lib/luma/catalog-search";
 
 const resizeTmdb=(src:string,width:string)=>src.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)\//,(_,base)=>base+width+"/");
@@ -407,16 +408,19 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
   </section>;
 }
 
+const emptyShelfItems:Media[]=[];
+const noShelfKeys:ReadonlySet<string>=new Set();
+
 export type DiscoveryShelf = {items:Media[];page:number;totalPages:number;loading?:boolean;error?:string};
 
-async function readDiscovery(category:HomeDiscoveryCategory,page:number,signal:AbortSignal,provider?:Platform,mexicoOnly=false){
+async function readDiscovery(category:HomeDiscoveryCategory,page:number,signal:AbortSignal,provider?:Platform,mexicoOnly=false):Promise<DiscoveryShelf>{
   const query=new URLSearchParams({type:category.type,facet:category.facet,page:String(page)});
   if(provider)query.set("platform",provider);
   if(mexicoOnly&&!provider)query.set("region","MX");
   const response=await fetch((provider?"/api/catalog?":"/api/discovery?")+query,{signal});
   if(!response.ok)throw new Error("No se pudo cargar el catálogo.");
   const data=await response.json();
-  return {items:(data.items as Media[]).filter(item=>curatedTv(item,category.facet)),page,totalPages:data.totalPages as number};
+  return {items:(data.items as Media[]).filter(item=>hasReleased(item)&&curatedTv(item,category.facet)),page,totalPages:data.totalPages as number};
 }
 
 export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inicio",provider,mexicoOnly}:{
@@ -450,18 +454,32 @@ export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inici
   </main>;
 }
 
-export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscoveryCategories}:{
+export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscoveryCategories,reserved=noShelfKeys,onPreview}:{
   onOpen:(media:Media)=>void;onBrowse:(category:HomeDiscoveryCategory,shelf:DiscoveryShelf)=>void;
   provider?:Platform;categories?:readonly HomeDiscoveryCategory[];
+  reserved?:ReadonlySet<string>;onPreview?:(media:Media[])=>void;
 }){
   const [shelves,setShelves]=useState<Record<string,DiscoveryShelf>>({});
   const [offset,setOffset]=useState(0);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const sequence=useRef<AbortController|null>(null);
-  const requests=useRef(new Map<string,AbortController>());
   const more=offset<categories.length;
-  useEffect(()=>()=>{sequence.current?.abort();requests.current.forEach(run=>run.abort());},[]);
+  useEffect(()=>()=>sequence.current?.abort(),[]);
+  const previews=useMemo(()=>{
+    const used=new Set(reserved);
+    return categories.slice(0,offset).flatMap(category=>{
+      const shelf=shelves[category.id];
+      if(!shelf||!shelf.items.length)return [];
+      // Ranked rows keep their actual order. Use their visible titles to diversify later rows.
+      const items=category.limit?shelf.items.slice(0,10):distinctShelf(shelf.items,used);
+      if(!items.length)return [];
+      for(const key of shelfKeys(items))used.add(key);
+      return [{category,shelf,items}];
+    });
+  },[categories,offset,reserved,shelves]);
+  useEffect(()=>{onPreview?.(previews.length?previews.flatMap(row=>row.items):emptyShelfItems);},[previews,onPreview]);
+
   async function loadCategories(){
     if(!more||sequence.current)return;
     const run=new AbortController();
@@ -469,10 +487,18 @@ export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscov
     setLoading(true);setError("");
     const batch=categories.slice(offset,offset+2);
     try{
-      // Commit in order so partially returned categories never rearrange rows.
-      const results=await Promise.all(batch.map(async category=>shelves[category.id]?
-        shelves[category.id]:readDiscovery(category,1,run.signal,provider).catch(()=>({items:[],page:0,totalPages:1,error:"No se pudo cargar esta colección."} as DiscoveryShelf))));
+      const known=new Set([...reserved,...shelfKeys(previews.flatMap(row=>row.items))]);
+      const results=await Promise.all(batch.map(async category=>{
+        const regional=!provider&&category.facet!=="Palma de Oro";
+        const first=await readDiscovery(category,1,run.signal,provider,regional)
+          .catch(()=>({items:[],page:0,totalPages:1,error:"No se pudo cargar esta colección."} as DiscoveryShelf));
+        if(category.limit||first.totalPages<2||distinctShelf(first.items,known).length>=8)return first;
+        const extra=await readDiscovery(category,2,run.signal,provider,regional).catch(()=>undefined);
+        if(!extra)return first;
+        return {...extra,items:[...new Map([...first.items,...extra.items].map(item=>[mediaKey(item),item])).values()]};
+      }));
       if(run.signal.aborted)return;
+      if(results.every(shelf=>shelf.error))throw Error("No se pudieron cargar más categorías.");
       setShelves(previous=>({...previous,...Object.fromEntries(batch.map(({id},index)=>[id,results[index]]))}));
       setOffset(offset+batch.length);
     }catch{if(!run.signal.aborted)setError("No se pudieron cargar más categorías.");}
@@ -481,27 +507,11 @@ export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscov
       if(!run.signal.aborted)setLoading(false);
     }
   }
-  async function loadTitles(category:HomeDiscoveryCategory){
-    const {id}=category, shelf=shelves[id];
-    if(!shelf||shelf.page>=shelf.totalPages||requests.current.has(id))return;
-    const run=new AbortController();
-    requests.current.set(id,run);
-    setShelves(previous=>({...previous,[id]:{...shelf,loading:true,error:undefined}}));
-    try{
-      const result=await readDiscovery(category,shelf.page+1,run.signal,provider);
-      if(run.signal.aborted)return;
-      const items=[...new Map([...shelf.items,...result.items].map(media=>[mediaKey(media),media])).values()];
-      setShelves(previous=>({...previous,[id]:{...result,items}}));
-    }catch{
-      if(!run.signal.aborted)setShelves(previous=>({...previous,[id]:{...shelf,error:"No se pudieron cargar más títulos."}}));
-    }finally{if(requests.current.get(id)===run)requests.current.delete(id);}
-  }
   return <>
-    {categories.slice(0,offset).map(category=>{
-      const shelf=shelves[category.id];
-      if(!shelf.items.length&&(shelf.error||shelf.loading))return <section className="prisma-shelf" key={category.id}><h2>{category.title}</h2>{shelf.loading?<PosterSkeleton rail/>:<button className="secondary" onClick={()=>void loadTitles(category)}>Reintentar</button>}</section>;
-      return <PosterShelf key={category.id} title={category.id==="seasonal"?seasonalCollection().title:category.title} items={shelf.items.slice(0,category.limit?10:undefined)} ranked={!!category.limit} onOpen={onOpen} onMore={()=>onBrowse(category.id==="seasonal"?{...category,title:seasonalCollection().title}:category,shelf)}
-        pagination={{more:!category.limit&&shelf.page<shelf.totalPages,loading:!!shelf.loading,error:shelf.error,load:()=>void loadTitles(category)}}/>;
+    {previews.map(({category,shelf,items})=>{
+      const opened=category.id==="seasonal"?{...category,title:seasonalCollection().title}:category;
+      return <PosterShelf key={category.id} title={opened.title} items={items} ranked={!!category.limit}
+        onOpen={onOpen} onMore={()=>onBrowse(opened,shelf)}/>;
     })}
     <CatalogContinuation autoTv more={more} loading={loading} error={error} load={()=>void loadCategories()} page={offset} unit="categorías"/>
   </>;

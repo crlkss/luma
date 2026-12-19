@@ -202,6 +202,20 @@ async function main(){
   await eventually(()=>clickSelector('.settings-tabs button[aria-controls="settings-general"]'));
   await eventually(()=>evaluate(`(()=>{const button=[...document.querySelectorAll("#settings-general button")].find(item=>item.textContent.trim()==="Mi biblioteca");if(!button)return false;button.click();return true;})()`));
   await eventually(()=>evaluate('!!document.querySelector("dialog[open] .library-content form")'));
+  await eventually(()=>clickSelector('dialog[open][aria-label="Mi biblioteca"] header button[aria-label="Cerrar"]'));
+  await eventually(()=>evaluate('!document.querySelector("dialog[open]")'));
+  await cdp("Emulation.setDeviceMetricsOverride",{width:960,height:600,deviceScaleFactor:1,mobile:false});
+  await evaluate('document.documentElement.classList.add("luma-tv")');
+  await eventually(()=>clickSelector('nav button[aria-label="Buscar"]'));
+  const genreGrid=await eventually(()=>evaluate(`(()=>{
+    const grid=document.querySelector(".luma-genre-tiles");
+    if(!grid||grid.children.length!==8)return;
+    const bounds=grid.getBoundingClientRect();
+    const boxes=[...grid.children].map(button=>button.getBoundingClientRect());
+    return {rows:[...new Set(boxes.map(box=>box.top))].map(top=>boxes.filter(box=>box.top===top).length),
+      fits:boxes.every(box=>box.left>=bounds.left-1&&box.right<=bounds.right+1)};
+  })()`));
+  assert.deepEqual(genreGrid,{rows:[4,4],fits:true},"TV genres must form two full rows without clipped tiles");
   console.log(JSON.stringify({brand:expected,captionGap:Math.round(result.actions-result.caption),frameIntervals:result.intervals}));
  }finally{
   socket?.close();

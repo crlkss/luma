@@ -269,6 +269,77 @@ public class DeviceSmokeTest {
         }
     }
 
+    @Test public void televisionSeriesSeparatesHeadingAndEpisodeWithoutClippingActions() throws Exception {
+        var runner=InstrumentationRegistry.getInstrumentation();
+        Context target=runner.getTargetContext();
+        File video=File.createTempFile("luma-tv-layout-",".mp4",target.getCacheDir());
+        try{
+            copyAsset(runner.getContext(),"validation.mp4",video);
+            var episode=new org.json.JSONObject().put("season_number",1).put("episode_number",3)
+                .put("name","La tercera noche");
+            var media=new org.json.JSONObject().put("id",888113).put("type","tv").put("title","Serie de prueba")
+                .put("playbackEpisode",episode);
+            var playback=new Intent(target,PlayerActivity.class).putExtra("fixturePath",video.getAbsolutePath())
+                .putExtra("television",true).putExtra("profile","native-playback-fixture")
+                .putExtra("season",1).putExtra("episode",3).putExtra("partyStartsPaused",true)
+                .putExtra("media",media.toString()).putExtra("sources","[]");
+            try(var scenario=ActivityScenario.<PlayerActivity>launch(playback)){
+                scenario.onActivity(screen->screen.setRequestedOrientation(
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+                var ready=new java.util.concurrent.atomic.AtomicBoolean();
+                long deadline=SystemClock.elapsedRealtime()+6000;
+                do{
+                    scenario.onActivity(screen->{
+                        var content=screen.findViewById(android.R.id.content);
+                        ready.set(content.getWidth()>content.getHeight()&&
+                            findTextLabel(content,"La tercera noche")!=null);
+                    });
+                    if(!ready.get())SystemClock.sleep(80);
+                }while(!ready.get()&&SystemClock.elapsedRealtime()<deadline);
+                assertTrue("Los controles deben quedar accesibles en horizontal",ready.get());
+                scenario.onActivity(screen->{
+                    var content=screen.findViewById(android.R.id.content);
+                    var title=findTextLabel(content,"Serie de prueba");
+                    var position=findTextLabel(content,"Temporada 1 · Episodio 3");
+                    var caption=findTextLabel(content,"La tercera noche");
+                    var timeline=findControl(content,"Posición de reproducción");
+                    assertNotNull(title);
+                    assertNotNull(position);
+                    assertNotNull(timeline);
+                    var titleRect=new android.graphics.Rect();
+                    var positionRect=new android.graphics.Rect();
+                    var timelineRect=new android.graphics.Rect();
+                    var captionRect=new android.graphics.Rect();
+                    assertTrue(title.getGlobalVisibleRect(titleRect));
+                    assertTrue(position.getGlobalVisibleRect(positionRect));
+                    assertTrue(timeline.getGlobalVisibleRect(timelineRect));
+                    assertTrue(caption.getGlobalVisibleRect(captionRect));
+                    assertEquals(titleRect.left,positionRect.left);
+                    assertTrue(positionRect.bottom<timelineRect.top);
+                    assertTrue(captionRect.top>=timelineRect.bottom);
+                    for(String name:java.util.List.of("Reproducir","Episodios","Audio","Subtítulos","Opciones")){
+                        var button=findControl(content,name);
+                        assertNotNull(name,button);
+                        var bounds=new android.graphics.Rect();
+                        assertTrue(name,button.getGlobalVisibleRect(bounds));
+                        assertTrue(name+" recortado",bounds.width()>=button.getWidth()-2&&bounds.height()>=button.getHeight()-2);
+                    }
+                    assertTrue(PlayerAppearance.path(screen,"subtitles").contains("M4 5"));
+                });
+            }
+        }finally{
+            Services.from(target).store.put("progress:native-playback-fixture","tv:888113:1:3",null);
+            video.delete();
+        }
+    }
+
+    private android.widget.TextView findTextLabel(android.view.View root,String text){
+        var matches=new java.util.ArrayList<android.view.View>();
+        root.findViewsWithText(matches,text,android.view.View.FIND_VIEWS_WITH_TEXT);
+        return matches.stream().filter(view->view instanceof android.widget.TextView label&&
+            text.contentEquals(label.getText())&&label.isShown()).map(view->(android.widget.TextView)view).findFirst().orElse(null);
+    }
+
     private android.view.View visibleSubtitleLayer(PlayerActivity screen){
         var original=findPlayer(screen.findViewById(android.R.id.content)).getSubtitleView();
         var parent=(android.view.ViewGroup)original.getParent();

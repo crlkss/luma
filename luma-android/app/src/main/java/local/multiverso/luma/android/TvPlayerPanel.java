@@ -25,7 +25,7 @@ final class TvPlayerPanel {
         LinearLayout header=new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
         var glyph=new ImageView(activity);
-        glyph.setImageDrawable(new PlayerControls.Symbol(headingIcon(title)));
+        glyph.setImageDrawable(new PlayerControls.Symbol(activity,headingIcon(title)));
         glyph.setBackground(PlayerControls.shape(activity,0xff2a2a2d,12));
         int inset=dp(activity,9);
         glyph.setPadding(inset,inset,inset,inset);
@@ -177,7 +177,7 @@ final class TvPlayerPanel {
             text.addView(progress,progressSize);
             addView(text,new LayoutParams(0,-2,1));
             check=new ImageView(activity);
-            check.setImageDrawable(new PlayerControls.Symbol("check"));
+            check.setImageDrawable(new PlayerControls.Symbol(activity,"check"));
             check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             check.setContentDescription("En uso");
             addView(check,new LayoutParams(dp(activity,28),dp(activity,24)));
