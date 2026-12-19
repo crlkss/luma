@@ -2,20 +2,32 @@
 
 import {useEffect,useMemo,useRef,useState} from "react";
 import {mediaKey,type Media,type Progress,type WatchNote} from "@/lib/types";
-import {recommendationRows,tasteSeeds} from "@/lib/recommendations";
-import {mexicanPage,seedFeed,similarInMexico} from "@/lib/luma/mexican-recommendations";
+import {retrieveMexicanTitles,seedFeed,type MexicanFeed} from "@/lib/luma/mexican-recommendations";
+import {rankMexicanTitles,recommendationSignals,titleAliases} from "@/lib/luma/taste-ranking";
 import {PosterShelf} from "./PrismaCatalog";
 
 export default function RecommendationShelves({progress,notes,watchlist,onOpen}:{
   progress:Progress[];notes:WatchNote[];watchlist:Media[];onOpen:(media:Media)=>void;
 }){
   const [near,setNear]=useState(false);
-  const [suggestions,setSuggestions]=useState<Media[][]>([]);
+  const [pool,setPool]=useState<{plan:string;items:Media[]}>({plan:"",items:[]});
   const anchor=useRef<HTMLDivElement>(null);
-  const seeds=useMemo(()=>tasteSeeds(progress,notes,watchlist),[progress,notes,watchlist]);
-  const seedRef=useRef(seeds);
-  seedRef.current=seeds;
-  const keys=seeds.map(seed=>mediaKey(seed.media)).join(",");
+  const signals=useMemo(()=>recommendationSignals(progress,notes,watchlist),[progress,notes,watchlist]);
+  const anchors=useMemo(()=>{
+    const families=new Set<string>();
+    return signals.positive.filter(({media,weight})=>{
+      const feed=seedFeed(media);
+      const key=feed.type+":"+feed.facet;
+      if(weight<1.2||families.has(key))return false;
+      families.add(key);
+      return true;
+    }).slice(0,3);
+  },[signals]);
+  const plan=useMemo(()=>{
+    const preferred=anchors.map(({media})=>seedFeed(media));
+    const basics:MexicanFeed[]=[{type:"movie",facet:""},{type:"tv",facet:""}];
+    return JSON.stringify([...new Map([...preferred,...basics].map(feed=>[feed.type+":"+feed.facet,feed])).values()].slice(0,5));
+  },[anchors]);
 
   useEffect(()=>{
     const node=anchor.current;
@@ -23,29 +35,40 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen}:
     if(typeof IntersectionObserver==="undefined"){setNear(true);return;}
     const observer=new IntersectionObserver(entries=>{
       if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();setNear(true);}
-    },{rootMargin:"350px"});
+    },{rootMargin:"320px"});
     observer.observe(node);
     return()=>observer.disconnect();
   },[]);
 
   useEffect(()=>{
-    if(!near||!keys)return;
-    setSuggestions([]);
+    if(!near)return;
     const run=new AbortController();
-    const pending=new Map<string,Promise<{items:Media[]}>>();
-    void Promise.all(seedRef.current.map(async ({media})=>{
-      const feed=seedFeed(media);
-      const key=feed.type+":"+feed.facet;
-      if(!pending.has(key)){
-        pending.set(key,mexicanPage(feed,1,run.signal).catch(()=>({items:[]})));
-      }
-      const page=await pending.get(key)!;
-      return similarInMexico(media,page.items);
-    })).then(rows=>{if(!run.signal.aborted)setSuggestions(rows);});
+    const feeds=JSON.parse(plan) as MexicanFeed[];
+    void retrieveMexicanTitles(feeds,1,run.signal).then(items=>{
+      if(!run.signal.aborted)setPool({plan,items});
+    }).catch(()=>{});
     return()=>run.abort();
-  },[keys,near]);
+  },[near,plan]);
 
-  const rows=useMemo(()=>recommendationRows(seeds,suggestions,progress),[seeds,suggestions,progress]);
+  const rows=useMemo(()=>{
+    if(!pool.items.length||pool.plan!==plan)return [];
+    const used=new Set<string>();
+    const marked=(items:Media[])=>{
+      for(const media of items)for(const key of titleAliases(media))used.add(key);
+      return items;
+    };
+    const main=marked(rankMexicanTitles(pool.items,signals,{limit:12}));
+    const more=anchors.flatMap(({media})=>{
+      const items=rankMexicanTitles(pool.items,signals,{anchor:media,excluded:used,limit:10});
+      if(items.length<4)return [];
+      return [{id:mediaKey(media),title:titleAliases(media).some(key=>signals.seen.has(key))?
+        `Porque viste ${media.title}`:`Si te gusta ${media.title}`,items:marked(items)}];
+    });
+    return [
+      ...(main.length?[{id:"for-you",title:anchors.length?"Para ti":"Descubre en México",items:main}]:[]),
+      ...more,
+    ];
+  },[pool,plan,signals,anchors]);
   return <div ref={anchor} className="prisma-recommendations">
     {rows.map(row=><PosterShelf key={row.id} title={row.title} items={row.items} onOpen={onOpen}/>)}
   </div>;

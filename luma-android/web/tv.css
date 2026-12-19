@@ -8,7 +8,7 @@ html.luma-android.luma-tv .prisma-app {
   --prisma-gutter: clamp(24px, 4.5vw, 104px);
   --tv-poster: clamp(110px, 12.8vw, 272px);
   --tv-card-radius: clamp(14px, 1.25vw, 23px);
-  --tv-focus-motion: 165ms cubic-bezier(.2,.8,.24,1);
+  --tv-focus-motion: 145ms cubic-bezier(.2,.78,.24,1);
   padding-bottom: 30px;
 }
 
@@ -514,7 +514,7 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
   border-radius: inherit;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 95ms ease;
+  transition: opacity 105ms ease-out;
 }
 .luma-tv .prisma-poster:focus::after,
 .luma-tv .home-continue .continue-card:focus-within::after { opacity: 1; }

@@ -1,3 +1,9 @@
+# Luma 1.0.34 · Android, Android TV, Windows y Web
+
+- Las recomendaciones de México combinan sinopsis, temas, formato, progreso, guardados y valoraciones. La selección reduce duplicados y varía los títulos de cada mezcla.
+- En Lumine puedes pedir algo parecido a un título de tu historial y añadir condiciones como «sin terror» o «recientes».
+- TV recuerda el foco al volver a una vista. Las filas se desplazan por separado y el mando mantiene el foco mientras se prepara Shuffle.
+
 # Luma 1.0.33 · Android, Android TV, Windows y Web
 
 - TV deja solo las secciones centrales y el avatar en la barra superior. El foco del mando distingue navegación, contenido y opciones del perfil.

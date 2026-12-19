@@ -9,6 +9,12 @@ const shelfSelector=".prisma-cinema-shelves .prisma-shelf,.prisma-cinema-shelves
 const rails=".prisma-poster-rail,.home-continue ul,.prisma-providers";
 const rows=".prisma-shelf-window,.home-continue ul,.prisma-providers,.prisma-nav,.profile-choices";
 const railCard=".prisma-poster,.continue-cover,.prisma-providers li > button";
+const excluded="[hidden],[inert],[aria-hidden=true],.menu-leaving,.is-outgoing";
+const mainView=".prisma-app[data-tv-view]";
+
+function selectable(node:HTMLElement){
+    return !node.matches(".prisma-shelf-edge,[aria-disabled=true]");
+}
 
 function scope():ParentNode {
     return Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1)
@@ -17,16 +23,14 @@ function scope():ParentNode {
 }
 
 function usable(node:HTMLElement) {
-    if (node.closest("[hidden],[inert],[aria-hidden=true],.menu-leaving,.is-outgoing") ||
-        node.matches(".prisma-shelf-edge,[aria-disabled=true]")) return false;
+    if(node.closest(excluded)||!selectable(node))return false;
     return node.getClientRects().length>0 && getComputedStyle(node).visibility==="visible";
 }
 
 function activeControlIsInScope(area:ParentNode) {
     const active=document.activeElement;
     return active instanceof HTMLElement && active.matches(controls) && area.contains(active) &&
-        !active.closest("[hidden],[inert],[aria-hidden=true],.menu-leaving,.is-outgoing") &&
-        !active.matches(".prisma-shelf-edge,[aria-disabled=true]");
+        !active.closest(excluded) && (selectable(active)||active.hasAttribute("data-tv-retain-focus"));
 }
 
 function textEntry(node:Element|null):node is HTMLInputElement|HTMLTextAreaElement {
@@ -37,18 +41,45 @@ function textEntry(node:Element|null):node is HTMLInputElement|HTMLTextAreaEleme
 
 function candidates(area:ParentNode,include?:(node:HTMLElement)=>boolean):Candidate[] {
     return Array.from(area.querySelectorAll<HTMLElement>(controls)).flatMap(node=>
-        (!include||include(node))&&usable(node)?[{node,rect:node.getBoundingClientRect()}]:[]);
+        (!include||include(node))&&usable(node)?[{node,rect:focusRect(node)}]:[]);
+}
+
+function focusRect(node:HTMLElement){
+    return (node.matches(railCard)?node.closest("li")??node:node).getBoundingClientRect();
 }
 
 function focus(node:HTMLElement,smooth=false) {
     node.focus({preventScroll:true});
     if(node.closest(".prisma-nav"))return;
-    const rect=node.getBoundingClientRect();
-    const header=node.closest("dialog")?0:document.querySelector(".prisma-nav")?.getBoundingClientRect().bottom??0;
-    const rail=node.closest(rails)?.getBoundingClientRect();
-    if(!node.closest("dialog")&&rect.top>=header+4&&rect.bottom<=innerHeight-8&&
-       (!rail||(rect.left>=rail.left&&rect.right<=rail.right)))return;
-    node.scrollIntoView({block:"nearest",inline:"nearest",behavior:smooth?"smooth":"instant"});
+    if(node.closest("dialog")){
+        node.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
+        return;
+    }
+    const rect=focusRect(node);
+    const rail=node.closest<HTMLElement>(rails);
+    if(rail&&rail.scrollWidth>rail.clientWidth){
+        const frame=rail.getBoundingClientRect();
+        const left=rect.left<frame.left+10?rect.left-frame.left-12:
+            rect.right>frame.right-10?rect.right-frame.right+12:0;
+        if(left)rail.scrollBy({left,behavior:smooth?"smooth":"instant"});
+    }
+    const header=(document.querySelector(".prisma-nav")?.getBoundingClientRect().bottom??0)+14;
+    const bottom=window.innerHeight-16;
+    const top=rect.top<header?rect.top-header:rect.bottom>bottom?Math.min(rect.top-header,rect.bottom-bottom):0;
+    if(top)window.scrollBy({top,behavior:smooth?"smooth":"instant"});
+}
+
+type RememberedFocus={node:HTMLElement;key?:string;section?:string};
+function focusMemory(node:HTMLElement):RememberedFocus {
+    return {node,key:node.dataset.tvKey,section:node.closest(shelfSelector)?.getAttribute("aria-label")??undefined};
+}
+function discoverRemembered(remembered:RememberedFocus|undefined,view:ParentNode){
+    if(!remembered)return;
+    if(view.contains(remembered.node)&&usable(remembered.node))return remembered.node;
+    if(!remembered.key)return;
+    const matches=Array.from(view.querySelectorAll<HTMLElement>("[data-tv-key]"))
+        .filter(node=>node.dataset.tvKey===remembered.key&&usable(node));
+    return matches.find(node=>node.closest(shelfSelector)?.getAttribute("aria-label")===remembered.section)??matches[0];
 }
 
 function clippedHorizontally({node,rect}:Candidate) {
@@ -314,9 +345,19 @@ export function setupTvNavigation() {
     document.documentElement.classList.add("luma-tv");
     document.dispatchEvent(new Event("luma-tv-mode"));
     const railFocus=new WeakMap<HTMLElement,HTMLElement>();
+    const viewFocus=new Map<string,RememberedFocus>();
+    const getView=()=>document.querySelector<HTMLElement>(mainView);
     document.addEventListener("focusin",event=>{
         const node=event.target;
-        if(!(node instanceof HTMLElement)||!node.matches(railCard))return;
+        if(!(node instanceof HTMLElement))return;
+        const view=getView();
+        const id=view?.dataset.tvView;
+        if(id&&view?.contains(node)&&!node.closest(".prisma-nav,dialog")&&selectable(node)){
+            viewFocus.delete(id);
+            viewFocus.set(id,focusMemory(node));
+            while(viewFocus.size>16)viewFocus.delete(viewFocus.keys().next().value!);
+        }
+        if(!node.matches(railCard))return;
         const rail=node.closest<HTMLElement>(rails);
         if(rail)railFocus.set(rail,node);
     });
@@ -330,7 +371,10 @@ export function setupTvNavigation() {
     function restore(area=scope()){
         scheduled=0;
         const active=document.activeElement;
-        if(activeControlIsInScope(area)&&active instanceof HTMLElement&&usable(active))return;
+        if(activeControlIsInScope(area)&&active instanceof HTMLElement&&active.getClientRects().length)return;
+        const view=area===document?getView():null;
+        const restored=view&&discoverRemembered(viewFocus.get(view.dataset.tvView??""),view);
+        if(restored){focus(restored);return;}
         const preferred=Array.from(area.querySelectorAll<HTMLElement>(initial)).find(usable);
         const target=preferred??Array.from(area.querySelectorAll<HTMLElement>(controls)).find(usable);
         if(target)focus(target);
@@ -382,7 +426,7 @@ export function setupTvNavigation() {
             schedule();
             return;
         }
-        if(!area.contains(active)||!usable(active))return;
+        if(!area.contains(active)||(!usable(active)&&!active.hasAttribute("data-tv-retain-focus")))return;
         const smooth=!repeat&&!reducedMotion.matches&&area===document;
         const move=(target:HTMLElement)=>{
             focus(target,smooth);
@@ -481,6 +525,9 @@ export function setupTvNavigation() {
         if(header&&direction==="down"){
             const view=document.querySelector(".platform-transition");
             if(!view)return;
+            const id=getView()?.dataset.tvView;
+            const restored=id&&discoverRemembered(viewFocus.get(id),view);
+            if(restored){move(restored);return;}
             const leading=view.querySelector<HTMLElement>(".luma-profile-tools > summary,#home-search-input");
             if(leading&&usable(leading)){move(leading);return;}
             const target=Array.from(view.querySelectorAll<HTMLElement>(controls)).find(node=>
@@ -501,7 +548,7 @@ export function setupTvNavigation() {
             if(header&&usable(header))move(header);
             return;
         }
-        const current={node:active,rect:active.getBoundingClientRect()};
+        const current={node:active,rect:focusRect(active)};
         const grid=active.closest<HTMLElement>(".prisma-poster-grid");
         const gridCard=active.closest("li");
         if(grid&&gridCard){
@@ -526,13 +573,18 @@ export function setupTvNavigation() {
             // Only inspect the next two rows, even on an extended browsing page.
             for(let i=index+step;index>=0&&Math.abs(i-index)<=2&&list[i];i+=step){
                 const neighbor=list[i];
-                if(neighbor.parentElement===shelf.parentElement&&
-                   (direction==="up"?shelf.previousElementSibling:shelf.nextElementSibling)!==neighbor)break;
                 const rail=neighbor.querySelector<HTMLElement>(rails);
                 if(rail){
+                    const boundary=neighbor.getBoundingClientRect();
+                    const extra=Array.from(related?.querySelectorAll<HTMLElement>(".lumine-lead .lumine-button,.prisma-more button")??[])
+                        .filter(usable).map(node=>({node,rect:focusRect(node)})).filter(({rect})=>direction==="up"?
+                            rect.bottom<=current.rect.top&&rect.top>=boundary.bottom:
+                            rect.top>=current.rect.bottom&&rect.bottom<=boundary.top);
+                    const interstitial=next(extra,current,direction);
+                    if(interstitial){move(interstitial);return;}
                     const remembered=railFocus.get(rail);
                     if(remembered&&rail.contains(remembered)&&usable(remembered)){
-                        const candidate={node:remembered,rect:remembered.getBoundingClientRect()};
+                        const candidate={node:remembered,rect:focusRect(remembered)};
                         if(next([candidate],current,direction)){move(remembered);return;}
                     }
                     const target=next(candidates(rail),current,direction);

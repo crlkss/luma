@@ -1395,7 +1395,8 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   if(!profilesLoaded&&!toast)return <main className="startup-loading"><WindowControls standalone/><span role="status" aria-label="Cargando"/></main>;
   return (
     <>
-      <div className="prisma-app" data-view={globalSearch?"search":platform?"platform":homeCategory?"category":homeTab}>
+      <div className="prisma-app" data-view={globalSearch?"search":platform?"platform":homeCategory?"category":homeTab}
+        data-tv-view={television?JSON.stringify([profile,globalSearch?"search":homeCategory?.category.id||platform||homeTab]):undefined}>
       <PrismaSounds quietStart={television||compactWeb}/>
       {releaseNotice.open && releaseNotice.release && <LumaReleaseNotice release={releaseNotice.release} close={()=>releaseNotice.setOpen(false)}/>}
       <LumaUpdatePrompt update={lumaUpdate} visible={!releaseNotice.open && !setupGuide && !panel && !playing && !openingPlayback && !selected}/>
@@ -1563,7 +1564,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                     return <li key={mediaKey(media)}>
                       <article className="continue-card">
                         <ContinuePreview media={media} enabled={!television&&!compactWeb&&!(selected||panel||playing||openingPlayback)}>
-                        <button className="continue-cover" onClick={television?()=>void open(media):resume}
+                        <button className="continue-cover" data-tv-key={television?mediaKey(media):undefined} onClick={television?()=>void open(media):resume}
                           aria-label={`${television?"Ver ficha de":finished?"Siguiente episodio de":"Continuar"} ${media.title}`}>
                           <Artwork src={media.backdrop||media.poster}/>
                           {!television&&<CoverTitle media={media} enabled/>}
@@ -1590,7 +1591,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                   })}
                 </ul>
               </section>}
-              <Suspense fallback={null}><Lumine key={profile} television={television} progress={progress}
+              <Suspense fallback={null}><Lumine key={profile} profile={profile} television={television} progress={progress}
                 notes={watchnotes?.profile===profile?watchnotes.entries:[]} watchlist={watchlist} onOpen={open}/></Suspense>
               {discoveryReady&&discovery.movie.demo&&<section className="prisma-shelf" aria-label="Probar reproducción">
                 <header><h2>Prueba el reproductor</h2></header>

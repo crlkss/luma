@@ -1,8 +1,7 @@
-import {mediaKey,type Media,type Progress,type WatchNote} from "@/lib/types";
+import {mediaKey,type Media} from "../types";
 import {catalogProgram} from "./catalog-programs";
 import {genreSearchCategories} from "./catalog-search";
-import {curatorCandidate,type CuratorTaste} from "./curator";
-import {recommendationGenreAffinity,tasteSeeds} from "../recommendations";
+import {recommendationIntent,recommendationSignals,titleAliases} from "./taste-ranking";
 
 export type MexicanFeed={type:Media["type"];facet:string};
 export const varietyFeeds:MexicanFeed[]=[
@@ -13,59 +12,80 @@ export const varietyFeeds:MexicanFeed[]=[
   {type:"tv",facet:"Ciencia ficción"},{type:"movie",facet:"Drama"},
   {type:"movie",facet:"Anime"},{type:"tv",facet:"Drama"},
 ];
+type Page={items:Media[];totalPages:number};
+const pages=new Map<string,{page:Page;expires:number}>();
 
-export async function mexicanPage(feed:MexicanFeed,page:number,signal:AbortSignal){
+export async function mexicanPage(feed:MexicanFeed,page:number,signal:AbortSignal):Promise<Page>{
+  if(signal.aborted)throw signal.reason;
   const query=new URLSearchParams({region:"MX",type:feed.type,facet:feed.facet,page:String(page)});
-  const response=await fetch("/api/discovery?"+query,{signal});
+  const key=query.toString();
+  const hit=pages.get(key);
+  if(hit&&hit.expires>Date.now())return hit.page;
+  const response=await fetch("/api/discovery?"+key,{signal});
   if(!response.ok)throw Error("No se pudo consultar el catálogo de México.");
   const data=await response.json() as {items?:Media[];totalPages?:number};
   const items=(data.items??[]).filter(item=>item.id>0&&item.poster&&!item.live&&!catalogProgram(item));
-  return {items,totalPages:Math.min(500,Math.max(0,Number(data.totalPages)||0))};
+  const result={items,totalPages:Math.min(500,Math.max(0,Number(data.totalPages)||0))};
+  if(result.items.length&&pages.size>=48)pages.delete(pages.keys().next().value!);
+  if(result.items.length)pages.set(key,{page:result,expires:Date.now()+240_000});
+  return result;
 }
 
 export function seedFeed(media:Media):MexicanFeed{
   if(media.originalLanguage==="ja"&&media.genres?.includes(16))return {type:media.type,facet:"Anime"};
   if(media.type==="tv"&&media.originalLanguage==="ko"&&media.genres?.includes(18))return {type:"tv",facet:"K-dramas"};
-  const options:Record<number,string>={28:"Acción",10759:"Acción",878:"Ciencia ficción",10765:"Ciencia ficción",
-    53:"Suspenso",9648:"Misterio",80:"Crimen",35:"Comedia",16:"Animación",18:"Drama",27:"Terror",10749:"Romance"};
-  return {type:media.type,facet:(media.genres??[]).map(id=>options[id]).find(Boolean)||""};
+  const options:[number,string][]=[[878,"Ciencia ficción"],[10765,"Ciencia ficción"],[27,"Terror"],[9648,"Misterio"],
+    [80,"Crimen"],[53,"Suspenso"],[10749,"Romance"],[35,"Comedia"],[10759,"Acción"],[28,"Acción"],[16,"Animación"],[18,"Drama"]];
+  const facet=options.find(([id])=>media.genres?.includes(id))?.[1]??"";
+  return {type:media.type,facet:media.type==="tv"&&facet==="Terror"?"Misterio":facet};
 }
 
-export function lumineFeeds(prompt:string,progress:Progress[],notes:WatchNote[],watchlist:Media[],round:number){
-  const text=prompt.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
-  const explicit=/\b(anime|k[ -]?dramas?|terror|comedia|accion|ciencia ficcion|romance|suspenso|thrillers?|crimen|drama|aventura|fantasia|misterio|documentales?|telenovelas?)\b/.exec(text);
-  const onlyMovie=/\b(peliculas?|peli|cine|film)\b/.test(text);
-  const onlyTv=/\b(series?|temporadas?)\b/.test(text);
-  const type=onlyMovie!==onlyTv?(onlyMovie?"movie":"tv"):undefined;
-  const genre=explicit?genreSearchCategories(explicit[1]).map(({type,facet})=>({type,facet})):[];
-  const byTaste=tasteSeeds(progress,notes,watchlist).map(({media})=>seedFeed(media));
+export function lumineFeeds(prompt:string,signals:ReturnType<typeof recommendationSignals>,round:number,anchor?:Media){
+  const intent=recommendationIntent(prompt);
+  const format=(["movie","tv"] as const).filter(type=>!intent.type||intent.type===type);
+  if(intent.family==="anime")return format.map(type=>({type,facet:"Anime"}));
+  if(intent.family==="kdrama")return intent.type==="movie"?[]:[{type:"tv" as const,facet:"K-dramas"}];
+  const genre=prompt?genreSearchCategories(intent.positive).map(({type,facet})=>({type,facet})):[];
+  const secondary=genre.flatMap(({type,facet})=>{
+    const partner:Record<string,string>={Crimen:"Misterio",Misterio:"Crimen",Suspenso:"Misterio",
+      Acción:"Aventura",Aventura:"Acción",Fantasía:"Ciencia ficción","Ciencia ficción":"Fantasía"};
+    return partner[facet]?[{type,facet:partner[facet]}]:[];
+  });
+  const byTaste=signals.positive.map(({media})=>seedFeed(media));
   const mixed=varietyFeeds.map((_,index)=>varietyFeeds[(index+round)%varietyFeeds.length]);
-  const feeds=genre.length?genre:[...byTaste.slice(0,2),...mixed];
-  const unique=new Map(feeds.filter(feed=>!type||feed.type===type).map(feed=>[feed.type+":"+feed.facet,feed]));
-  return [...unique.values()].slice(0,3);
+  const broad=format.map(type=>({type,facet:""}));
+  const topical=intent.include.flatMap(topic=>{
+    const related:Record<string,string>={espacio:"Ciencia ficción",futuro:"Ciencia ficción",magia:"Fantasía",
+      crimen:"Crimen",romance:"Romance",aventura:"Acción",familia:"Familia",humor:"Comedia",terror:"Terror",supervivencia:"Suspenso"};
+    return related[topic]?genreSearchCategories(related[topic]).map(({type,facet})=>({type,facet})):[];
+  });
+  const feeds=genre.length||topical.length?[...genre,...topical,...secondary,...broad]:
+    [...byTaste.slice(0,4),...(prompt?broad:[]),...mixed,...broad];
+  if(anchor)feeds.unshift(seedFeed(anchor),{type:anchor.type,facet:""});
+  const unique=new Map(feeds.filter(feed=>format.includes(feed.type)).map(feed=>[feed.type+":"+feed.facet,feed]));
+  return [...unique.values()].slice(0,4);
 }
 
-export function preferencePool(items:Media[],taste:CuratorTaste,progress:Progress[],notes:WatchNote[],excluded:Set<string>,rotation:number){
-  const watched=new Set(progress.filter(row=>row.seconds>0).flatMap(row=>[mediaKey(row.media),row.media.imdb??"",
-    row.media.tmdbId?`${row.media.type}:${row.media.tmdbId}`:""]));
-  const disliked=new Set(notes.filter(note=>note.rating!=null&&note.rating<6).map(note=>note.key));
-  const genres=new Map(taste.genres.map(item=>[item.name,item.weight]));
-  const used=new Set<string>();
-  return items.flatMap((media,index)=>{
-    const key=mediaKey(media);
-    if(used.has(key)||watched.has(key)||!!media.imdb&&watched.has(media.imdb)||excluded.has(key)||disliked.has(key))return [];
-    used.add(key);
-    const names=curatorCandidate(media).genres;
-    const genreWeight=names.reduce((total,name)=>total+(genres.get(name)||0),0)/Math.max(1,names.length);
-    const year=Number(media.year);
-    const recency=Math.max(0,1-(new Date().getFullYear()-year)/28);
-    const decade=taste.decades.indexOf(Math.floor(year/10)*10);
-    const variation=((index*17+rotation*11)%23)/50;
-    return [{media,score:genreWeight*2.1+media.rating/10+recency*.6+variation+
-      Number(decade>=0)*.24+Number(taste.types[0]===media.type)*.15}];
-  }).sort((a,b)=>b.score-a.score).map(item=>item.media);
+export async function retrieveMexicanTitles(feeds:MexicanFeed[],page:number,signal:AbortSignal){
+  const results=await Promise.allSettled(feeds.map(async feed=>{
+    const first=await mexicanPage(feed,page,signal);
+    if(page===1||first.items.length)return first.items;
+    return (await mexicanPage(feed,1,signal)).items;
+  }));
+  if(signal.aborted)throw signal.reason;
+  if(results.length&&results.every(result=>result.status==="rejected"))throw Error("No se pudo consultar el catálogo de México.");
+  const unique=new Map<string,Media>();
+  for(const result of results){
+    if(result.status!=="fulfilled")continue;
+    for(const item of result.value)unique.set(mediaKey(item),item);
+  }
+  return [...unique.values()];
 }
 
-export function similarInMexico(seed:Media,items:Media[]){
-  return items.filter(item=>mediaKey(item)!==mediaKey(seed)&&recommendationGenreAffinity(seed,item)>=.26);
+export function rememberSuggestions(target:Set<string>,media:Media[],cap=180){
+  for(const item of media)for(const key of titleAliases(item)){
+    target.delete(key);
+    target.add(key);
+  }
+  while(target.size>cap)target.delete(target.values().next().value!);
 }

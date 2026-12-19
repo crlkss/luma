@@ -254,7 +254,7 @@ const Poster=memo(function Poster({media, onOpen}: {media: Media; onOpen: (media
   const phone=touchWeb();
   const art=television||phone?resizeTmdb(original,"w342"):original;
   const genres=mediaGenreLabels(media);
-  return <button ref={ref} className="prisma-poster" onFocus={television?load:undefined} onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}${genres.length?`, ${genres.join(", ")}`:""}`}>
+  return <button ref={ref} className="prisma-poster" data-tv-key={television?mediaKey(media):undefined} onFocus={television?load:undefined} onClick={()=>onOpen(media)} aria-label={`Ver ficha de ${media.title}${genres.length?`, ${genres.join(", ")}`:""}`}>
     {ready&&<Artwork src={art}/>}
     <span className="prisma-poster-title">{media.title}</span>
     {!television&&!phone&&<span className="prisma-poster-overlay" aria-hidden="true">
