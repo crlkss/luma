@@ -191,6 +191,12 @@ public class DeviceSmokeTest {
         }
     }
 
+    private static boolean hasPauseLabel(android.view.View content){
+        var matches=new java.util.ArrayList<android.view.View>();
+        content.findViewsWithText(matches,"Estás viendo",android.view.View.FIND_VIEWS_WITH_TEXT);
+        return matches.stream().anyMatch(android.view.View::isShown);
+    }
+
     @Test public void televisionPlaybackAcceptsRemotePauseAndPlay() throws Exception {
         var runner=InstrumentationRegistry.getInstrumentation();
         Context target=runner.getTargetContext();
@@ -238,9 +244,14 @@ public class DeviceSmokeTest {
                         matches.stream().anyMatch(view->view instanceof android.widget.TextView label
                             && label.getText().toString().matches("−[0-9]+:[0-9]{2}")));
                 });
+                SystemClock.sleep(2800);
+                player.onActivity(screen->assertTrue("La ficha de pausa debe mostrar el título de la película",
+                    hasPauseLabel(screen.findViewById(android.R.id.content))));
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
                 player.onActivity(screen->assertTrue(
                     findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getPlayWhenReady()));
+                player.onActivity(screen->assertFalse("La ficha se oculta al reanudar",
+                    hasPauseLabel(screen.findViewById(android.R.id.content))));
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP);
                 player.onActivity(screen->{
                     var timeline=findControl(screen.findViewById(android.R.id.content),"Posición de reproducción");

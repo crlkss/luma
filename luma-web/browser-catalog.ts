@@ -2,6 +2,7 @@ import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCi
 import type {Media} from "@/lib/types";
 import {catalogProgram,curatedTv} from "@/lib/luma/catalog-programs";
 import {canonicalTitle,fuzzyTitleScore,genreSearchCategories,titleSearchProbes} from "@/lib/luma/catalog-search";
+import {readTitleIndex} from "@/lib/luma/title-index";
 import {gatewayRead,gatewayStatus} from "@/lib/catalog-gateway";
 
 type Snapshot = {library:Media[];platforms:Record<string,Media[]>;regional?:Record<string,Media[]>};
@@ -53,13 +54,14 @@ export function browserCatalog(fetcher:typeof fetch) {
   async function lookup(type:Media["type"],id:number,params:URLSearchParams,signal:AbortSignal){
     const data=await readSnapshot().catch(()=>undefined);
     const local=data?.library.find(item=>item.id===id&&item.type===type);
-    const seen=Object.values(data?.platforms??{}).flat().find(item=>item.id===id&&item.type===type);
+    const seen=Object.values(data?.platforms??{}).flat().find(item=>item.id===id&&item.type===type)
+      ??(!cinemetaImdb(id)?(await readTitleIndex()).find(item=>item.id===id&&item.type===type):undefined);
     const requestedImdb=params.get("imdb")??"";
     let imdb=imdbId.test(requestedImdb)?requestedImdb:cinemetaImdb(id)||local?.imdb||seen?.imdb;
     if(!imdb)imdb=await browserImdb(type,id,signal);
     if (!imdb && (seen || params.get("title"))) {
       const query=seen?.originalTitle||seen?.title||params.get("title")||"";
-      const candidates=await list(type,"top",`search=${encodeURIComponent(query)}`,signal);
+      const candidates=await list(type,"top",`search=${encodeURIComponent(query)}`,signal).catch(()=>[]);
       imdb=candidates.find(item=>normalize(item.name)===normalize(query)
         && (!seen?.year||String(item.releaseInfo||item.year||"").startsWith(seen.year)))?.id;
     }

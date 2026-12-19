@@ -51,19 +51,24 @@ const aliases:Record<string,string[]>={
   "Telenovela":["telenovela","telenovelas","soap opera"],
 };
 
+// Alternate names, independently of typo tolerance.
 const canonicalTitles: Record<string,string> = {
-  "one pice":"One Piece", "one peice":"One Piece",
-  "el metanlist":"El mentalista","metanlist":"The Mentalist","the metanlist":"The Mentalist",
-  "el mentalist":"El mentalista","boku no hero":"My Hero Academia","boku no hero academia":"My Hero Academia",
+  "boku no hero":"My Hero Academia", "boku no hero academia":"My Hero Academia",
 };
 
 export function canonicalTitle(query:string){
   return canonicalTitles[fold(query)]??query.trim();
 }
 
+const articles=new Set(["el","la","los","las","del","de","the","of","and","y","un","una","a"]);
+const titleWords=(value:string)=>value.split(" ").filter(Boolean);
+
 export function titleSearchProbes(query:string){
-  const words=fold(query).split(" ").filter(word=>word.length>=3);
-  if(words.length>1)return [...new Set(words.slice(0,3))].slice(0,2);
+  const words=titleWords(fold(query)).filter(word=>word.length>=3&&!articles.has(word));
+  if(words.length>1){
+    const keywords=[...new Set(words)].sort((a,b)=>b.length-a.length);
+    return keywords.slice(0,2);
+  }
   const word=words[0];
   return word?.length>=5?[word.slice(0,-1),word.slice(1)]:[];
 }
@@ -90,26 +95,68 @@ export function genreSearchCategories(query:string):CatalogGenreCategory[]{
   return searchGenreCategories.filter(row=>row.facet===facet&&(!movieOnly||row.type==="movie")&&(!tvOnly||row.type==="tv"));
 }
 
-export function fuzzyTitleScore(query:string,titles:unknown[]){
-  const q=fold(canonicalTitle(query));
-  if(!q)return 0;
-  const candidates=titles.filter((value):value is string=>typeof value==="string"&&!!value).map(fold);
-  let best=0;
-  for(const title of candidates){
-    if(title===q){best=Math.max(best,1);continue;}
-    if(title.includes(q))best=Math.max(best,.98);
-    if(q.includes(title)&&title.length>=4)best=Math.max(best,.9);
-    const queryWords=q.split(" ").filter(Boolean),titleWords=title.split(" ").filter(Boolean);
-    let total=0,weight=0;
-    for(const word of queryWords){
-      if(word.length<3){const hit=titleWords.includes(word)?1:0;total+=hit*word.length;weight+=word.length;continue;}
-      const nearest=titleWords.reduce((score,item)=>Math.max(score,editSimilarity(word,item)),0);
-      const wordWeight=Math.min(word.length,8);
-      total+=nearest*wordWeight;weight+=wordWeight;
+// Rank exact titles and prefixes first, then score distinct word matches by edits and proximity.
+export function titleMatcher(query:string){
+  const q=fold(canonicalTitle(query)).slice(0,150);
+  const input=titleWords(q);
+  const joined=input.join("");
+  return (titles:unknown[])=>{
+    if(!q)return 0;
+    let best=0;
+    for(const candidate of titles){
+      if(typeof candidate!=="string"||!candidate)continue;
+      const title=fold(candidate);
+      if(title===q)return 1;
+      const words=titleWords(title);
+      if((" "+title+" ").includes(" "+q+" "))best=Math.max(best,.98);
+      if((" "+title).includes(" "+q)&&q.length>=2)best=Math.max(best,.95);
+      if(joined.length>=5&&joined===words.join(""))best=Math.max(best,.96);
+
+      const used=new Set<number>();
+      let earned=0,total=0,previous=-1,breaks=0,significant=0,matched=0;
+      for(const word of input){
+        const common=articles.has(word);
+        const weight=common?.15:Math.min(1.8,.8+word.length/10);
+        let hit=0,index=-1;
+        total+=weight;
+        if(!common)significant++;
+        for(let i=0;i<words.length;i++){
+          if(used.has(i))continue;
+          const term=words[i];
+          const score=common&&word===input[0]&&i===0&&articles.has(term)?(term===word?1:.8):wordScore(word,term,common);
+          if(score>hit){hit=score;index=i;}
+          if(score===1)break;
+        }
+        if(index<0)continue;
+        used.add(index);
+        if(!common)matched++;
+        if(previous!==-1&&(index<previous||index-previous>2))breaks++;
+        previous=index;
+        earned+=weight*hit;
+      }
+      if(matched&&total>0){
+        const coverage=matched/Math.max(1,significant);
+        const penalty=Math.min(.1,breaks*.025+Math.max(0,words.length-input.length)*.006);
+        best=Math.max(best,earned/total*(.80+.17*coverage)-penalty);
+      }
     }
-    if(weight)best=Math.max(best,total/weight);
-  }
-  return best;
+    return best;
+  };
+}
+
+export function fuzzyTitleScore(query:string,titles:unknown[]){
+  return titleMatcher(query)(titles);
+}
+
+function wordScore(word:string,term:string,common:boolean){
+  if(term===word)return 1;
+  if(common||word.length<3||/^\d+$/.test(word))return 0;
+  if(term.startsWith(word))return .9;
+  const budget=word.length>=8?2:1;
+  if(Math.abs(word.length-term.length)>budget)return 0;
+  const similarity=editSimilarity(word,term);
+  const edits=(1-similarity)*Math.max(word.length,term.length);
+  return edits<=budget+.001?.94-edits*.015:0;
 }
 
 function editSimilarity(a:string,b:string){

@@ -60,7 +60,6 @@ final class SharedCatalog {
             filters.put("with_watch_providers",ids.toString());
             filters.put("with_watch_monetization_types","flatrate|ads");
         }
-        if(type.equals("tv"))filters.put("without_genres",facet.equals("Telenovela")?"10763,10764,10767":"10763,10764,10767,10766");
         int genre=switch(facet){
             case "Acción" -> type.equals("tv")?10759:28;
             case "Anime","Animación" -> 16;

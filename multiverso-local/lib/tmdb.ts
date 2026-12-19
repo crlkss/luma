@@ -298,7 +298,7 @@ export async function discoverCatalog(type: Media["type"], page: number, facet="
     [type==="tv"?"first_air_date.lte":"primary_release_date.lte"]:new Date().toISOString().slice(0,10),
     ...discoveryFilters(type,facet),
     ...(mexicoOnly?{watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy"}:{}),
-    ...(type==="tv"?{without_genres:facet==="Telenovela"?"10763,10764,10767":"10763,10764,10767,10766"}:{}),
+    ...(type==="tv"&&hasTmdb()?{without_genres:facet==="Telenovela"?"10763,10764,10767":"10763,10764,10767,10766"}:{}),
     ...(westernTv&&facet!=="Telenovela"?{with_origin_country:westernTvCountries}:{}),
   },3600);
   return {

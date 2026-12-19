@@ -1,6 +1,7 @@
 import {mediaKey,type Media,type Platform} from "../types";
 import {catalogProgram,curatedTv} from "./catalog-programs";
-import {canonicalTitle,fuzzyTitleScore,genreSearchCategories,titleSearchProbes} from "./catalog-search";
+import {canonicalTitle,genreSearchCategories,titleMatcher,titleSearchProbes} from "./catalog-search";
+import {matchIndexedTitles,readTitleIndex} from "./title-index";
 
 export type CatalogHit={
   media:Media;
@@ -36,19 +37,37 @@ export async function findTitles(query:string,page:number,signal:AbortSignal):Pr
   }
 
   const load=(q:string,p=pageNumber)=>read<SearchPage>("search",{q,page:p},signal);
-  const match=(hit:CatalogHit)=>fuzzyTitleScore(term,[hit.media.title,hit.media.originalTitle]);
-  const result=await load(term);
+  const scorer=titleMatcher(term);
+  const match=(hit:CatalogHit)=>scorer([hit.media.title,hit.media.originalTitle]);
+  const [remote,index]=await Promise.allSettled([load(term),page===1?readTitleIndex():[]]);
+  if(signal.aborted)throw signal.reason;
+  const local=index.status==="fulfilled"?matchIndexedTitles(term,index.value):[];
+  if(remote.status==="rejected"&&!local.length)throw remote.reason;
+  const result=remote.status==="fulfilled"?remote.value:{items:[],totalPages:1};
   const main=result.items.filter(hit=>!catalogProgram(hit.media));
   let items=main;
-  if(page===1&&!main.some(hit=>match(hit)>=.84)){
-    const probes=await Promise.allSettled(titleSearchProbes(term).map(q=>load(q,"1")));
+  if(page===1&&!main.some(hit=>match(hit)>=.90)){
+    const correction=local[0]?.score>=.86?local[0].media.title:undefined;
+    const queries=correction&&correction!==term?[correction]:titleSearchProbes(term);
+    const probes=await Promise.allSettled(queries.map(q=>load(q,"1")));
+    if(signal.aborted)throw signal.reason;
     items=[...main,...probes.flatMap(probe=>probe.status==="fulfilled"?probe.value.items:[])
       .filter(hit=>!catalogProgram(hit.media)&&match(hit)>=.76)];
   }
-  const unique=new Map<string,CatalogHit>();
-  for(const hit of items){
-    const key=hit.media.imdb||mediaKey(hit.media);
-    if(!unique.has(key))unique.set(key,hit);
+  const titles=new Set<string>(), keys=new Set<string>();
+  const ranked=[...items,...local.map(({media})=>({media,checked:false,services:[]}))]
+    .map(hit=>({hit,score:match(hit)})).filter(({score})=>score>=.74);
+  const results:CatalogHit[]=[];
+  for(const {hit} of ranked.sort((a,b)=>b.score-a.score)){
+    const media=hit.media;
+    const key=media.imdb||mediaKey(media);
+    const titleKey=(value:string)=>media.type+":"+media.year+":"+value.normalize("NFKC").toLowerCase();
+    const names=[media.title,media.originalTitle].flatMap(title=>title?[titleKey(title)]:[]);
+    if(keys.has(key)||names.some(name=>titles.has(name)))continue;
+    keys.add(key);
+    names.forEach(name=>titles.add(name));
+    results.push(hit);
+    if(results.length===32)break;
   }
-  return {...result,items:[...unique.values()].sort((a,b)=>match(b)-match(a)).slice(0,32)};
+  return {...result,items:results};
 }

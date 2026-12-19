@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {catalogProgram,curatedTv} from "../lib/luma/catalog-programs";
 import {canonicalTitle,fuzzyTitleScore,genreSearchCategories} from "../lib/luma/catalog-search";
+import {matchIndexedTitles} from "../lib/luma/title-index";
 import {findTitles} from "../lib/luma/find-title";
 import type {Media} from "../lib/types";
 
@@ -13,8 +14,19 @@ for(const q of ["k drama","kdrama","k-drama","K-DRAMAS","series coreanas"]){
 }
 assert.deepEqual(genreSearchCategories("películas de acción").map(row=>row.type),["movie"]);
 assert.deepEqual(genreSearchCategories("La historia sin fin"),[]);
-assert.equal(canonicalTitle("one pice"),"One Piece");
-assert.equal(canonicalTitle("el metanlist"),"El mentalista");
+assert(fuzzyTitleScore("one pice",["One Piece"])>.89);
+assert(fuzzyTitleScore("el metanlist",["El mentalista","The Mentalist"])>.8);
+assert(fuzzyTitleScore("intestellar",["Interestelar","Interstellar"])>.85);
+assert(fuzzyTitleScore("beaking bda",["Breaking Bad"])>.85);
+assert(fuzzyTitleScore("el avtaar",["Avatar"])>.75);
+assert(fuzzyTitleScore("atack titan",["Attack on Titan"])>.85);
+assert(fuzzyTitleScore("princesa mononke",["La princesa Mononoke"])>.85);
+assert(fuzzyTitleScore("piratas caribe",["Piratas del Caribe"])>.90);
+assert(fuzzyTitleScore("dark dark",["Dark"])<.6);
+assert.equal(matchIndexedTitles("strager thigns",[
+  title("Cosas extrañas","es",[18],9),
+  {...title("Fenómenos extraños","en",[18],42),originalTitle:"Stranger Things"},
+])[0]?.media.id,42);
 assert.equal(canonicalTitle("boku no hero"),"My Hero Academia");
 assert(fuzzyTitleScore("mentalsita",["El mentalista"])>.85);
 assert(catalogProgram(title("Sturm der Liebe","de",[18])));
@@ -38,7 +50,7 @@ async function integration(){
         assert.equal(url.searchParams.get("facet"),"K-dramas");
         return Response.json({items:[title("El juego del calamar","ko",[18]),title("논스톱","ko",[18],2)],totalPages:4});
       }
-      const media=q==="One Piece"?title("One Piece","ja",[16]):q==="space"?title("Space Rangers","en",[10759]):null;
+      const media=q==="piece"||q==="pice"||q==="one"?title("One Piece","ja",[16]):q==="space"?title("Space Rangers","en",[10759]):null;
       return Response.json({items:media?[{media,checked:false,services:[]}]:[],totalPages:1});
     }) as typeof fetch;
     assert.deepEqual((await findTitles("k-drama",1,new AbortController().signal)).items.map(hit=>hit.media.title),["El juego del calamar"]);

@@ -61,6 +61,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private long tvSeekPosition=C.TIME_UNSET;
     private long tvSeekOrigin;
     private TvSeekOverlay tvSeekOverlay;
+    private TvPauseCard tvPauseCard;
     private final android.graphics.Rect subtitleBounds=new android.graphics.Rect();
     private int subtitleTextHeight;
     private int tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
@@ -167,6 +168,10 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         surface.setUseController(false);surface.setKeepScreenOn(true);
         subtitles=LumaSubtitles.attach(surface);
         root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
+        if(television&&!live){
+            tvPauseCard=new TvPauseCard(this,media,season,episode);
+            root.addView(tvPauseCard,new FrameLayout.LayoutParams(-1,-1));
+        }
         loading=new ProgressBar(this);
         root.addView(loading,new FrameLayout.LayoutParams(dp(42),dp(42),Gravity.CENTER));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setGravity(Gravity.CENTER);status.setVisibility(View.GONE);
@@ -584,8 +589,10 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private void scheduleHide(){
         handler.removeCallbacks(hideControls);
-        if(controlsVisible&&player!=null&&player.isPlaying()&&activeMenu==null&&!scrubbing)
-            handler.postDelayed(hideControls,television?6500:3300);
+        if(!stopped&&controlsVisible&&player!=null&&activeMenu==null&&!scrubbing){
+            if(pauseCardReady())handler.postDelayed(hideControls,2400);
+            else if(player.isPlaying())handler.postDelayed(hideControls,television?6500:3300);
+        }
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
@@ -754,7 +761,18 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         scheduleHide();
     }
 
+    private boolean pauseCardReady(){
+        return tvPauseCard!=null&&player!=null&&rendered&&!stopped&&!locked&&!providerNotice&&
+            !player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_READY&&!isInPictureInPictureMode();
+    }
+
+    private void updateTvPauseCard(){
+        if(tvPauseCard!=null)tvPauseCard.show(pauseCardReady()&&!controlsVisible&&activeMenu==null&&
+            roomChatDialog==null&&tvSeekOverlay.getVisibility()!=View.VISIBLE);
+    }
+
     private void updateTvLowerChrome(){
+        updateTvPauseCard();
         updateTvShortcuts();
         updateSubtitleSpace();
     }
@@ -923,6 +941,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         mediaFactory=new DefaultMediaSourceFactory(()->current==null?factory.createDataSource():
             new PlaybackDataSource(factory.createDataSource(),current.dataSource()));
         firstFrameSince=SystemClock.elapsedRealtime();rendered=false;playbackFacts=null;
+        updateTvPauseCard();
         if(subtitles!=null)subtitles.setCues(java.util.Collections.emptyList());
         try{
             MediaItem.Builder item=new MediaItem.Builder().setUri(source);
@@ -1058,6 +1077,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(player==null)return;
         loading.setVisibility(state==Player.STATE_BUFFERING||state==Player.STATE_IDLE&&!rendered?View.VISIBLE:View.GONE);
         monitorBuffer();
+        updateTvPauseCard();
+        scheduleHide();
         if(state==Player.STATE_READY){
             int generation=sourceGeneration;
             if(nuveNotice(selectedSource(),player.getDuration())){
@@ -1104,6 +1125,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     @Override public void onPlayWhenReadyChanged(boolean ready,int reason){
         playButton.update(ready?"pause":"play",ready?"Pausar":"Reproducir");
         if(!ready)setControls(true);
+        updateTvPauseCard();
         monitorBuffer();
         if(isInPictureInPictureMode())refreshPip();
         if(!stopped&&activeProfile!=null&&activeProfile.equals(host))handler.post(this::party);
@@ -1162,6 +1184,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         handler.removeCallbacks(startupTimeout);
         boolean first=!rendered;
         rendered=true;loading.setVisibility(View.GONE);
+        updateTvPauseCard();
+        scheduleHide();
         if(first){
             long request=getIntent().getLongExtra("playRequestedAt",-1);
             if(startupDuration<0&&request>=0)startupDuration=SystemClock.elapsedRealtime()-request;
@@ -1529,12 +1553,16 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     @Override public void onStart(){
         super.onStart();stopped=false;
         if(player!=null&&userPaused){player.play();userPaused=false;}
+        updateTvPauseCard();
+        scheduleHide();
         handler.removeCallbacks(updateTransport);if(controlsVisible)handler.post(updateTransport);
         handler.removeCallbacks(partyTick);if(!host.isEmpty())handler.post(partyTick);
         handler.removeCallbacks(tick);handler.post(tick);
     }
     @Override public void onStop(){
         save(true);stopped=true;
+        handler.removeCallbacks(hideControls);
+        updateTvPauseCard();
         if(tvSeekOverlay!=null){
             clearTvSeek();
             dismissTvSeekOverlay();
