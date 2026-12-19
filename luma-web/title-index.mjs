@@ -1,7 +1,7 @@
-import {writeFile} from "node:fs/promises";
+import {readFile,writeFile} from "node:fs/promises";
 
 const endpoint="https://simmoxdguvnigzulgpbf.supabase.co/functions/v1/luma-catalog";
-const groups=[
+const popular=[
   ["movie",30,{}],["tv",30,{}],
   ["movie",6,{watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy"}],
   ["tv",6,{watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy"}],
@@ -10,11 +10,22 @@ const groups=[
   ["tv",5,{with_original_language:"ja",with_genres:"16"}],
   ["tv",5,{with_original_language:"ko",with_genres:"18"}],
 ];
-const requests=groups.flatMap(([type,pages,filters])=>Array.from({length:pages},(_,index)=>({type,
+const historical=[
+  ["movie",24,{sort_by:"vote_count.desc"}],["tv",24,{sort_by:"vote_count.desc"}],
+  ...["1980-01-01","1990-01-01","2000-01-01","2010-01-01","2020-01-01"].flatMap(start=>{
+    const end=String(Number(start.slice(0,4))+9)+"-12-31";
+    return [["movie",3,{"primary_release_date.gte":start,"primary_release_date.lte":end,sort_by:"vote_count.desc"}],
+      ["tv",3,{"first_air_date.gte":start,"first_air_date.lte":end,sort_by:"vote_count.desc"}]];
+  }),
+];
+const output=new URL("../multiverso-local/public/luma-title-index.v1.json",import.meta.url);
+const extend=process.argv.includes("--extend");
+const requests=(extend?historical:popular).flatMap(([type,pages,filters])=>Array.from({length:pages},(_,index)=>({type,
   query:{source:"tmdb",path:"discover/"+type,language:"es-MX",sort_by:"popularity.desc",page:String(index+1),
     ...filters},
 })));
-const titles=new Map();
+const previous=extend?JSON.parse(await readFile(output,"utf8")):[];
+const titles=new Map(previous.map(row=>[(row[0]?"tv:":"movie:")+row[1],row]));
 let errors=0;
 for(let offset=0;offset<requests.length;offset+=5){
   await Promise.all(requests.slice(offset,offset+5).map(async ({type,query})=>{
@@ -40,6 +51,5 @@ for(let offset=0;offset<requests.length;offset+=5){
   }));
 }
 if(titles.size<1000)throw Error("El índice no se reemplazó: solo se obtuvieron "+titles.size+" títulos.");
-const output=new URL("../multiverso-local/public/luma-title-index.v1.json",import.meta.url);
 await writeFile(output,JSON.stringify([...titles.values()])+"\n","utf8");
 console.log(titles.size+" fichas indexadas, "+errors+" páginas sin respuesta.");
