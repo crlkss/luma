@@ -9,7 +9,7 @@ import {subsenseItems, subsenseRequest} from "@desktop/luma/subsense";
 import {subtitleVtt} from "@desktop/subtitles";
 import { playbackSourceLabel } from "@desktop/luma/playback-labels";
 import { latestByTitle, isFinished } from "@desktop/watch-progress";
-import { tasteSeeds, recommendationRows } from "@desktop/recommendations";
+import { rankMexicanTitles, recommendationSignals } from "@desktop/luma/taste-ranking";
 import { partyCorrection } from "@desktop/luma/together";
 import { playbackSkip, episodeCue } from "@desktop/luma/skip";
 import { createExtensionRegistry, skipQuery } from "@desktop/luma/sdk";
@@ -76,10 +76,9 @@ Object.assign(globalThis, {
             case "collections": result = homeDiscoveryCategories; break;
             case "progress": result = latestByTitle(args[0]).filter(item => !isFinished(item, item.media.type)); break;
             case "recommend": {
-                const seeds = tasteSeeds(args[0], args[1], args[2]);
-                const catalog = args[3];
-                result = recommendationRows(seeds, seeds.map(({media}) => catalog.filter(item =>
-                    item.type === media.type && item.genres.some(genre => media.genres?.includes(genre)))), args[0]);
+                const signals = recommendationSignals(args[0], args[1], args[2]);
+                const items = rankMexicanTitles(args[3], signals, {limit:12});
+                result = items.length?[{id:"for-you",title:"Para ti",items}]:[];
                 break;
             }
             case "party": result = partyCorrection(args[0], args[1], args[2], args[3]); break;
