@@ -105,9 +105,21 @@ async function verify() {
     assert.equal((await asGuest("party-list")).parties[0].accepted,true);
     assert.equal((await asGuest("party-list")).parties[0].media.playbackEpisode.name,"Luna roja");
     const outsider = randomUUID();
+    const outsiderHandle="outside_"+outsider.slice(0,8);
     const outside=await call({action:"register",profileId:outsider,
-      handle:"outside_"+outsider.slice(0,8),profile:{name:"Otro grupo",color:"#565d80"},pin:"4950"});
+      handle:outsiderHandle,profile:{name:"Perfil independiente",color:"#565d80"},pin:"4950"});
     assert.ok(outside.token);
+    const signedIn=await cloudAction({action:"login",handle:outsiderHandle,pin:"4950"});
+    assert.equal(signedIn.selected,outsider);
+    assert.ok(signedIn.profiles?.some(profile=>profile.id===id));
+    assert.deepEqual(await list(`progress:${id}`),[{seconds:149}]);
+    await put(`progress:${outsider}`,"tv:77:1:1",{seconds:21});
+    await cloudAction({action:"refresh",profileId:outsider});
+    switchDevice(first);
+    await cloudAction({action:"unlock",profileId:id,pin:""});
+    assert.deepEqual(await list(`progress:${id}`),[{seconds:149}]);
+    await cloudAction({action:"unlock",profileId:outsider,pin:"4950"});
+    assert.deepEqual(await list(`progress:${outsider}`),[{seconds:21}]);
     const asOutsider=(action:string,values:object={})=>call({action,code:outside.code,profileId:outsider,token:outside.token,...values});
     assert.equal((await asOutsider("party-list")).parties[0].playKey,playKey);
     assert.ok((await asHost("social-directory")).users.some((person:{id:string})=>person.id===outsider));

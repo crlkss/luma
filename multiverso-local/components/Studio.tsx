@@ -320,7 +320,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     const timer=window.setTimeout(()=>setSocialProfile(profile),6000);
     return ()=>window.clearTimeout(timer);
   },[television,profileChosen,profileReady,profile]);
-  const [openProfileGroup,setOpenProfileGroup]=useState(false);
   const [partySync,setPartySync]=useState<"loading"|"ready"|"error">("loading");
   const partyRevision=useRef(0);
   const pendingPartyWrites=useRef(0);
@@ -1215,7 +1214,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const profileActions=<nav className="luma-profile-tools" aria-label="Accesos del perfil">
       <button type="button" data-tv-initial aria-label="Ajustes" title="Ajustes" onClick={()=>setPanel("settings")}><Settings2 size={20}/></button>
       <button type="button" aria-label="Historial" title="Historial" onClick={()=>navigateHome("history")}><History size={20}/></button>
-      <button type="button" aria-label="Cambiar de perfil" title="Cambiar de perfil" onClick={()=>{setOpenProfileGroup(false);setPanel("profiles");}}><UserRound size={20}/></button>
+      <button type="button" aria-label="Cambiar de perfil" title="Cambiar de perfil" onClick={()=>setPanel("profiles")}><UserRound size={20}/></button>
       {television&&<button type="button" aria-label="Recibir en esta pantalla" title="Recibir en esta pantalla" onClick={openCastReceiver}><Cast size={20}/></button>}
       {ownCloudProfile&&<>
         <button type="button" aria-label="Ver juntos" title="Ver juntos" onClick={()=>setPanel("party")}><UsersRound size={20}/></button>
@@ -1721,7 +1720,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       )}
       {panel === "profiles" && (
         <Modal title="Perfiles" className="social-modal social-profiles" close={()=>setPanel(null)} wide>
-          <ProfilePicker initialFamily={openProfileGroup} profiles={profiles} active={profile} onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
+          <ProfilePicker profiles={profiles} active={profile} onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
         </Modal>
       )}
       {panel === "library" && (

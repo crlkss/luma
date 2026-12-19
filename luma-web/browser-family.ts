@@ -9,7 +9,7 @@ export type DocumentKind=keyof DocumentSet;
 type Change={kind:DocumentKind;id:string;data:string|null;authoredAt:number};
 type RemoteChange=Omit<Change,"authoredAt">&{revision:number};
 type Account={selected:string;token:string;code?:string};
-type CachedGroup={code:string;members:Profile[]};
+type CachedGroup={code:string;members:Profile[];links?:Record<string,string>};
 const groupKey="web-group";
 const isCode=(value:string)=>/^[a-f0-9]{48}$/i.test(value);
 const newDocuments=():DocumentSet=>({progress:{},watchlist:{},watchnotes:{}});
@@ -18,6 +18,7 @@ const keys:DocumentKind[]=["progress","watchlist","watchnotes"];
 export function browserFamily(fetcher:typeof fetch) {
   let code="";
   let members:Profile[]=[];
+  const profileLinks=new Map<string,string>();
   let active:Account|undefined;
   let lastSync=0;
   let revision=0;
@@ -27,7 +28,13 @@ export function browserFamily(fetcher:typeof fetch) {
   let timer:number|undefined;
   const ready=(async()=>{
     const saved=await readDeviceRecord<CachedGroup>(groupKey).catch(()=>undefined);
-    if(saved&&isCode(saved.code)){code=saved.code;members=saved.members;}
+    if(saved&&isCode(saved.code)){
+      code=saved.code;members=saved.members;
+      for(const profile of members){
+        const link=saved.links?.[profile.id];
+        profileLinks.set(profile.id,link&&isCode(link)?link:code);
+      }
+    }
     else {
       try{code=sessionStorage.getItem("luma:web:group")||"";}catch{}
     }
@@ -56,7 +63,7 @@ export function browserFamily(fetcher:typeof fetch) {
   }
   async function persistGroup() {
     try{
-      await writeDeviceRecord(groupKey,{code,members});
+      await writeDeviceRecord(groupKey,{code,members,links:Object.fromEntries(profileLinks)});
       sessionStorage.removeItem("luma:web:group");
     }catch{
       try{sessionStorage.setItem("luma:web:group",code);}catch{}
@@ -78,26 +85,26 @@ export function browserFamily(fetcher:typeof fetch) {
     const current=code;
     if(!current)return;
     const next=await fetchRoster(current,signal);
-    if(code===current){members=next;familyVersion++;await persistGroup();}
-  }
-  async function reconcileLogin(nextCode:string,id:string,signal:AbortSignal) {
-    if(!code||code===nextCode||members.some(profile=>profile.id===id))return;
-    const [before,after]=await Promise.all([members.length?members:fetchRoster(code,signal),fetchRoster(nextCode,signal)]);
-    if(!before.some(profile=>after.some(other=>other.id===profile.id)))throw Error("Ese perfil pertenece a otro grupo.");
-    members=after;
+    const merged=new Map(members.map(profile=>[profile.id,profile]));
+    for(const profile of next){
+      merged.set(profile.id,profile);
+      if(!profileLinks.has(profile.id))profileLinks.set(profile.id,current);
+    }
+    members=[...merged.values()];familyVersion++;await persistGroup();
   }
   function require(id:string) {
     if(!active||active.selected!==id)throw Error("Abre primero este perfil con su PIN.");
     return active;
   }
-  function authenticate(values:Account){
+  function authenticate(values:Account,profileCode=code){
     if(!values.selected||!values.token)throw Error("No se pudo abrir el perfil.");
-    if(values.code)setCode(values.code);
-    active=values;
+    setCode(values.code??profileCode);
+    profileLinks.set(values.selected,code);
+    active={...values,code};
     revision=0;lastSync=0;data=newDocuments();familyVersion++;
   }
   const authorized=(account:Account,values:object,action:string,signal?:AbortSignal)=>
-    rpc({...values,action,code,profileId:account.selected,token:account.token},signal);
+    rpc({...values,action,code:account.code,profileId:account.selected,token:account.token},signal);
   function recordSet(id:string) {
     require(id);
     return data;
@@ -175,6 +182,7 @@ export function browserFamily(fetcher:typeof fetch) {
           if(!isCode(invited))throw Error("Revisa el código de invitación.");
           if(code&&code!==invited)throw Error("Este dispositivo ya tiene un grupo.");
           members=await fetchRoster(invited,signal);
+          for(const profile of members)profileLinks.set(profile.id,invited);
           setCode(invited);await persistGroup();break;
         }
         case "share": {
@@ -183,11 +191,15 @@ export function browserFamily(fetcher:typeof fetch) {
         }
         case "login": case "unlock": {
           if(sync)await sync.catch(()=>{});
-          const reply=await rpc(action==="login"?{action,handle:values.handle,pin:values.pin}:
-            {action,code,profileId:values.profileId,pin:values.pin},signal);
+          const profileCode=profileLinks.get(values.profileId)??code;
+          const handle=action==="login"?values.handle:members.find(item=>item.id===values.profileId)?.loginName;
+          const byUser=action==="login"||handle&&/^\d{4}$/.test(values.pin);
+          const reply=await rpc(byUser?{action:"login",handle,pin:values.pin}:
+            {action,code:profileCode,profileId:values.profileId,pin:values.pin},signal);
+          if(action==="unlock"&&byUser&&reply.selected!==values.profileId)
+            throw Error("Vuelve a iniciar sesión con el usuario actual del perfil.");
           selected=reply.selected||values.profileId;
-          if(action==="login")await reconcileLogin(reply.code,selected!,signal);
-          authenticate({...reply,selected});
+          authenticate({...reply,selected},profileCode);
           if(action==="login"&&!members.some(profile=>profile.id===selected)){
             members=[...members,{id:selected!,name:values.handle,loginName:values.handle,color:"#303030",cloud:true,locked:true}];
           }
@@ -216,8 +228,9 @@ export function browserFamily(fetcher:typeof fetch) {
           const profile=members.find(item=>item.id===values.profileId);
           if(!profile)throw Error("No se encontró tu perfil.");
           if(action==="claim"&&!profile.locked&&active?.selected!==profile.id){
-            const reply=await rpc({action:"edit",code,profileId:profile.id,profile,pin:values.pin,handle:values.handle},signal);
-            authenticate({...reply,selected:profile.id});
+            const profileCode=profileLinks.get(profile.id)??code;
+            const reply=await rpc({action:"edit",code:profileCode,profileId:profile.id,profile,pin:values.pin,handle:values.handle},signal);
+            authenticate({...reply,selected:profile.id},profileCode);
           }else{
             const account=require(profile.id);
             const reply=await authorized(account,{profile,pin:values.pin,handle:values.handle},"edit",signal);

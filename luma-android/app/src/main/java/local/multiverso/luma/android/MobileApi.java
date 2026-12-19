@@ -368,7 +368,7 @@ final class MobileApi {
         if(app.store.get("mobile-roster",id)!=null) {
             if(!app.together.isUnlocked(id))throw new IllegalArgumentException("Abre primero el perfil con su PIN.");
             app.together.action("edit",new JSONObject().put("profile",profile));
-            cacheRoster();
+            app.together.cacheProfiles();
         } else app.store.put("profiles",id,profile);
     }
 
@@ -376,12 +376,12 @@ final class MobileApi {
         String action=body.getString("action"), selected="";
         switch(action) {
             case "status" -> {}
-            case "create","join" -> {app.together.connect(action,body.optString("code",""));cacheRoster();}
+            case "create","join" -> {app.together.connect(action,body.optString("code",""));app.together.cacheProfiles();}
             case "share" -> {return new JSONObject().put("code",app.together.invitation());}
             case "login" -> {
                 app.together.login(body.getString("handle"),body.getString("pin"),body.optBoolean("remember"));
                 selected=app.together.profile();
-                try{cacheRoster();}catch(Exception ignored){/* The authenticated profile is already cached. */}
+                try{app.together.cacheProfiles();}catch(Exception ignored){/* The authenticated profile is already cached. */}
             }
             case "add" -> {
                 String local=body.optString("localId","");
@@ -426,7 +426,7 @@ final class MobileApi {
                 app.store.put("mobile-roster",profile.getString("id"),profile.put("locked",!body.getString("pin").isBlank()));
                 selected=profile.getString("id");
             }
-            case "refresh" -> {if(app.together.connected()){app.together.refresh();cacheRoster();}}
+            case "refresh" -> {if(app.together.connected()){app.together.refresh();app.together.cacheProfiles();}}
             case "party-create","party-list","party-state","party-invite","party-accept","party-dismiss","party-leave","party-end",
                 "party-room-join","party-room-beat","party-room-state","party-room-send","party-room-leave","party-room-react",
                 "social-list","social-directory","social-create","social-invite","social-accept","social-leave","social-chat","social-send","social-react",
@@ -434,32 +434,11 @@ final class MobileApi {
                 if(!app.together.isUnlocked(body.optString("profileId")))throw new IllegalArgumentException("Abre primero el perfil con su PIN.");
                 return app.together.action(action,body).put("connected",true).put("configured",true);
             }
-            default -> throw new NoSuchElementException("Usa el usuario y el PIN del perfil para abrir el grupo en Android.");
+            default -> throw new NoSuchElementException("Usa tu nombre de usuario y PIN para abrir el perfil.");
         }
         JSONObject result=new JSONObject().put("connected",app.together.connected()).put("configured",true).put("profiles",profiles());
         if(!selected.isBlank())result.put("selected",selected);
         return result;
-    }
-
-    private void cacheRoster() throws Exception {
-        JSONArray roster=app.together.roster();
-        Set<String> ids=new HashSet<>();
-        for(int i=0;i<roster.length();i++) {
-            JSONObject profile=roster.getJSONObject(i);
-            if(profile.optJSONObject("profile")!=null) {
-                JSONObject info=profile.getJSONObject("profile");
-                for(String key:List.of("name","color","avatar"))if(info.has(key))profile.put(key,info.get(key));
-                profile.remove("profile");
-            }
-            String id=profile.getString("id");
-            ids.add(id);
-            app.store.put("mobile-roster",id,profile.put("cloud",true));
-        }
-        JSONArray previous=app.store.list("mobile-roster");
-        for(int i=0;i<previous.length();i++) {
-            String id=previous.getJSONObject(i).getString("id");
-            if(!ids.contains(id)) app.store.put("mobile-roster",id,null);
-        }
     }
 
     String profileNamespace(String profile) {

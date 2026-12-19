@@ -23,7 +23,12 @@ export function initializeCloudStorage(db: DatabaseSync) {
     );
     CREATE TABLE IF NOT EXISTS cloud_applying (flag INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS cloud_link (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS cloud_profile_links (id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cloud_profile_imports (local_id TEXT PRIMARY KEY, cloud_id TEXT NOT NULL);
+  `);
+  db.exec(`
+    INSERT OR IGNORE INTO cloud_profile_links(id,data)
+    SELECT profiles.id,link.data FROM cloud_profiles profiles JOIN cloud_link link ON link.id=1;
   `);
   for (const [event, row, data] of [
     ["INSERT", "new", "new.data"], ["UPDATE", "new", "new.data"], ["DELETE", "old", "NULL"],

@@ -39,6 +39,15 @@ function savedLink(): Link | undefined {
 }
 export function hasCloudLink() { return !!savedLink(); }
 
+function profileLink(id:string):Link|undefined {
+  const row=db().prepare("SELECT data FROM cloud_profile_links WHERE id=?").get(id);
+  return row?JSON.parse(String(row.data)):savedLink();
+}
+
+function rememberLink(id:string,link:Link) {
+  db().prepare("INSERT OR REPLACE INTO cloud_profile_links VALUES(?,?)").run(id,JSON.stringify(link));
+}
+
 function environmentConfig() {
   const parsed = configuration.safeParse({
     url: process.env.PRISMA_SUPABASE_URL || "https://simmoxdguvnigzulgpbf.supabase.co",
@@ -84,7 +93,7 @@ export function cloudProfileFlags(id: string) {
 }
 
 export function requireProfile(id: string) {
-  if (importedProfile(id)) throw new Error("Este perfil se trasladó al grupo. Selecciónalo desde Perfiles.");
+  if (importedProfile(id)) throw new Error("Selecciona la versión sincronizada de este perfil.");
   if (cloudProfileFlags(id).needsPin) throw new Error("Abre el perfil con su PIN.");
 }
 
@@ -92,12 +101,13 @@ export function importedProfile(id: string) {
   return db().prepare("SELECT cloud_id FROM cloud_profile_imports WHERE local_id=?").get(id)?.cloud_id as string | undefined;
 }
 
-function refreshRoster(profiles: CloudProfile[]) {
+function refreshRoster(link:Link,profiles: CloudProfile[]) {
   const database = db();
-  const ids = new Set(profiles.map(profile => profile.id));
   transaction(database, () => {
     database.exec("INSERT INTO cloud_applying VALUES(1)");
     const upsert = database.prepare("INSERT INTO cloud_profiles(id,locked) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET locked=excluded.locked");
+    const attach=database.prepare("INSERT OR IGNORE INTO cloud_profile_links VALUES(?,?)");
+    const connection=JSON.stringify(link);
     const save = database.prepare(`INSERT INTO documents(namespace,id,data,updated_at) VALUES('profiles',?,?,?)
       ON CONFLICT(namespace,id) DO UPDATE SET data=excluded.data WHERE data<>excluded.data`);
     for (const profile of profiles) {
@@ -105,15 +115,7 @@ function refreshRoster(profiles: CloudProfile[]) {
       upsert.run(profile.id, Number(profile.locked));
       const { locked: _locked, ...value } = profile;
       save.run(value.id, JSON.stringify(value), Date.now());
-    }
-    for (const row of database.prepare("SELECT id FROM cloud_profiles").all()) {
-      const id = String(row.id);
-      if (ids.has(id)) continue;
-      session.tokens.delete(id);
-      database.prepare("DELETE FROM cloud_profiles WHERE id=?").run(id);
-      database.prepare("DELETE FROM documents WHERE (namespace='profiles' AND id=?) OR namespace IN (?,?,?)")
-        .run(id, `progress:${id}`, `watchlist:${id}`, `watchnotes:${id}`);
-      database.prepare("DELETE FROM cloud_outbox WHERE namespace IN (?,?,?)").run(`progress:${id}`, `watchlist:${id}`, `watchnotes:${id}`);
+      attach.run(profile.id,connection);
     }
     database.exec("DELETE FROM cloud_applying");
   });
@@ -122,7 +124,7 @@ function refreshRoster(profiles: CloudProfile[]) {
 async function pullRoster(link: Link) {
   const { profiles } = await rpc(link, { action: "roster", code: link.code });
   if (!profiles) throw new Error("No se pudo leer la lista del grupo.");
-  refreshRoster(profiles);
+  refreshRoster(link,profiles);
 }
 
 async function syncProfile(link: Link, id: string) {
@@ -197,7 +199,7 @@ async function connect(action: "create" | "join", body: Record<string, unknown>)
 
 async function addProfile(link: Link | undefined, body: Record<string, unknown>) {
   const localId = body.localId === undefined ? undefined : validLocalId.parse(body.localId);
-  if (localId && (cloudProfileFlags(localId).cloud || importedProfile(localId))) throw new Error("Este perfil ya está en el grupo.");
+  if (localId && (cloudProfileFlags(localId).cloud || importedProfile(localId))) throw new Error("Este perfil ya está sincronizado.");
   const local = localId && (await list<Profile>("profiles")).find(profile => profile.id === localId);
   if (localId && !local) throw new Error("El perfil local ya no está disponible.");
   const profile = profileInput.parse(local ? { ...local, ...body } : body);
@@ -207,13 +209,15 @@ async function addProfile(link: Link | undefined, body: Record<string, unknown>)
   const config = link ?? environmentConfig();
   if (!config) throw new Error("La conexión a la nube no está configurada.");
   const result = await rpc(config, { action: link ? "add" : "register", code: link?.code, profileId: id, profile, pin, handle });
-  if (!link && !result.code) throw new Error("Activa la actualización de perfiles en Supabase para guardar este perfil en la nube.");
-  const connected = link ?? { ...config, code: result.code! };
+  const code=result.code??link?.code;
+  if(!code)throw new Error("No se pudo vincular el perfil con la nube.");
+  const connected={...config,code};
   if (result.token) session.tokens.set(id, result.token);
   const database = db();
   transaction(database, () => {
-    if (!link) database.prepare("INSERT INTO cloud_link VALUES(1,?)").run(JSON.stringify(connected));
+    database.prepare("INSERT OR REPLACE INTO cloud_link VALUES(1,?)").run(JSON.stringify(connected));
     database.prepare("INSERT INTO cloud_profiles(id,locked) VALUES(?,?)").run(id, Number(!!pin));
+    rememberLink(id,connected);
     const save = database.prepare("INSERT INTO documents(namespace,id,data,updated_at) VALUES(?,?,?,?)");
     save.run("profiles", id, JSON.stringify({ ...profile, id, loginName:handle }), Date.now());
     if (localId) for (const row of profileRows(database, localId)) {
@@ -228,11 +232,20 @@ async function addProfile(link: Link | undefined, body: Record<string, unknown>)
 
 export function updateCloudProfile(id: string, changes?: Profile) {
   return serialize(async () => {
-    const link = savedLink();
-    if (!link) throw new Error("Vincula el equipo a su grupo.");
+    const link = profileLink(id);
+    if (!link) throw new Error("Inicia sesión con tu usuario y PIN.");
     requireProfile(id);
     if (!changes) {
       await rpc(link, { action: "delete", code: link.code, profileId: id, token: session.tokens.get(id) });
+      const database=db();
+      const namespaces=[`progress:${id}`,`watchlist:${id}`,`watchnotes:${id}`] as const;
+      transaction(database,()=>{
+        database.prepare("DELETE FROM cloud_profiles WHERE id=?").run(id);
+        database.prepare("DELETE FROM cloud_profile_links WHERE id=?").run(id);
+        database.prepare("DELETE FROM documents WHERE (namespace='profiles' AND id=?) OR namespace IN (?,?,?)").run(id,...namespaces);
+        database.prepare("DELETE FROM cloud_outbox WHERE namespace IN (?,?,?)").run(...namespaces);
+      });
+      session.tokens.delete(id);
     } else {
       await rpc(link, { action: "edit", code: link.code, profileId: id, token: session.tokens.get(id), profile: profileInput.parse(changes) });
     }
@@ -249,24 +262,18 @@ export function cloudAction(body: Record<string, unknown>) {
     if (action === "login") {
       const config = link ?? environmentConfig();
       if (!config) throw new Error("La conexión a la nube no está configurada.");
-      const result = await rpc(config, {action, handle:loginName.parse(body.handle), pin:newPin.parse(body.pin)});
+      const handle=loginName.parse(body.handle);
+      const result = await rpc(config, {action, handle, pin:newPin.parse(body.pin)});
       if (!result.selected || !result.token || !result.code) throw new Error("No se pudo iniciar sesión.");
       const remote = { ...config, code:result.code };
-      const local = link ? (await decorateProfiles()).filter(item=>item.cloud) : [];
-      const known = local.some(item=>item.id===result.selected);
-      const roster = await rpc(remote,{action:"roster",code:remote.code}).catch(error=>{
-        if(link&&!known)throw error;
-        return undefined;
-      });
-      if (link && !known && !local.some(item=>roster?.profiles?.some(remote=>remote.id===item.id))) {
-        throw new Error("Ese perfil pertenece a otro grupo. Puedes abrirlo en una instalación nueva.");
-      }
+      const cached=(await list<Profile>("profiles")).find(profile=>profile.id===result.selected);
+      refreshRoster(remote,[{name:handle,color:"#303030",...cached,id:result.selected,loginName:handle,locked:true}]);
+      rememberLink(result.selected,remote);
       db().prepare("INSERT OR REPLACE INTO cloud_link VALUES(1,?)").run(JSON.stringify(remote));
       link = remote;
-      if(roster?.profiles)refreshRoster(roster.profiles);
-      else if(!known)refreshRoster([{id:result.selected,name:String(body.handle),color:"#303030",loginName:String(body.handle),locked:true}]);
       session.tokens.set(result.selected,result.token);
       selected=result.selected;
+      await pullRoster(link).catch(()=>{});
       await syncProfile(link, selected).catch(error=>{session.error=(error as Error).message;});
     }
     if (action === "add") {
@@ -279,42 +286,52 @@ export function cloudAction(body: Record<string, unknown>) {
     }
     if(action==="cast"||action==="community"||(typeof action==="string"&&/^profile-(?:card|review)-/.test(action))){
       const id=profileId.parse(body.profileId);
+      const account=profileLink(id);
       const token=session.tokens.get(id);
-      if(!link||!token)throw new Error("Abre tu perfil con su PIN.");
-      return {...await rpc(link,{...body,action,profileId:id,token},action==="cast"?"luma_cast":action==="community"?"luma_community":"luma_profile"),connected:true,configured:true};
+      if(!account||!token)throw new Error("Abre tu perfil con su PIN.");
+      return {...await rpc(account,{...body,action,profileId:id,token},action==="cast"?"luma_cast":action==="community"?"luma_community":"luma_profile"),connected:true,configured:true};
     }
     if (typeof action === "string" && (action.startsWith("party-")||action.startsWith("social-"))) {
       const id = profileId.parse(body.profileId);
-      if (!link || !session.tokens.has(id)) throw new Error("Abre tu perfil con su PIN para usar la sala.");
-      const result = await rpc(link,{...body,action,code:link.code,profileId:id,token:session.tokens.get(id)});
+      const account=profileLink(id);
+      if (!account || !session.tokens.has(id)) throw new Error("Abre tu perfil con su PIN para usar la sala.");
+      const result = await rpc(account,{...body,action,code:account.code,profileId:id,token:session.tokens.get(id)});
       return {...result,connected:true,configured:true};
     }
     if (link) {
+      let account=typeof body.profileId==="string"?profileLink(body.profileId)??link:link;
       if (action === "unlock" || action === "pin" || action === "claim") {
         const id = profileId.parse(body.profileId);
         const pin = action === "claim" ? newPin.parse(body.pin) : pinInput.parse(body.pin);
         const handle = action === "claim" ? loginName.parse(body.handle) : undefined;
         const profile = (await list<Profile>("profiles")).find(item => item.id === id);
-        if (!profile || !cloudProfileFlags(id).cloud) throw new Error("Ese perfil no está en el grupo.");
-        const result = await rpc(link, action === "unlock"
-          ? { action, code: link.code, profileId: id, pin }
-          : { action: "edit", code: link.code, profileId: id, token: session.tokens.get(id), profile, pin, handle });
+        if (!profile || !cloudProfileFlags(id).cloud) throw new Error("No encontramos ese perfil en este equipo.");
+        const byUser=action==="unlock"&&profile.loginName&&/^\d{4}$/.test(pin);
+        const result = await rpc(account, action === "unlock"
+          ? byUser?{action:"login",handle:profile.loginName,pin}:{action,code:account.code,profileId:id,pin}
+          : { action: "edit", code: account.code, profileId: id, token: session.tokens.get(id), profile, pin, handle });
+        if(byUser){
+          if(result.selected!==id||!result.code)throw new Error("Vuelve a iniciar sesión con el usuario actual del perfil.");
+          account={...account,code:result.code};
+          rememberLink(id,account);
+        }
         if (result.token) session.tokens.set(id, result.token);
         else session.tokens.delete(id);
-        if (action !== "unlock") await pullRoster(link);
+        if (action !== "unlock") await pullRoster(account);
         selected = id;
       }
       if (action === "refresh" || action === "unlock") {
         try {
-          await pullRoster(link);
+          await pullRoster(account);
           const id = selected ?? (typeof body.profileId === "string" ? body.profileId : undefined);
-          if (id && cloudProfileFlags(id).cloud) await syncProfile(link, id);
+          if (id && cloudProfileFlags(id).cloud) await syncProfile(account, id);
           if (action === "refresh") {
             const pending = db().prepare(`SELECT DISTINCT substr(namespace,instr(namespace,':')+1) AS profile
               FROM cloud_outbox LIMIT 20`).all();
             const other = pending.map(row => String(row.profile))
               .find(otherId => otherId !== id && !cloudProfileFlags(otherId).needsPin);
-            if (other) await syncProfile(link, other);
+            const otherLink=other&&profileLink(other);
+            if (other&&otherLink) await syncProfile(otherLink, other);
           }
           session.lastSync = Date.now();
           session.error = undefined;

@@ -31,8 +31,22 @@ final class Together {
 
     boolean connected() { return vault.contains("family-group")||vault.contains("group:"+profile()); }
     private String group() throws Exception {
-        String group=vault.get("family-group");
-        return group.isBlank()?vault.get("group:"+profile()):group;
+        return groupFor(profile());
+    }
+
+    private String groupFor(String id) throws Exception {
+        String code=vault.get("group:"+id);
+        return code.isBlank()?vault.get("family-group"):code;
+    }
+
+    private void keepLegacyProfileLinks() throws Exception {
+        String code=group();
+        if(code.isBlank())return;
+        JSONArray cached=store.list("mobile-roster");
+        for(int i=0;i<cached.length();i++){
+            String id=cached.getJSONObject(i).getString("id");
+            if(!vault.contains("group:"+id))vault.put("group:"+id,code);
+        }
     }
 
     synchronized void connect(String action, String invite) throws Exception {
@@ -72,16 +86,8 @@ final class Together {
         }
         JSONObject value=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","login").put("handle",user).put("pin",pin));
         String profile=value.getString("selected");
-        String code=value.getString("code"), previous=group();
-        if(!previous.isBlank()&&!previous.equals(code)&&store.get("mobile-roster",profile)==null&&!profile.equals(profile())){
-            JSONArray before=roster();
-            JSONArray after=roster(code);
-            java.util.Set<String> ids=new java.util.HashSet<>();
-            for(int i=0;i<before.length();i++) ids.add(before.getJSONObject(i).getString("id"));
-            boolean sameGroup=false;
-            for(int i=0;i<after.length();i++) if(ids.contains(after.getJSONObject(i).getString("id"))){sameGroup=true;break;}
-            if(!sameGroup)throw new IllegalArgumentException("Ese perfil pertenece a otro grupo.");
-        }
+        String code=value.getString("code");
+        keepLegacyProfileLinks();
         vault.put("family-group",code);
         vault.put("session:"+profile,value.getString("token"));
         vault.put("group:"+profile,code);
@@ -107,6 +113,7 @@ final class Together {
             .put("code",code.isBlank()?null:code).put("profileId",profile)
             .put("profile",identity).put("handle",user).put("pin",pin));
         if(value.has("code"))code=value.getString("code");
+        keepLegacyProfileLinks();
         vault.put("family-group",code);
         vault.put("session:"+profile,value.getString("token"));
         vault.put("group:"+profile,code);
@@ -131,8 +138,6 @@ final class Together {
         unlockedProfile="";
         forget(profile());
         vault.put("session:"+profile(),"");
-        vault.put("group:"+profile(),"");
-        vault.put("family-group","");
         prefs.edit().remove("profile").remove("handle").apply();
     }
 
@@ -167,6 +172,23 @@ final class Together {
         return values==null?new JSONArray():values;
     }
 
+    synchronized void cacheProfiles() throws Exception {
+        String code=group();
+        if(code.isBlank())return;
+        JSONArray roster=roster(code);
+        for(int i=0;i<roster.length();i++){
+            JSONObject member=roster.getJSONObject(i);
+            JSONObject info=member.optJSONObject("profile");
+            if(info!=null){
+                for(String key:java.util.List.of("name","color","avatar"))if(info.has(key))member.put(key,info.get(key));
+                member.remove("profile");
+            }
+            String id=member.getString("id");
+            if(!vault.contains("group:"+id))vault.put("group:"+id,code);
+            store.put("mobile-roster",id,member.put("cloud",true));
+        }
+    }
+
     synchronized void unlock(String id,String pin,boolean remember) throws Exception {
         openWithPin(id,pin);
         vault.put(rememberedKey(id),remember?pin:"");
@@ -188,9 +210,21 @@ final class Together {
 
     private void openWithPin(String id,String pin) throws Exception {
         if(!pin.matches("[0-9]{4,8}"))throw new IllegalArgumentException("Escribe el PIN del perfil.");
-        String code=group();
-        if(code.isBlank())throw new IllegalArgumentException("Inicia sesión con tu usuario y PIN.");
-        JSONObject result=net.rpc(ENDPOINT,PUBLIC_KEY,new JSONObject().put("action","unlock").put("profileId",id).put("code",code).put("pin",pin));
+        String code=groupFor(id);
+        JSONObject known=store.get("mobile-roster",id);
+        String handle=known==null?"":known.optString("loginName","");
+        JSONObject lookup;
+        if(!handle.isBlank()&&pin.length()==4){
+            lookup=new JSONObject().put("action","login").put("handle",handle).put("pin",pin);
+        }else{
+            if(code.isBlank())throw new IllegalArgumentException("Inicia sesión con tu usuario y PIN.");
+            lookup=new JSONObject().put("action","unlock").put("profileId",id).put("code",code).put("pin",pin);
+        }
+        JSONObject result=net.rpc(ENDPOINT,PUBLIC_KEY,lookup);
+        if(lookup.getString("action").equals("login")){
+            if(!id.equals(result.optString("selected")))throw new IllegalArgumentException("Vuelve a iniciar sesión con el usuario actual del perfil.");
+            code=result.getString("code");
+        }
         if(!result.has("token")){
             forget(id);
             throw new IllegalArgumentException("El PIN del perfil cambió. Actualiza el perfil e inténtalo de nuevo.");
@@ -205,7 +239,7 @@ final class Together {
         JSONObject update=new JSONObject().put("profile",profile).put("pin",body.getString("pin"));
         if(body.has("handle"))update.put("handle",body.getString("handle"));
         JSONObject result=net.rpc(ENDPOINT,PUBLIC_KEY,update.put("action","edit").put("profileId",id)
-            .put("code",group()).put("token",vault.get("session:"+id)));
+            .put("code",groupFor(id)).put("token",vault.get("session:"+id)));
         if(result.has("token"))vault.put("session:"+id,result.getString("token"));
         if(body.has("remember")?body.optBoolean("remember"):remembers(id))vault.put(rememberedKey(id),body.getString("pin"));
         prefs.edit().putString("profile",id).apply();
