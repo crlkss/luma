@@ -1,0 +1,395 @@
+import {createServer} from "node:http";
+import {createReadStream} from "node:fs";
+import {mkdir,readFile,realpath,rm,stat} from "node:fs/promises";
+import {join,resolve} from "node:path";
+import {randomBytes} from "node:crypto";
+import {pipeline} from "node:stream/promises";
+import {pathToFileURL} from "node:url";
+import {authorizedHeaders,MediaError,openUpstream,rangeFor,readBounded,sourceUrl} from "./upstream.mjs";
+import {generatedBytes,prepareFile,sizeLimit} from "./convert.mjs";
+import {rewritePlaylist} from "./hls.mjs";
+
+const mib=1024*1024;
+const fragmentLimit=48*mib;
+const playlistLimit=mib;
+const handle=()=>randomBytes(24).toString("hex");
+const tokenPattern=/^[a-f0-9]{48}$/;
+const profilePattern=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const keyPattern=/^(?:movie|tv):\d{1,14}(?::\d{1,4}:\d{1,5})?$/;
+const stremioPattern=/^(?:tt\d{7,12}|tmdb:\d{1,12})(?::\d{1,4}:\d{1,5})?$/;
+const localAsset=/^(?:index\.m3u8|track-(?:video|audio[0-7])\.m3u8|init-(?:video|audio[0-7])(?:-\d+)?\.mp4|segment-(?:video|audio[0-7])-\d{6,8}\.m4s)$/;
+const playlistType="application/vnd.apple.mpegurl";
+const knownTypes=new Set([playlistType,"video/mp2t","video/mp4","audio/mp4","audio/aac",
+  "audio/mpeg","audio/ac3","audio/eac3","video/iso.segment","audio/iso.segment","text/vtt"]);
+const fallbackMime=path=>path.endsWith(".m3u8")?playlistType:path.endsWith(".mp4")?"video/mp4":
+  path.endsWith(".m4s")?"video/iso.segment":path.endsWith(".ts")?"video/mp2t":
+  path.endsWith(".vtt")?"text/vtt":"application/octet-stream";
+const json=(res,status,body)=>{
+  res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
+  res.end(JSON.stringify(body));
+};
+
+export function loadConfig(raw){
+  const origins=new Set((raw.origins??[]).map(value=>{
+    const origin=new URL(value);
+    if(origin.protocol!=="https:"||origin.origin!==value)throw new Error("Configura orígenes HTTPS exactos.");
+    return origin.origin;
+  }));
+  if(!origins.size)throw new Error("Faltan los orígenes web de Luma.");
+  const names=values=>new Set((values??[]).map(value=>{
+    if(typeof value!=="string"||!/^[a-z0-9]+(?:[.-][a-z0-9]+)+$/.test(value))throw new Error("Configura nombres de dominio exactos.");
+    return value;
+  }));
+  const sources=(raw.sources??[]).slice(0,32).map(group=>{
+    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp)};
+    const addon=group.manifest?sourceUrl(group.manifest,policy):undefined;
+    if(addon&&(addon.protocol!=="https:"||!addon.pathname.endsWith("/manifest.json")))
+      throw new Error("El complemento debe tener un manifiesto HTTPS.");
+    if(!/^[\p{L}\p{N} .+_-]{1,45}$/u.test(group.name??""))
+      throw new Error("El proveedor necesita un nombre visible.");
+    const profiles=new Set((group.profiles??[]).filter(value=>typeof value==="string"&&profilePattern.test(value)));
+    if((addon||group.allProfiles!==true)&&!profiles.size)throw new Error("Asigna los perfiles autorizados de cada proveedor.");
+    return {name:group.name,policy,addon,profiles,allProfiles:!addon&&group.allProfiles===true,
+      headers:authorizedHeaders(group.headers),items:group.items??{}};
+  });
+  const bytes=Math.max(64,Math.min(4096,Number(raw.maxFileMiB)||2048))*mib;
+  return {origins,sources,workspace:resolve(raw.workspace??"./work"),maxFileBytes:bytes,
+    maxOutputBytes:Math.max(64,Math.min(4096,Number(raw.maxOutputMiB)||2048))*mib,
+    threads:2};
+}
+
+export async function verifyProfile(profile,token,signal){
+  if(!profilePattern.test(profile)||!tokenPattern.test(token))return false;
+  const result=await fetch("https://simmoxdguvnigzulgpbf.supabase.co/rest/v1/rpc/luma_profile",{
+    method:"POST",redirect:"error",cache:"no-store",signal,
+    headers:{apikey:"sb_publishable_bzm0bq9HzD9hIUbseKdmTQ_0MtnKUBV","Content-Type":"application/json"},
+    body:JSON.stringify({request:{action:"profile-card-get",profileId:profile,target:profile,token}}),
+  });
+  return result.ok&&(await result.json()).card?.id===profile;
+}
+
+function candidate(item,group){
+  if(typeof item?.url!=="string")return;
+  try{
+    const url=sourceUrl(item.url,group.policy);
+    const mime=String(item.mimeType??item.behaviorHints?.mimeType??"").toLowerCase();
+    const filename=String(item.behaviorHints?.filename??"");
+    if(/\.mpd$/i.test(url.pathname)||mime.includes("dash+xml"))return;
+    if(/\.m3u8?$/i.test(url.pathname)&&!/\.m3u8$/i.test(url.pathname)&&item.mode!=="hls")return;
+    const hls=item.mode==="hls"||mime.includes("mpegurl")||/\.m3u8$/i.test(url.pathname)||/\.m3u8$/i.test(filename);
+    if(!hls&&/\.(html?|json|xml|zip)$/i.test(url.pathname))return;
+    const definition=Number((String(item.quality??"")+" "+String(item.name??"")+" "+filename)
+      .match(/(?:^|\D)(480|720|1080|1440|2160)(?:p\b|\b)/i)?.[1]);
+    const file=item.mode==="file"||/\.(mkv|mp4|m4v|webm|mov|avi|ts)$/i.test(url.pathname);
+    return {url:url.href,mode:hls?"hls":file?"file":"auto",quality:definition||undefined,
+      headers:authorizedHeaders(item.behaviorHints?.proxyHeaders?.request??item.headers)};
+  }catch{return;}
+}
+
+async function upstreamCandidates(group,key,id,type,signal,upstream){
+  const items=Array.isArray(group.items[key])?group.items[key].slice(0,8):[];
+  if(group.addon&&id){
+    const endpoint=new URL(group.addon.href);
+    endpoint.pathname=endpoint.pathname.slice(0,-"manifest.json".length)+
+      `stream/${type}/${encodeURIComponent(id)}.json`;
+    const reply=await upstream(endpoint.href,group.policy,{headers:group.headers,signal});
+    const received=JSON.parse(await readBounded(reply.stream,playlistLimit));
+    if(Array.isArray(received.streams))items.push(...received.streams.slice(0,20));
+  }
+  const unique=new Map();
+  for(const entry of items){
+    const source=candidate(entry,group);
+    if(source&&!unique.has(source.url))unique.set(source.url,source);
+  }
+  return [...unique.values()].slice(0,5);
+}
+
+function clientRange(req){
+  const range=req.headers.range;
+  if(range!==undefined&&(!/^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(range)))
+    throw new MediaError("RANGO_INVALIDO",416);
+  return range;
+}
+
+// Supply a real bounded range when a media server sends the complete
+// representation. Large non-seekable files use the conversion path instead.
+async function* sliceBytes(input,start,length){
+  let skip=start,left=length;
+  for await(const chunk of input){
+    if(skip>=chunk.length){skip-=chunk.length;continue;}
+    const part=chunk.subarray(skip,skip+left);
+    skip=0;left-=part.length;
+    yield part;
+    if(!left)return;
+  }
+  throw new MediaError("RANGO_INCOMPLETO");
+}
+
+async function relaySegment(req,res,reply,range,signal){
+  try {
+    const mime=String(reply.headers["content-type"]??"").split(";",1)[0].toLowerCase();
+    if(/^(?:text\/(?!vtt)|application\/(?:json|xml))/.test(mime))
+      throw new MediaError("RESPUESTA_NO_MULTIMEDIA",415);
+    const bytes=Number(reply.headers["content-length"]);
+    const headers={"Content-Type":knownTypes.has(mime)?mime:fallbackMime(reply.url.pathname)};
+    let status=reply.status,body=reply.stream;
+    if(status===416){
+      const invalidRange=String(reply.headers["content-range"]??"");
+      res.writeHead(416,/^bytes \*\/\d{1,13}$/.test(invalidRange)?{"Content-Range":invalidRange}:{});
+      res.end();
+      return;
+    }
+    if(status===206){
+      const match=/^bytes (\d{1,13})-(\d{1,13})\/(\d{1,13})$/.exec(String(reply.headers["content-range"]??""));
+      const expected=match&&rangeFor(range,Number(match[3]));
+      const length=match?Number(match[2])-Number(match[1])+1:0;
+      if(!expected||expected.start!==Number(match[1])||expected.end!==Number(match[2])||length>fragmentLimit||
+        Number.isFinite(bytes)&&bytes!==length)throw new MediaError("RANGO_ORIGEN_INVALIDO");
+      headers["Content-Range"]=match[0];
+      headers["Content-Length"]=length;
+      headers["Accept-Ranges"]="bytes";
+    }else if(range){
+      const wanted=Number.isSafeInteger(bytes)&&rangeFor(range,bytes);
+      if(!wanted){
+        res.writeHead(416,Number.isSafeInteger(bytes)?{"Content-Range":`bytes */${bytes}`}:{});
+        res.end();
+        return;
+      }
+      const length=wanted.end-wanted.start+1;
+      if(wanted.start>fragmentLimit||length>fragmentLimit)throw new MediaError("RANGO_SIN_SOPORTE",416);
+      status=206;
+      headers["Content-Range"]=`bytes ${wanted.start}-${wanted.end}/${bytes}`;
+      headers["Content-Length"]=length;
+      headers["Accept-Ranges"]="bytes";
+      body=sliceBytes(reply.stream,wanted.start,length);
+    }else if(Number.isFinite(bytes)){
+      if(bytes>fragmentLimit)throw new MediaError("SEGMENTO_SUPERA_LIMITE",413);
+      headers["Content-Length"]=bytes;
+    }
+    res.writeHead(status,headers);
+    if(req.method==="HEAD")res.end();
+    else await pipeline(body,sizeLimit(fragmentLimit),res,{signal});
+  }finally{reply.stream.destroy();}
+}
+
+async function fileAsset(req,res,file,name,signal){
+  const {size}=await stat(file).catch(()=>{throw new MediaError("SEGMENTO_NO_DISPONIBLE",404);});
+  const range=clientRange(req);
+  const wanted=range?rangeFor(range,size):undefined;
+  const headers={"Content-Type":fallbackMime(name),"Accept-Ranges":"bytes"};
+  if(range&&!wanted){
+    res.writeHead(416,{...headers,"Content-Range":`bytes */${size}`});
+    res.end();
+    return;
+  }
+  if(wanted)headers["Content-Range"]=`bytes ${wanted.start}-${wanted.end}/${size}`;
+  headers["Content-Length"]=wanted?wanted.end-wanted.start+1:size;
+  res.writeHead(wanted?206:200,headers);
+  if(req.method==="HEAD")res.end();
+  else await pipeline(createReadStream(file,wanted),res,{signal});
+}
+
+export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUpstream}={}){
+  const sessions=new Map();
+  const quota=new Map();
+  let active=0,lookups=0,running=0,resourceCount=0;
+  function allowed(key,count){
+    const now=Date.now();
+    let bucket=quota.get(key);
+    if(!bucket||bucket.until<=now){bucket={until:now+60_000,count:0};quota.set(key,bucket);}
+    return ++bucket.count<=count;
+  }
+  function createSession(owner,source,policy,preferred){
+    while(sessions.size>=180){
+      const idle=[...sessions.values()].find(item=>!item.job&&!item.readers);
+      if(!idle)throw new MediaError("SERVICIO_OCUPADO",503);
+      void discard(idle);
+    }
+    const session={id:handle(),owner,source,policy,preferred,touched:Date.now(),created:Date.now(),readers:0,
+      resources:new Map(),paths:new Map()};
+    sessions.set(session.id,session);
+    return session;
+  }
+  function startConversion(session){
+    if(session.job)return;
+    if(running>=2||[...sessions.values()].filter(s=>s.folder||s.job).length>=3)throw new MediaError("SERVICIO_OCUPADO",503);
+    if([...sessions.values()].some(s=>s!==session&&s.owner===session.owner&&s.job&&!s.ended))
+      throw new MediaError("YA_HAY_UNA_CONVERSION",429);
+    session.job=new AbortController();
+    const deadline=setTimeout(()=>session.job.abort(),35*60_000);
+    running++;
+    session.work=(async()=>{
+      if(session.source.mode==="auto"){
+        const sample=await upstream(session.source.url,session.policy,{headers:session.source.headers,
+          range:"bytes=0-2047",signal:AbortSignal.any([session.job.signal,AbortSignal.timeout(12_000)])});
+        try{
+          const type=String(sample.headers["content-type"]??"");
+          let prefix="";
+          if(sample.status!==416&&!type.toLowerCase().includes("mpegurl")){
+            for await(const chunk of sample.stream){
+              prefix+=chunk.subarray(0,32-prefix.length).toString("utf8");
+              if(prefix.length>=8)break;
+            }
+          }
+          session.source.mode=type.toLowerCase().includes("mpegurl")||prefix.trimStart().startsWith("#EXTM3U")?"hls":"file";
+        }finally{sample.stream.destroy();}
+      }
+      if(session.source.mode==="file")await prepareFile(session,config,upstream);
+    })().catch(error=>{
+      session.error??=error instanceof MediaError?error.message:"CONVERSION_FALLIDA";
+    }).finally(()=>{clearTimeout(deadline);running--;session.ended=true;});
+  }
+  function pathFor(session,url,playlist){
+    const key=String(playlist)+url;
+    let id=session.paths.get(key);
+    if(!id){
+      if(session.paths.size>=12000||resourceCount>=36000)throw new MediaError("HLS_SUPERA_LIMITE",413);
+      id=handle();
+      session.paths.set(key,id);
+      session.resources.set(id,{url,playlist});
+      resourceCount++;
+    }
+    return `/v1/media/${session.id}/r/${id}${playlist?".m3u8":""}`;
+  }
+  async function discard(session){
+    if(!sessions.delete(session.id))return;
+    resourceCount-=session.resources.size;
+    session.job?.abort();
+    await session.work;
+    if(session.folder)await rm(session.folder,{recursive:true,force:true}).catch(()=>{});
+  }
+  let sweeping=false;
+  const cleanup=setInterval(async()=>{
+    if(sweeping)return;
+    sweeping=true;
+    try{
+      const now=Date.now();
+      for(const [key,row] of quota)if(row.until<=now)quota.delete(key);
+      for(const session of sessions.values()){
+        if(!session.readers&&(now-session.created>6*3600_000||now-session.touched>(session.job?180_000:45*60_000))){
+          await discard(session);
+        }else if(session.output&&!session.ended&&await generatedBytes(session.output)>config.maxOutputBytes){
+          session.job.abort();
+          session.error="MEDIO_SUPERA_LIMITE";
+        }
+      }
+    }finally{sweeping=false;}
+  },10000);
+  cleanup.unref();
+
+  const server=createServer(async(req,res)=>{
+    res.setHeader("Cache-Control","private, no-store");
+    res.setHeader("X-Content-Type-Options","nosniff");
+    res.setHeader("Referrer-Policy","no-referrer");
+    const origin=req.headers.origin;
+    if(origin&&config.origins.has(origin)){
+      res.setHeader("Access-Control-Allow-Origin",origin);
+      res.setHeader("Vary","Origin");
+      res.setHeader("Access-Control-Allow-Methods","GET, HEAD, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range");
+      res.setHeader("Access-Control-Expose-Headers","Content-Length, Content-Range, Accept-Ranges");
+    }else if(origin){json(res,403,{code:"ORIGEN_WEB_NO_AUTORIZADO"});return;}
+    const client=new AbortController();
+    res.on("close",()=>client.abort());
+    let session,reading=false;
+    try{
+      if(!req.url?.startsWith("/")||req.url.length>1024)throw new MediaError("RUTA_INVALIDA",400);
+      const url=new URL(req.url,"http://local.invalid");
+      if(req.method==="OPTIONS"&&origin&&url.pathname.startsWith("/v1/")){
+        res.writeHead(204);res.end();return;
+      }
+      if(url.pathname==="/health"&&req.method==="GET"){json(res,200,{ready:true});return;}
+      if(url.pathname==="/v1/resolve"&&req.method==="POST"&&origin){
+        if(lookups>=16||!allowed("connect:"+req.socket.remoteAddress,90))throw new MediaError("SERVICIO_OCUPADO",503);
+        lookups++;
+        try{
+          const token=/^Bearer ([a-f0-9]{48})$/.exec(String(req.headers.authorization??""))?.[1]??"";
+          const query=JSON.parse(await readBounded(req,4096).catch(()=>{throw new MediaError("SOLICITUD_INVALIDA",400);}));
+          const {profile,key}=query??{};
+          if(typeof profile!=="string"||!profilePattern.test(profile)||typeof key!=="string"||!keyPattern.test(key))
+            throw new MediaError("SOLICITUD_INVALIDA",400);
+          const signal=AbortSignal.any([client.signal,AbortSignal.timeout(7000)]);
+          if(!token||!await checkProfile(profile,token,signal))throw new MediaError("PERFIL_REQUERIDO",401);
+          if(!allowed("profile:"+profile,20))throw new MediaError("LIMITE_DE_CONSULTAS",429);
+          const id=typeof query.id==="string"&&stremioPattern.test(query.id)?query.id:undefined;
+          const type=key.startsWith("tv:")?"series":"movie";
+          const preferred=typeof query.language==="string"?query.language.toLowerCase().slice(0,12):"";
+          const groups=config.sources.filter(group=>group.allProfiles||group.profiles.has(profile));
+          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,id,type,signal,upstream)));
+          client.signal.throwIfAborted();
+          const sources=[];
+          for(const [index,feed] of feeds.entries()){
+            if(feed.status!=="fulfilled")continue;
+            const group=groups[index];
+            for(const source of feed.value){
+              if(sources.length>=10)break;
+              const lease=createSession(profile,source,group.policy,preferred);
+              sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
+                quality:source.quality,prepare:source.mode!=="hls"});
+            }
+          }
+          json(res,200,{sources,unavailable:feeds.filter(feed=>feed.status==="rejected").length});
+        }catch(error){
+          if(error instanceof SyntaxError)throw new MediaError("SOLICITUD_INVALIDA",400);
+          throw error;
+        }finally{lookups--;}
+        return;
+      }
+      const route=/^\/v1\/media\/([a-f0-9]{48})\/(prepare|index\.m3u8|[a-z0-9.-]+|r\/[a-f0-9]{48}(?:\.m3u8)?)$/.exec(url.pathname);
+      session=route&&sessions.get(route[1]);
+      if(!session)throw new MediaError("SESION_NO_DISPONIBLE",404);
+      if(Date.now()-session.created>6*3600_000)throw new MediaError("SESION_CADUCADA",410);
+      const name=route[2];
+      if(name==="prepare"){
+        if(req.method!=="POST"||!origin)throw new MediaError("METODO_INVALIDO",405);
+        session.touched=Date.now();
+        if(session.error)throw new MediaError(session.error,415);
+        if(session.source.mode==="hls"){json(res,200,{ready:true});return;}
+        startConversion(session);
+        const ready=session.output&&await stat(join(session.output,"index.m3u8")).then(()=>true,()=>false);
+        json(res,ready?200:202,{ready:!!ready});
+        return;
+      }
+      if(req.method!=="GET"&&req.method!=="HEAD")throw new MediaError("METODO_INVALIDO",405);
+      if(active>=96||session.readers>=12)throw new MediaError("SERVICIO_OCUPADO",503);
+      active++;session.readers++;reading=true;session.touched=Date.now();
+      const signal=AbortSignal.any([client.signal,AbortSignal.timeout(40_000)]);
+      if(session.source.mode!=="hls"){
+        if(!localAsset.test(name)||!session.output)throw new MediaError("SEGMENTO_NO_DISPONIBLE",404);
+        await fileAsset(req,res,join(session.output,name),name,signal);
+        return;
+      }
+      const resource=name==="index.m3u8"?{url:session.source.url,playlist:true}:
+        name.startsWith("r/")?session.resources.get(name.slice(2).replace(/\.m3u8$/,"")):undefined;
+      if(!resource)throw new MediaError("SEGMENTO_NO_DISPONIBLE",404);
+      const auth=new URL(session.source.url).origin===new URL(resource.url).origin?session.source.headers:undefined;
+      const range=resource.playlist?undefined:clientRange(req);
+      const reply=await upstream(resource.url,session.policy,{headers:auth,range,signal});
+      if(resource.playlist){
+        const manifest=await readBounded(reply.stream,playlistLimit);
+        const data=rewritePlaylist(manifest.toString("utf8"),reply.url,session.policy,(target,playlist)=>pathFor(session,target,playlist));
+        res.writeHead(200,{"Content-Type":playlistType,"Content-Length":Buffer.byteLength(data)});
+        res.end(req.method==="HEAD"?undefined:data);
+      }else await relaySegment(req,res,reply,range,signal);
+    }catch(error){
+      if(res.headersSent){res.destroy();return;}
+      if(!client.signal.aborted)json(res,error instanceof MediaError?error.status:502,
+        {code:error instanceof MediaError?error.message:"SERVICIO_MULTIMEDIA_NO_DISPONIBLE"});
+    }finally{
+      if(reading){active--;session.readers--;}
+    }
+  });
+  server.requestTimeout=15_000;
+  server.headersTimeout=10_000;
+  server.on("close",()=>{clearInterval(cleanup);for(const session of sessions.values())void discard(session);});
+  return server;
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+  const config=loadConfig(JSON.parse(await readFile(process.env.LUMA_MEDIA_CONFIG??"./sources.json","utf8")));
+  await mkdir(config.workspace,{recursive:true});
+  config.workspace=await realpath(config.workspace);
+  const server=mediaGateway(config);
+  server.listen(Number(process.env.PORT)||8080,"0.0.0.0",()=>console.log("Pasarela de Luma disponible"));
+  for(const name of ["SIGINT","SIGTERM"])process.once(name,()=>server.close());
+}

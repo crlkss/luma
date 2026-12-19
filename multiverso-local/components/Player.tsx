@@ -313,8 +313,9 @@ export default function Player({
         const path=new URL(src,location.href).pathname.toLowerCase();
         const nativeHls=lumaWeb&&!!element.canPlayType("application/vnd.apple.mpegurl");
         const userAgent=navigator.userAgent;
-        const preferNativeHls=nativeHls&&/\bSafari\//.test(userAgent)&&
-          !/\b(?:Chrome|Chromium|CriOS|Edg|EdgA|EdgiOS|OPR|FxiOS)\//.test(userAgent);
+        const ios=/iPhone|iPad|iPod/.test(userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+        const preferNativeHls=nativeHls&&(ios||/\bSafari\//.test(userAgent)&&
+          !/\b(?:Chrome|Chromium|CriOS|Edg|EdgA|EdgiOS|OPR|FxiOS)\//.test(userAgent));
         const declaredPath=path+" "+(source.filename||"").toLowerCase();
         const detectedType=path==="/api/playback/manifest"||(source.kind==="hls"||path.endsWith(".m3u8"))?"application/x-mpegURL":
           (source.kind==="dash"||path.endsWith(".mpd"))?"application/dash+xml":
@@ -499,6 +500,8 @@ export default function Player({
         if(cancelled||instance.isDisposed())return;
 
         let adapterError:unknown;
+        const preparingGateway=source.webPlayback==="compat-hls"&&!localUrl;
+        if(preparingGateway)nativeOpening.current=true;
         const adapted=!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
           source:localMkv?{...source,filename:localMkv.name,provider:"Archivo local",webPlayback:"matroska"}:source,
           file:localMkv,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
@@ -507,6 +510,7 @@ export default function Player({
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
           diagnose:lumaWeb?recordDiagnosis:undefined,
         }).catch(error=>{adapterError=error;return undefined;}):undefined;
+        if(!cancelled&&preparingGateway)nativeOpening.current=false;
         if(cancelled||instance.isDisposed())return;
         if(!adapted&&nativeCandidate&&!triedNative&&(!adapterError||
           adapterError instanceof Error&&adapterError.name==="WebMediaReadError")){

@@ -23,7 +23,10 @@ Nuvio, el reproductor Media3 y los conectores de red local requieren una app
 nativa. El modo sin conexión abre la interfaz y permite acceder a datos locales.
 Ver videos, consultar el catálogo en vivo o sincronizar requiere conexión.
 
-La PWA no actúa como proxy de video para fuentes externas. Safari reproduce
+La [pasarela multimedia opcional](media-gateway/README.md) permite servir
+fuentes autorizadas por HTTPS sin enviar las credenciales del proveedor a la
+PWA. Puede retransmitir HLS y generar HLS a partir de archivos incompatibles.
+Sin una pasarela configurada, Safari reproduce
 directamente los enlaces compatibles sin pedir permiso CORS; para que Luma lea
 un MKV y lo adapte dentro del navegador, el servidor de esa fuente debe permitir
 el origen de Luma por CORS. La ruta de streaming usa `Range` y espera `206`

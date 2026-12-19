@@ -140,6 +140,7 @@ export function browserFamily(fetcher:typeof fetch) {
   })),...local];
   return {
     ready,profiles,isCloud:(id:string)=>active?.selected===id||members.some(item=>item.id===id),
+    mediaSession:()=>active?{profile:active.selected,token:active.token}:undefined,
     connected:()=>!!code,records:recordSet,version:()=>familyVersion,
     queue(id:string,kind:DocumentKind,key:string,value:unknown) {
       require(id);

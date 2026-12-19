@@ -1,0 +1,23 @@
+{
+  "origins": ["https://crlkss.github.io"],
+  "workspace": "/work",
+  "maxFileMiB": 2048,
+  "maxOutputMiB": 2048,
+  "sources": [
+    {
+      "name": "Biblioteca autorizada",
+      "hosts": ["media.example.org", "cdn.example.org"],
+      "allProfiles": true,
+      "items": {
+        "movie:123": [{"url": "https://media.example.org/video.mkv", "quality": 1080}],
+        "tv:456:1:1": [{"url": "https://media.example.org/serie/1/master.m3u8", "mode": "hls"}]
+      }
+    },
+    {
+      "name": "Complemento privado",
+      "hosts": ["addon.example.org", "media.example.org", "cdn.example.org"],
+      "profiles": ["00000000-0000-0000-0000-000000000000"],
+      "manifest": "https://addon.example.org/configuracion/manifest.json"
+    }
+  ]
+}

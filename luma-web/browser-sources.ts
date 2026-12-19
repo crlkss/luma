@@ -5,6 +5,7 @@ import type {AddonResource,WebProvider} from "./stremio-settings";
 import {cinemetaImdb} from "@/lib/cinemeta-format";
 import {browserImdb} from "./browser-catalog";
 import {isPrimerLatino,primerMediaUrl} from "@/lib/stremio-presets";
+import {managedSources,type MediaSession} from "./media-gateway-client";
 
 function isPrimer(config:WebProvider,url?:URL){
   return isPrimerLatino(config.id,config.name)||
@@ -183,7 +184,7 @@ export function browserSources(fetcher:typeof fetch) {
     return {sources,message,externalOnly:entries.some((entry:any)=>!!entry?.externalUrl)&&!sources.length};
   }
   async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
-    providers:WebProvider[], library:Media[],signal:AbortSignal,onEarly?:(sources:Source[])=>void) {
+    providers:WebProvider[], library:Media[],signal:AbortSignal,onEarly?:(sources:Source[])=>void,session?:MediaSession) {
     const {key,type,season,episode}=query;
     const legacyId=Number(key.split(":")[1]);
     const active=providers.filter(config=>config.enabled&&config.kind==="stremio"&&config.url&&
@@ -245,7 +246,15 @@ export function browserSources(fetcher:typeof fetch) {
     }
     scheduleEarly();
     try{
-      await Promise.all(active.map(async config=>{
+      const managed=session?managedSources({...query,imdb,tmdbId},session,signal).then(result=>{
+        if(signal.aborted)return;
+        combined.push(...result.sources);
+        if(result.unavailable)errors.push({provider:"Compatibilidad web",message:"Un servidor de video no respondió."});
+        scheduleEarly();
+      }).catch(()=>{
+        if(!signal.aborted)errors.push({provider:"Compatibilidad web",message:"No se pudo consultar la pasarela."});
+      }):undefined;
+      await Promise.all([managed,...active.map(async config=>{
         const provider=config.name;
         const routes=ids.flatMap(id=>{
           if(id.startsWith("tmdb:")){
@@ -280,7 +289,7 @@ export function browserSources(fetcher:typeof fetch) {
           }
         }
         if(!signal.aborted)errors.push({provider,message:message||"No encontró una edición para este título o episodio."});
-      }));
+      })]);
       if(signal.aborted)throw signal.reason;
     }finally{
       if(earlyTimer)clearTimeout(earlyTimer);

@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!server.mjs
+!upstream.mjs
+!hls.mjs
+!convert.mjs

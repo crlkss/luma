@@ -136,7 +136,7 @@ export function installBrowserApi() {
         case "resolve": {
           const library=await catalog.library().catch(()=>[]);
           if(!request.headers.get("accept")?.includes("application/x-ndjson"))
-            return Response.json(await sources.resolve(body,store.providers,library,signal));
+            return Response.json(await sources.resolve(body,store.providers,library,signal,undefined,family.mediaSession()));
           const encoder=new TextEncoder();
           let cancelled=false;
           const stream=new ReadableStream({
@@ -144,7 +144,7 @@ export function installBrowserApi() {
               const send=(update:unknown)=>{
                 if(!cancelled&&!signal.aborted)controller.enqueue(encoder.encode(JSON.stringify(update)+"\n"));
               };
-              void sources.resolve(body,store.providers,library,signal,early=>send({sources:early,errors:[],done:false}))
+              void sources.resolve(body,store.providers,library,signal,early=>send({sources:early,errors:[],done:false}),family.mediaSession())
                 .then(send).catch(error=>send({error:error.message,done:true})).finally(()=>{if(!cancelled)controller.close();});
             },
             cancel(){cancelled=true;},

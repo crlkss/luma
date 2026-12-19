@@ -18,7 +18,8 @@ export default defineConfig({
   resolve: {alias: {"@": shared,react:path.join(shared,"node_modules/react"),"react-dom":path.join(shared,"node_modules/react-dom")}, dedupe: ["react", "react-dom"]},
   esbuild: {jsx: "automatic"},
   css: {postcss: {plugins: []}},
-  define: {"process.env.NEXT_PUBLIC_LUMA_GIPHY_KEY": "undefined"},
+  define: {"process.env.NEXT_PUBLIC_LUMA_GIPHY_KEY": "undefined",
+    __LUMA_MEDIA_GATEWAY__:JSON.stringify(process.env.LUMA_WEB_MEDIA_GATEWAY??"")},
   server: {fs: {allow: [path.resolve(root,"..")]}},
   plugins: [{
     name: "luma-shared-interface",
