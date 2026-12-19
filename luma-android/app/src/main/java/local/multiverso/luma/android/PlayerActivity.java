@@ -60,10 +60,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private boolean controlsVisible = true, scrubbing;
     private long tvSeekPosition=C.TIME_UNSET;
     private long tvSeekOrigin;
+    private TvSeekOverlay tvSeekOverlay;
     private final android.graphics.Rect subtitleBounds=new android.graphics.Rect();
     private int subtitleTextHeight;
     private int tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
     private final Runnable commitTvSeek=this::finishTvSeek;
+    private final Runnable hideTvSeek=()->tvSeekOverlay.hide(true,this::updateTvLowerChrome);
     private final Runnable hideControls = () -> setControls(false);
     private static final String PIP_ACTION="local.multiverso.luma.android.PIP_CONTROL";
     private boolean offerSkip,offerNext,pipReceiverRegistered;
@@ -178,7 +180,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 if(header.height!=height){header.height=height;actions.setLayoutParams(header);}
                 int transportSide=dp(television?0:14);
                 transport.setPadding(transportSide+safe.left,dp(television?22:0),transportSide+safe.right,dp(television?18:7)+safe.bottom);
-                if(television)updateTvShortcuts();
+                if(television){
+                    var seekLayout=(FrameLayout.LayoutParams)tvSeekOverlay.getLayoutParams();
+                    seekLayout.bottomMargin=dp(24)+safe.bottom;
+                    tvSeekOverlay.setLayoutParams(seekLayout);
+                    updateTvShortcuts();
+                }
             } else {
                 int side=dp(television?40:8);
                 actions.setPadding(side,insets.getSystemWindowInsetTop(),side,0);
@@ -439,12 +446,21 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         root.addView(gestureFeedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         countdown=shortcuts;
         if(television){
+            tvSeekOverlay=new TvSeekOverlay(this);
+            var seekLayout=new FrameLayout.LayoutParams(dp(360),dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            seekLayout.bottomMargin=dp(24);
+            root.addView(tvSeekOverlay,seekLayout);
+            root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+                int width=Math.min(dp(480),(r-l)/2);
+                if(width>0&&seekLayout.width!=width){
+                    seekLayout.width=width;
+                    tvSeekOverlay.setLayoutParams(seekLayout);
+                }
+            });
+            tvSeekOverlay.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateTvLowerChrome());
             timeline.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateTvShortcuts());
             shortcuts.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateTvShortcuts());
-            transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
-                updateTvShortcuts();
-                updateSubtitleSpace();
-            });
+            transport.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateTvLowerChrome());
             if(subtitles!=null)subtitles.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->updateSubtitleSpace());
         }
     }
@@ -636,34 +652,60 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void previewTvSeek(long by){
-        if(!player.isCurrentMediaItemSeekable()||player.getDuration()<=0){
-            revealTvControls(playButton);
-            return;
-        }
-        if(!controlsVisible)revealTvControls(playButton);
+        long duration=player.getDuration();
+        if(!player.isCurrentMediaItemSeekable()||duration<=0)return;
         if(tvSeekPosition==C.TIME_UNSET)tvSeekOrigin=player.getCurrentPosition();
         long base=tvSeekPosition==C.TIME_UNSET?tvSeekOrigin:tvSeekPosition;
-        tvSeekPosition=Math.max(0,Math.min(player.getDuration(),base+by));
-        timeline.setProgress((int)(1000*tvSeekPosition/player.getDuration()));
-        updateClock(tvSeekPosition);
+        tvSeekPosition=Math.max(0,Math.min(duration,base+by));
+        int played=(int)(1000*tvSeekPosition/duration);
         long delta=tvSeekPosition-tvSeekOrigin;
-        tvSeekHint.setVisibility(delta==0?View.GONE:View.VISIBLE);
-        tvControlLabel.setVisibility(delta==0?View.VISIBLE:View.INVISIBLE);
-        tvSeekHint.setText(delta==0?"":(delta<0?"−":"+")+formatTime(Math.abs(delta)));
+        String offset=delta==0?"":(delta<0?"−":"+")+formatTime(Math.abs(delta));
+        if(controlsVisible){
+            timeline.setProgress(played);
+            updateClock(tvSeekPosition);
+            tvSeekHint.setVisibility(delta==0?View.GONE:View.VISIBLE);
+            tvControlLabel.setVisibility(delta==0?View.VISIBLE:View.INVISIBLE);
+            tvSeekHint.setText(offset);
+            scheduleHide();
+        }else{
+            handler.removeCallbacks(hideTvSeek);
+            tvSeekOverlay.show(formatTime(tvSeekPosition),offset,played);
+            updateTvLowerChrome();
+        }
         handler.removeCallbacks(commitTvSeek);
         handler.postDelayed(commitTvSeek,850);
     }
 
     private void finishTvSeek(){
-        handler.removeCallbacks(commitTvSeek);
         long position=tvSeekPosition;
-        tvSeekPosition=C.TIME_UNSET;
-        if(tvSeekHint!=null){tvSeekHint.setText("");tvSeekHint.setVisibility(View.GONE);tvControlLabel.setVisibility(View.VISIBLE);}
+        clearTvSeek();
         if(player!=null&&position!=C.TIME_UNSET&&player.isCurrentMediaItemSeekable())player.seekTo(position);
+        if(tvSeekOverlay.getVisibility()==View.VISIBLE){
+            handler.removeCallbacks(hideTvSeek);
+            handler.postDelayed(hideTvSeek,1600);
+        }
         scheduleHide();
     }
 
+    private void clearTvSeek(){
+        handler.removeCallbacks(commitTvSeek);
+        tvSeekPosition=C.TIME_UNSET;
+        tvSeekHint.setText("");
+        tvSeekHint.setVisibility(View.GONE);
+        tvControlLabel.setVisibility(View.VISIBLE);
+    }
+
+    private void dismissTvSeekOverlay(){
+        handler.removeCallbacks(hideTvSeek);
+        tvSeekOverlay.hide(false,this::updateTvLowerChrome);
+    }
+
     @Override public void onBackPressed(){
+        if(television&&tvSeekOverlay.getVisibility()==View.VISIBLE){
+            clearTvSeek();
+            dismissTvSeekOverlay();
+            return;
+        }
         if(television&&controlsVisible&&rendered&&player!=null&&player.isPlaying()){
             setControls(false);
             return;
@@ -673,6 +715,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private void setControls(boolean show){
         controlsVisible=show&&!locked&&!isInPictureInPictureMode();
+        if(television&&controlsVisible)dismissTvSeekOverlay();
         for(View view:new View[]{actions,transport}){
             view.animate().cancel();
             boolean tvMotion=television&&view==transport&&android.animation.ValueAnimator.areAnimatorsEnabled();
@@ -695,12 +738,16 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         countdown.setVisibility(locked||isInPictureInPictureMode()?View.GONE:View.VISIBLE);
         if(television){
             showTvControlLabel(controlsVisible?getCurrentFocus():null);
-            updateTvShortcuts();
-            updateSubtitleSpace();
+            updateTvLowerChrome();
         }
         handler.removeCallbacks(updateTransport);
         if(controlsVisible&&!stopped)handler.post(updateTransport);
         scheduleHide();
+    }
+
+    private void updateTvLowerChrome(){
+        updateTvShortcuts();
+        updateSubtitleSpace();
     }
 
     private void updateTvShortcuts(){
@@ -708,6 +755,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         var corner=(FrameLayout.LayoutParams)countdown.getLayoutParams();
         int margin=transport.getPaddingBottom()+dp(7);
         if(controlsVisible&&timeline.getTop()>0)margin=transport.getHeight()-timeline.getTop()+dp(4);
+        else if(tvSeekOverlay.getVisibility()==View.VISIBLE){
+            var seekLayout=(FrameLayout.LayoutParams)tvSeekOverlay.getLayoutParams();
+            if(countdown.getWidth()+corner.rightMargin>(root.getWidth()-seekLayout.width)/2)
+                margin=seekLayout.bottomMargin+seekLayout.height+dp(8);
+        }
         if(corner.bottomMargin!=margin){corner.bottomMargin=margin;countdown.setLayoutParams(corner);}
         int titleInset=countdown.getMeasuredWidth();
         if(titleInset>0)titleInset+=dp(10);
@@ -722,10 +774,16 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             subtitles.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*LumaSubtitles.TEXT_FRACTION);
         }
         int inset=0;
+        int chromeTop=root.getHeight();
         if(transport.getVisibility()==View.VISIBLE){
+            chromeTop-=transport.getHeight()+dp(8);
+        }else if(television&&tvSeekOverlay.getVisibility()==View.VISIBLE){
+            var seekLayout=(FrameLayout.LayoutParams)tvSeekOverlay.getLayoutParams();
+            chromeTop-=seekLayout.bottomMargin+seekLayout.height+dp(6);
+        }
+        if(chromeTop<root.getHeight()){
             subtitleBounds.set(0,0,subtitles.getWidth(),height);
             root.offsetDescendantRectToMyCoords(subtitles,subtitleBounds);
-            int chromeTop=root.getHeight()-transport.getHeight()-dp(8);
             inset=Math.max(0,Math.min(height*2/3,subtitleBounds.bottom-chromeTop));
         }
         if(subtitles.getPaddingBottom()!=inset)subtitles.setPadding(0,0,0,inset);
@@ -801,6 +859,10 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private void load(long position,boolean autoplay) {
         if(player==null)return;
+        if(television){
+            clearTvSeek();
+            dismissTvSeekOverlay();
+        }
         sourceGeneration++;
         providerNotice=false;
         playbackSample=java.util.UUID.randomUUID().toString();
@@ -1464,10 +1526,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
     @Override public void onStop(){
         save(true);stopped=true;
-        handler.removeCallbacks(commitTvSeek);
-        tvSeekPosition=C.TIME_UNSET;
-        if(tvSeekHint!=null){tvSeekHint.setText("");tvSeekHint.setVisibility(View.GONE);tvControlLabel.setVisibility(View.VISIBLE);}
-        tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
+        if(tvSeekOverlay!=null){
+            clearTvSeek();
+            dismissTvSeekOverlay();
+            tvCapturedKey=KeyEvent.KEYCODE_UNKNOWN;
+        }
         handler.removeCallbacks(updateTransport);
         if(!isInPictureInPictureMode()){
             handler.removeCallbacks(tick);

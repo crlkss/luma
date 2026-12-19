@@ -200,6 +200,24 @@ public class DeviceSmokeTest {
                 while(!diagnostic.contains("diagnostic")&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
                 assertTrue("Media3 no mostró el primer fotograma en TV",diagnostic.contains("diagnostic"));
                 player.onActivity(screen->assertEquals(0,visibleSubtitleLayer(screen).getPaddingBottom()));
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
+                player.onActivity(screen->{
+                    var content=screen.findViewById(android.R.id.content);
+                    assertTrue("Derecha debe adelantar diez segundos",
+                        findPlayer(content).getPlayer().getCurrentPosition()>=10_000);
+                    assertFalse("El salto no debe abrir los controles completos",
+                        findControl(content,"Posición de reproducción").isShown());
+                    var matches=new java.util.ArrayList<android.view.View>();
+                    content.findViewsWithText(matches,"+0:10",android.view.View.FIND_VIEWS_WITH_TEXT);
+                    assertTrue("La barra breve debe mostrar el salto",matches.stream().anyMatch(view->
+                        view.isShown()&&view.getParent() instanceof TvSeekOverlay));
+                });
+                runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT);
+                player.onActivity(screen->assertTrue("Izquierda debe volver al comienzo",
+                    findPlayer(screen.findViewById(android.R.id.content)).getPlayer().getCurrentPosition()<2500));
+                SystemClock.sleep(1900);
+                player.onActivity(screen->assertEquals("La barra breve debe ocultarse sola",
+                    0,visibleSubtitleLayer(screen).getPaddingBottom()));
                 runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
                 player.onActivity(screen->{
                     assertFalse("OK debe pausar al comienzo, con los controles ocultos",
