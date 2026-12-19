@@ -16,6 +16,7 @@ import "./prisma-catalog.css";
 import "./community.css";
 import "./live-tv.css";
 import "./ai-curator.css";
+import "./lumine-profile.css";
 import "./cast.css";
 import "./prisma-ambient-finish.css";
 import "./player-menus.css";

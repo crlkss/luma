@@ -1,8 +1,9 @@
 "use client";
 
-import {useEffect, useState, type FormEvent} from "react";
+import {useEffect, useState, type FormEvent, type ReactNode} from "react";
 import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Plus, Search, Send, Trash2, UsersRound, X} from "lucide-react";
 import {ProfileAvatar} from "./ProfileAvatar";
+import ProfileShowcase from "./ProfileShowcase";
 import {communityMedia, communityRequest, type CommunityMedia, type CommunityPerson, type CommunityPost, type CommunityUser} from "@/lib/luma/community";
 import type {Media, Profile, Progress} from "@/lib/types";
 
@@ -27,11 +28,13 @@ type Props = {
   progress:Progress[];
   onProfiles:()=>void;
   onOpen:(media:CommunityMedia)=>void;
+  personal?:boolean;
+  profileActions?:ReactNode;
 };
 
-export default function Community({profile,watchlist,progress,onProfiles,onOpen}:Props){
-  const [tab,setTab]=useState<Tab>("activity");
-  const [viewId,setViewId]=useState<string>();
+export default function Community({profile,watchlist,progress,onProfiles,onOpen,personal=false,profileActions}:Props){
+  const [tab,setTab]=useState<Tab>(personal?"mine":"activity");
+  const [viewId,setViewId]=useState<string|undefined>(personal?profile.id:undefined);
   const [person,setPerson]=useState<CommunityPerson>();
   const [people,setPeople]=useState<CommunityUser[]>([]);
   const [scope,setScope]=useState<"followers"|"following">();
@@ -186,8 +189,20 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
   const savedChoices=watchlist.slice(0,24);
   const recentChoices=progress.filter(record=>record.media.type==="movie"||(record.episode&&record.season!==undefined)).slice(0,15);
 
-  return <main className="community-page">
-    <header className="community-heading">
+  const account=person??(ownCard?{
+    ...profile,followers:0,following:0,bio,watchlist:watchlist.map(communityMedia),isFollowing:false,
+  }:undefined);
+  const shownList=ownCard?watchlist.map(communityMedia):account?.watchlist;
+
+  return <main className={`community-page${personal?" luma-profile-page":""}`}>
+    {personal&&ownCard&&<ProfileShowcase active={profile} profiles={[profile]} bannerOnly/>}
+    {personal&&ownCard&&!canUse&&<section className="community-profile luma-personal-profile">
+      <div className="community-profile-top"><ProfileAvatar profile={profile}/><div><p>Tu perfil</p><h1>{profile.name}</h1></div></div>
+      {profileActions}
+      <details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{watchlist.length}</small></summary>
+        {watchlist.length?<div>{watchlist.map(media=><MediaCard key={media.type+media.id} media={communityMedia(media)} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en tu lista.</p>}</details>
+    </section>}
+    {!personal&&<header className="community-heading">
       <div className="community-heading-title"><h1>Comunidad</h1><p>Lo que ves, compartido con tu gente.</p></div>
       {canUse&&<div className="community-heading-actions">
         <button type="button" className="community-icon" aria-label="Buscar personas" onClick={()=>navigate("people")}><Search size={19}/></button>
@@ -196,35 +211,36 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
         }}><Plus size={20}/></button>}
         <button type="button" className="community-own-avatar" aria-label="Mi perfil" onClick={()=>navigate("mine")}><ProfileAvatar profile={profile}/></button>
       </div>}
-    </header>
-    {!canUse?<section className="community-empty"><UsersRound size={26}/><h2>Entra con tu perfil de Luma</h2><p>Necesitas un usuario y un PIN para participar en Comunidad.</p>
-      <button type="button" className="community-button" onClick={onProfiles}>Abrir perfiles</button></section>:<>
+    </header>}
+    {!canUse?(!personal&&<section className="community-empty"><UsersRound size={26}/><h2>Entra con tu perfil de Luma</h2><p>Necesitas un usuario y un PIN para participar en Comunidad.</p>
+      <button type="button" className="community-button" onClick={onProfiles}>Abrir perfiles</button></section>):<>
       {!viewId&&!scope&&tab!=="people"&&<nav className="community-tabs" aria-label="Publicaciones">
         {tabs.map(item=><button type="button" key={item.value} aria-current={tab===item.value?"page":undefined}
           onClick={()=>navigate(item.value)}>{item.label}</button>)}
       </nav>}
       {error&&<div className="community-error" role="alert">{error}<button type="button" className="community-icon" aria-label="Cerrar aviso" onClick={()=>setError("")}><X size={16}/></button></div>}
-      {visible===false&&<section className="community-invite">
+      {!personal&&visible===false&&<section className="community-invite">
         <div><strong>Únete a Comunidad</strong><p>Tu nombre, usuario, avatar y publicaciones serán visibles para perfiles de Luma. Tú eliges si compartes Mi lista.</p></div>
         <button type="button" className="community-button" disabled={busy} onClick={()=>updatePreferences({visible:true})}>Activar mi perfil</button>
       </section>}
       {(replyPost||scope||(viewId&&!ownCard))&&<button type="button" className="community-button secondary community-back" onClick={()=>{
         if(scope){setScope(undefined);setQuery("");return;}
         if(replyPost){setReplyPost(undefined);setCursor(undefined);return;}
-        navigate("people");
+        navigate(personal?"mine":"people");
       }}><ArrowLeft size={18}/> Volver</button>}
-      {viewId&&person&&!scope&&<section className="community-profile">
+      {viewId&&account&&!scope&&<section className={`community-profile${personal&&ownCard?" luma-personal-profile":""}`}>
         <div className="community-profile-top">
-          <ProfileAvatar profile={person}/><div><h2>{person.name}</h2><p>@{person.loginName}</p></div>
-          {!ownCard&&visible&&<button type="button" className={"community-button"+(person.isFollowing?" secondary":"")} disabled={busy}
-            onClick={()=>run(()=>communityRequest(profile.id,person.isFollowing?"unfollow":"follow",{target:person.id}))}>{person.isFollowing?"Dejar de seguir":"Seguir"}</button>}
+          <ProfileAvatar profile={account}/><div>{personal&&ownCard&&<p>Tu perfil</p>}<h1>{account.name}</h1>{account.loginName&&<p>@{account.loginName}</p>}</div>
+          {!ownCard&&visible&&<button type="button" className={"community-button"+(account.isFollowing?" secondary":"")} disabled={busy}
+            onClick={()=>run(()=>communityRequest(profile.id,account.isFollowing?"unfollow":"follow",{target:account.id}))}>{account.isFollowing?"Dejar de seguir":"Seguir"}</button>}
         </div>
         <div className="community-counts">
-          <button type="button" className="community-icon" onClick={()=>setScope("followers")}><b>{person.followers}</b> Seguidores</button>
-          <button type="button" className="community-icon" onClick={()=>setScope("following")}><b>{person.following}</b> Siguiendo</button>
+          <button type="button" className="community-icon" disabled={ownCard&&!visible} onClick={()=>setScope("followers")}><b>{account.followers}</b> Seguidores</button>
+          <button type="button" className="community-icon" disabled={ownCard&&!visible} onClick={()=>setScope("following")}><b>{account.following}</b> Siguiendo</button>
         </div>
-        {(person.bio||ownCard)&&<div className="community-profile-description">{person.bio||<span className="community-muted">Todavía no añadió una descripción.</span>}</div>}
-        {ownCard&&<div className="community-profile-edit">
+        {account.bio&&<div className="community-profile-description">{account.bio}</div>}
+        {ownCard&&profileActions}
+        {ownCard&&<details className="luma-profile-edit"><summary>Editar perfil y privacidad</summary><div className="community-profile-edit">
           {!editingBio?<button type="button" className="community-quiet-action" onClick={()=>{setBioDraft(bio);setEditingBio(true);}}>Editar descripción</button>:
             <form onSubmit={event=>{event.preventDefault();updatePreferences({bio:bioDraft});}}>
               <textarea aria-label="Descripción del perfil" placeholder="Cuéntales algo de ti" value={bioDraft} maxLength={160}
@@ -232,15 +248,15 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
               <div><small>{bioDraft.length}/160</small><button className="community-quiet-action" type="button" onClick={()=>setEditingBio(false)}>Cancelar</button>
                 <button className="community-button" disabled={busy} type="submit">Guardar</button></div>
             </form>}
-        </div>}
-        {ownCard&&<div className="community-privacy">
+        </div>
+        <div className="community-privacy">
           <label><span><strong>Hacer pública Mi lista</strong><small>Comparte hasta 60 títulos. Tu historial sigue siendo privado.</small></span>
             <input type="checkbox" role="switch" checked={listPublic} disabled={busy} onChange={event=>updatePreferences({listPublic:event.target.checked})}/></label>
           <label><span><strong>Perfil visible en Comunidad</strong><small>También controla la visibilidad de tus publicaciones.</small></span>
             <input type="checkbox" role="switch" checked={Boolean(visible)} disabled={busy} onChange={event=>updatePreferences({visible:event.target.checked})}/></label>
-        </div>}
-        {person.watchlist&&<details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{person.watchlist.length}</small></summary>
-          {person.watchlist.length?<div>{person.watchlist.map(media=><MediaCard key={media.type+media.id} media={media} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en la lista.</p>}</details>}
+        </div></details>}
+        {shownList&&<details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{shownList.length}</small></summary>
+          {shownList.length?<div>{shownList.map(media=><MediaCard key={media.type+media.id} media={media} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en la lista.</p>}</details>}
       </section>}
       {viewingPeople&&<section className="community-people">
         <div className="community-search-heading"><div><h2>{scope?(scope==="followers"?"Seguidores":"Siguiendo"):"Buscar personas"}</h2>
@@ -287,6 +303,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen}
           <button className="community-button" disabled={busy||!replyBody.trim()}><Send size={16}/> Responder</button></form>}
       </section>}
       {!viewingPeople&&<section className="community-feed" aria-label={replyPost?"Respuestas":"Publicaciones"}>
+        {personal&&ownCard&&!replyPost&&<h2 className="luma-profile-publications">Publicaciones y comentarios</h2>}
         {posts.map(post=>renderPost(post,Boolean(replyPost)))}
         {!loading&&!posts.length&&!error&&(!viewId||person)&&<div className="community-empty"><MessageCircle size={25}/>
           <h2>{replyPost?"Aún no hay respuestas":"Aún no hay publicaciones"}</h2>

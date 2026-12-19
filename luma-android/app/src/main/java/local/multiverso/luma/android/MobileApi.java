@@ -183,12 +183,14 @@ final class MobileApi {
         int page=Math.max(1,Math.min(500,Integer.parseInt(query(uri,"page","1"))));
         String query=query(uri,"q","").trim(), facet=query(uri,"facet","");
         String type=query(uri,"type","tv"), genre=GENRES.getOrDefault(facet,"");
+        boolean mexicoOnly=route.equals("discovery")&&query(uri,"region","").equals("MX");
         if(!route.equals("search")&&query.isBlank()&&app.sharedCatalog.status().optBoolean("tmdb")){
             try{
-                JSONObject shared=app.sharedCatalog.browse(type,query(uri,"platform",""),facet,page);
+                JSONObject shared=app.sharedCatalog.browse(type,query(uri,"platform",""),facet,page,mexicoOnly);
                 if(shared!=null)return shared;
             }catch(Exception unavailable){}
         }
+        if(mexicoOnly)throw new IllegalStateException("El catálogo de México no está disponible.");
         JSONArray items;
         int pages;
         if(route.equals("search")) {

@@ -1,4 +1,5 @@
 import type {Media,Progress,WatchNote} from "@/lib/types";
+import {catalogProgram} from "./catalog-programs";
 
 const endpoint="https://simmoxdguvnigzulgpbf.supabase.co/functions/v1/luma-curator";
 const movieGenres:Record<number,string>={28:"Acción",12:"Aventura",16:"Animación",35:"Comedia",80:"Crimen",99:"Documental",18:"Drama",10751:"Familia",14:"Fantasía",36:"Historia",27:"Terror",10402:"Música",9648:"Misterio",10749:"Romance",878:"Ciencia ficción",53:"Thriller",10752:"Bélica",37:"Western"};
@@ -14,7 +15,7 @@ export function summarizeTaste(progress:Progress[],notes:WatchNote[],watchlist:M
   const decadeWeights=new Map<number,number>();
   const signals=new Map<string,{media:Media;weight:number}>();
   const add=(media:Media,weight:number)=>{
-    if(media.live||!Number.isFinite(weight)||weight<=0)return;
+    if(media.live||catalogProgram(media)||!Number.isFinite(weight)||weight<=0)return;
     const key=`${media.type}:${media.id}`;
     if(weight>(signals.get(key)?.weight||0))signals.set(key,{media,weight});
   };
@@ -29,7 +30,8 @@ export function summarizeTaste(progress:Progress[],notes:WatchNote[],watchlist:M
   }
   for(const media of watchlist){
     const rating=ratings.get(`${media.type}:${media.id}`);
-    if(rating!=null&&rating>=7)add(media,.7+rating/10);
+    if(rating==null)add(media,.42);
+    else if(rating>=7)add(media,.7+rating/10);
   }
   for(const {media,weight} of signals.values()){
     typeWeights.set(media.type,(typeWeights.get(media.type)||0)+weight);
@@ -65,11 +67,11 @@ export function curatorCandidate(media:Media):CuratorCandidate{
   };
 }
 
-export async function curateForTaste(taste:CuratorTaste,candidates:CuratorCandidate[],signal?:AbortSignal):Promise<string[]>{
+export async function curateForTaste(taste:CuratorTaste,candidates:CuratorCandidate[],signal?:AbortSignal,prompt=""):Promise<string[]>{
   const response=await fetch(endpoint,{
     method:"POST",
     headers:{"Content-Type":"application/json","Accept":"application/json"},
-    body:JSON.stringify({taste,candidates:candidates.slice(0,60)}),
+    body:JSON.stringify({taste,candidates:candidates.slice(0,60),...(prompt?{prompt:prompt.slice(0,240)}:{})}),
     signal:signal?AbortSignal.any([signal,AbortSignal.timeout(14000)]):AbortSignal.timeout(14000),
     credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",
   });

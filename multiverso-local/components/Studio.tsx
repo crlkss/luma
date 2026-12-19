@@ -46,6 +46,7 @@ import {
   CheckCircle2,
   Trash2,
   Settings2, UsersRound, Bell, Send, MessagesSquare,
+  Sparkles, Moon, Zap, Laugh, Heart, Orbit, Drama,
 } from "lucide-react";
 import {
   Media,
@@ -84,10 +85,22 @@ import type {HomeDiscoveryCategory} from "@/lib/home-discovery";
 const Community=lazy(()=>import("./Community"));
 const LiveTV=lazy(()=>import("./LiveTV"));
 const Player=lazy(()=>import("./Playback"));
+const Lumine=lazy(()=>import("./Lumine"));
+const MexicanDiscovery=lazy(()=>import("./MexicanDiscovery"));
+const tvHighlights=homeDiscoveryCategories.slice(0,6);
 
 type CatalogType = Media["type"];
 type Theme = "prisma" | Platform;
-type HomeTab = "home" | "history" | "list" | "community" | "live" | CatalogType;
+type HomeTab = "home" | "history" | "list" | "community" | "live" | "profile" | CatalogType;
+const searchPicks=[
+  {id:"anime",facet:"Anime",type:"tv",title:"Anime",description:"Mundos animados",icon:Sparkles,tone:"violet"},
+  {id:"kdrama",facet:"K-dramas",type:"tv",title:"K-dramas",description:"Historias de Corea",icon:Heart,tone:"rose"},
+  {id:"action",facet:"Acción",type:"movie",title:"Acción",description:"Películas de ritmo rápido",icon:Zap,tone:"amber"},
+  {id:"comedy",facet:"Comedia",type:"movie",title:"Comedia",description:"Películas para reír",icon:Laugh,tone:"teal"},
+  {id:"scifi",facet:"Ciencia ficción",type:"tv",title:"Ciencia ficción",description:"Series de otros mundos",icon:Orbit,tone:"blue"},
+  {id:"thriller",facet:"Suspenso",type:"movie",title:"Suspenso",description:"Películas con tensión",icon:Moon,tone:"slate"},
+  {id:"drama",facet:"Drama",type:"tv",title:"Drama",description:"Series para engancharte",icon:Drama,tone:"plum"},
+] as const;
 type DiscoveryPage = {items: Media[]; page: number; totalPages: number; demo: boolean};
 const themeKey = "prisma:theme";
 const emptyDiscovery = (type: CatalogType): DiscoveryPage => ({
@@ -1107,7 +1120,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     panel==="settings"||panel==="party"||panel==="library"?panel:
     selected?"details":globalSearch?"search":platform?"catalog":
     homeTab==="movie"?"films":homeTab==="tv"?"series":homeTab);
-  const [homeCategory,setHomeCategory]=useState<{category:HomeDiscoveryCategory;shelf:DiscoveryShelf;fromSearch?:boolean;provider?:Platform}|null>(null);
+  const [homeCategory,setHomeCategory]=useState<{category:HomeDiscoveryCategory;shelf:DiscoveryShelf;fromSearch?:boolean;provider?:Platform;mexicoOnly?:boolean}|null>(null);
   const [collectionQuery,setCollectionQuery]=useState("");
   const [onlyInProgress,setOnlyInProgress]=useState(false);
   function changeHomeTab(tab:HomeTab){
@@ -1177,6 +1190,13 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     else void open(media);
   }
   const focusHomeSearch=()=>{
+    if(television){
+      setGlobalSearch(true);
+      window.scrollTo({top:0,behavior:"instant"});
+      requestAnimationFrame(()=>requestAnimationFrame(()=>
+        document.getElementById("home-search-input")?.focus({preventScroll:true})));
+      return;
+    }
     if(touchWeb()){
       flushSync(()=>setGlobalSearch(true));
       window.scrollTo({top:0,behavior:"instant"});
@@ -1187,6 +1207,26 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     window.scrollTo({top:0});
     requestAnimationFrame(()=>document.getElementById("home-search-input")?.focus());
   };
+  function browseSearchGenre(category:HomeDiscoveryCategory){
+    changePlatform(null,true);
+    setHomeCategory({category,shelf:{items:[],page:0,totalPages:1},fromSearch:true,mexicoOnly:true});
+    setGlobalSearch(false);
+    window.scrollTo({top:0});
+  }
+  const profileActions=<details className="luma-profile-tools">
+    <summary data-tv-initial>Opciones del perfil <ChevronDown size={17} aria-hidden="true"/></summary>
+    <div>
+      <button type="button" onClick={()=>navigateHome("history")}><History size={19}/> Historial</button>
+      <button type="button" onClick={()=>setPanel("settings")}><Settings2 size={19}/> Ajustes</button>
+      <button type="button" onClick={()=>{setOpenProfileGroup(false);setPanel("profiles");}}><UserRound size={19}/> Cambiar o editar perfil</button>
+      {television&&<button type="button" onClick={openCastReceiver}><Cast size={19}/> Recibir en esta pantalla</button>}
+      {ownCloudProfile&&<>
+        <button type="button" onClick={()=>setPanel("party")}><UsersRound size={19}/> Ver juntos</button>
+        <button type="button" onClick={()=>{setShareEpisode(undefined);setPanel("groups");}}><MessagesSquare size={19}/> Grupos <Unread count={messageCount}/></button>
+        <button type="button" onClick={()=>setPanel("inbox")}><Bell size={19}/> Notificaciones <Unread count={inviteCount}/></button>
+      </>}
+    </div>
+  </details>;
   useEffect(()=>{
     if(!profileChosen||playing)return;
     const shortcut=(event:KeyboardEvent)=>{
@@ -1361,23 +1401,17 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       <LumaUpdatePrompt update={lumaUpdate} visible={!releaseNotice.open && !setupGuide && !panel && !playing && !openingPlayback && !selected}/>
 
       <header className="prisma-nav">
+        {television?<div className="prisma-brand" aria-label="Luma"><img src="/prisma-mark.svg" width={27} height={27} alt=""/><span>luma.</span></div>:
         <button className="prisma-brand" aria-label="Volver al inicio de Luma" onClick={()=>navigateHome("home")}>
           <img src="/prisma-mark.svg" width={27} height={27} alt=""/><span>luma.</span>
-        </button>
-        <PrismaNavigation television={television} active={globalSearch?"search":!platform?(homeTab==="tv"?"movie":homeTab):undefined}
+        </button>}
+        <PrismaNavigation television={television} active={globalSearch||homeCategory?.fromSearch?"search":!platform&&!homeCategory?(homeTab==="tv"?"movie":homeTab):undefined}
           onSelect={tab=>tab==="search"?focusHomeSearch():navigateHome(tab)}/>
         <div className="prisma-nav-tools">
-          {television&&<button title="Recibir en esta pantalla" aria-label="Recibir en esta pantalla" onClick={openCastReceiver}><Cast size={19}/></button>}
-          <button title="Historial" aria-label="Historial" aria-current={!globalSearch&&!platform&&homeTab==="history"?"page":undefined}
-            onClick={()=>navigateHome("history")}><History size={19}/></button>
-          {ownCloudProfile&&<>
-            <button title="Ver juntos" aria-label="Ver juntos" onClick={()=>setPanel("party")}><UsersRound size={19}/></button>
-            <button className="luma-inbox-button" title="Grupos" aria-label="Grupos" onClick={()=>{setShareEpisode(undefined);setPanel("groups");}}><MessagesSquare size={18}/><Unread count={messageCount}/></button>
-            <button className="luma-inbox-button" title="Notificaciones" aria-label="Notificaciones" onClick={()=>setPanel("inbox")}><Bell size={18}/><Unread count={inviteCount}/></button>
-          </>}
-          <button title="Ajustes" aria-label="Ajustes" onClick={()=>setPanel("settings")}><Settings2 size={20}/></button>
-          <button className="prisma-profile" title="Cambiar perfil" aria-label="Cambiar perfil" onClick={()=>{setOpenProfileGroup(false);setPanel("profiles");}}>
+          <button className="prisma-profile luma-inbox-button" title="Tu perfil" aria-label="Tu perfil"
+            aria-current={!globalSearch&&!platform&&homeTab==="profile"?"page":undefined} onClick={()=>navigateHome("profile")}>
             <ProfileAvatar profile={activeProfile}/>
+            <Unread count={messageCount+inviteCount}/>
           </button>
           <WindowControls/>
         </div>
@@ -1387,20 +1421,21 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         <GlobalSearch compact open={open} close={()=>setGlobalSearch(false)} explore={<div className="search-explore">
           <section aria-label="Explorar géneros">
             <h2>Explorar géneros</h2>
-            <div className="search-genres">{searchGenreCategories.map(category=>
-              <button type="button" key={category.id} onClick={()=>{
-                changePlatform(null,true);
-                setHomeCategory({category,shelf:{items:[],page:0,totalPages:1},fromSearch:true});
-                setGlobalSearch(false);
-                window.scrollTo({top:0});
-              }}>{category.title}<ChevronRight size={16}/></button>)}</div>
+            <div className="luma-genre-tiles">{searchPicks.map(({icon:Icon,tone,description,...category})=>
+              <button type="button" key={category.id} data-tone={tone} onClick={()=>browseSearchGenre(category)}>
+                <Icon size={27} aria-hidden="true"/><span><strong>{category.title}</strong><small>{description}</small></span><ChevronRight size={17} aria-hidden="true"/>
+              </button>)}</div>
+            <details className="luma-more-genres"><summary>Todos los géneros <ChevronDown size={16} aria-hidden="true"/></summary>
+              <div className="search-genres">{searchGenreCategories.map(category=>
+                <button type="button" key={category.id} onClick={()=>browseSearchGenre(category)}>{category.title}<ChevronRight size={16}/></button>)}</div>
+            </details>
           </section>
           <PosterShelf title="Populares ahora" items={mergeCatalog([
             ...discovery.movie.items.slice(0,6),...discovery.tv.items.slice(0,6),
           ])} onOpen={open}/>
         </div>}
           cinema={{play:media=>void resolve(media),save:media=>void save(media),saved}}/>
-      </main>:homeCategory&&(!platform||homeCategory.provider===platform)?<CategoryCatalog category={homeCategory.category} initial={homeCategory.shelf}
+      </main>:homeCategory&&(!platform||homeCategory.provider===platform)?<CategoryCatalog category={homeCategory.category} initial={homeCategory.shelf} mexicoOnly={homeCategory.mexicoOnly}
         onOpen={open} provider={homeCategory.provider} backLabel={homeCategory.provider?platforms.find(item=>item.id===homeCategory.provider)?.name:homeCategory.fromSearch?"Buscar":"Inicio"} onBack={()=>{if(homeCategory.provider){setHomeCategory(null);window.scrollTo({top:0});}else if(homeCategory.fromSearch){setHomeCategory(null);focusHomeSearch();}else changeHomeTab("home");}}/>:platform&&View ? (
         <>
           {isDemo && (
@@ -1419,7 +1454,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               resume={playHistory}
               search={search}
               setSearch={setSearch}
-              showProfile={() => {setOpenProfileGroup(false);setPanel("profiles");}}
+              showProfile={() => navigateHome("profile")}
               showLibrary={() => setPanel("library")}
               profileName={activeProfile?.name}
               items={filtered}
@@ -1450,8 +1485,9 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         </>
       ) : !platform&&homeTab==="live"?<Suspense fallback={<p className="luma-live-loading" role="status">Abriendo TV…</p>}>
         <LiveTV key={profile} providers={providers} playlist={iptv?.profile===profile?iptv.channels:[]} onPlaylist={channels=>setIptv({profile,channels})} onSettings={()=>{setSettingsTab("sources");setPanel("settings");}} onPlay={playLiveChannel}/>
-      </Suspense> : !platform&&homeTab==="community"&&activeProfile?<Suspense fallback={null}><Community key={profile} profile={activeProfile} watchlist={watchlist}
-        progress={progress} onProfiles={()=>setPanel("profiles")} onOpen={openCommunityMedia}/></Suspense>
+      </Suspense> : !platform&&(homeTab==="community"||homeTab==="profile")&&activeProfile?<Suspense fallback={null}><Community key={profile+homeTab} profile={activeProfile} watchlist={watchlist}
+        personal={homeTab==="profile"} profileActions={homeTab==="profile"?profileActions:undefined}
+        progress={progress} onProfiles={()=>navigateHome("profile")} onOpen={openCommunityMedia}/></Suspense>
         : platform||homeTab==="movie"||homeTab==="tv"?(()=>{
         const type=platform?(providerType??(filtered.some(media=>media.type==="movie")?"movie":"tv")):homeTab as CatalogType;
         const catalog=discovery[type];
@@ -1554,6 +1590,8 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                   })}
                 </ul>
               </section>}
+              <Suspense fallback={null}><Lumine key={profile} television={television} progress={progress}
+                notes={watchnotes?.profile===profile?watchnotes.entries:[]} watchlist={watchlist} onOpen={open}/></Suspense>
               {discoveryReady&&discovery.movie.demo&&<section className="prisma-shelf" aria-label="Probar reproducción">
                 <header><h2>Prueba el reproductor</h2></header>
                 <button type="button" className="secondary" onClick={()=>void resolve(playbackExample)}>
@@ -1569,7 +1607,12 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               {watchnotes?.profile===profile&&(!television||socialReady)&&<RecommendationShelves key={profile} progress={progress}
                 notes={watchnotes.entries} watchlist={watchlist} onOpen={open}/>}
               {discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={()=>setDiscoveryRetry(value=>value+1)}>Reintentar</button></p>}
-              {discoveryReady&&<DiscoveryShelves onOpen={open} onBrowse={(category,shelf)=>{setHomeCategory({category,shelf});window.scrollTo({top:0});}}/>}
+              {discoveryReady&&<DiscoveryShelves categories={television?tvHighlights:undefined} onOpen={open}
+                onBrowse={(category,shelf)=>{setHomeCategory({category,shelf});window.scrollTo({top:0});}}/>}
+              {television&&discoveryReady&&<Suspense fallback={null}><MexicanDiscovery onOpen={open} onBrowse={category=>{
+                setHomeCategory({category,mexicoOnly:true,shelf:{items:[],page:0,totalPages:1}});
+                window.scrollTo({top:0,behavior:"instant"});
+              }}/></Suspense>}
               <details className="spanish-streaming">
                 <summary>Series gratis en español</summary>
                 <div>

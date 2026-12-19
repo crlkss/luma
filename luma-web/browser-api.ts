@@ -71,7 +71,7 @@ export function installBrowserApi() {
             const result=await catalog.search(params.get("q")||"",page,signal);
             return Response.json({...result,items:result.items.map(media=>({media,originalTitle:media.originalTitle,checked:false,services:[]}))});
           }
-          case "discovery": return Response.json(await catalog.discovery(type,page,params.get("facet")||"",signal));
+          case "discovery": return Response.json(await catalog.discovery(type,page,params.get("facet")||"",signal,params.get("region")==="MX"));
           case "catalog": return Response.json(await catalog.platform(params.get("platform")||"",type,page,params.get("facet")||"",params.get("q")||""));
           case "detail": {
             const local=store.library.find(item=>item.id===Number(index)&&item.type===type);

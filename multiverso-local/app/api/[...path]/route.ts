@@ -98,7 +98,7 @@ async function handle(req: NextRequest) {
         const facet=p.get("facet")||"";
         if(facet&&![...homeDiscoveryCategories,...searchGenreCategories].some(category=>category.type===type&&category.facet===facet))
           throw new Error("Categoría de catálogo inválida.");
-        return discoverCatalog(type,page,facet);
+        return discoverCatalog(type,page,facet,p.get("region")==="MX");
       }
       if (action === "catalog") {
         const plat = platform.parse(p.get("platform"));

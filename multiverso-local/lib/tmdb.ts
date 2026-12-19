@@ -276,15 +276,16 @@ function discoveryFilters(type: Media["type"], facet: string){
       type === "tv" ? "first_air_date.desc" : "primary_release_date.desc";
   return extras;
 }
-export async function discoverCatalog(type: Media["type"], page: number, facet="") {
+export async function discoverCatalog(type: Media["type"], page: number, facet="", mexicoOnly=false) {
   const westernTv=type==="tv"&&wantsWesternTv(facet);
+  if(mexicoOnly&&!await catalogHasTmdb())throw Error("El catálogo de México no está disponible.");
   if(!await catalogHasTmdb())return cinemetaDiscovery(type,page,facet).then(result=>({
     ...result,items:result.items.filter(item=>!westernTv||isWesternTv(item)),
   })).catch(error=>{
     if(facet||page!==1)throw error;
     return {items:demo.filter(media=>media.type===type),totalPages:1,demo:true};
   });
-  if(facet==="Palma de Oro"){
+  if(facet==="Palma de Oro"&&!mexicoOnly){
     // Cannes award archive, matched to the corresponding TMDB movie IDs.
     const winners=[915935,497828,496243,505192];
     const entries=await Promise.allSettled(winners.map(id=>tmdb(`movie/${id}`)));
@@ -297,6 +298,8 @@ export async function discoverCatalog(type: Media["type"], page: number, facet="
     page:String(page),
     [type==="tv"?"first_air_date.lte":"primary_release_date.lte"]:new Date().toISOString().slice(0,10),
     ...discoveryFilters(type,facet),
+    ...(mexicoOnly?{watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy",
+      ...(type==="tv"?{without_genres:"10763,10764,10767"}:{})}:{}),
     ...(westernTv?{with_origin_country:westernTvCountries}:{}),
   },3600);
   return {

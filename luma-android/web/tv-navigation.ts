@@ -5,7 +5,7 @@ type Candidate={node:HTMLElement; rect:DOMRect};
 
 const controls="button:not(:disabled), a[href], input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex^='-'])";
 const initial="[data-tv-initial],.profile-unlock input,.profile-editor input,.profile-choices .profile-enter,.prisma-nav-links [aria-current=page],.android-player-back";
-const shelfSelector=".prisma-cinema-shelves > .prisma-shelf,.prisma-cinema-shelves > .home-continue,.prisma-platform-collections > .prisma-shelf";
+const shelfSelector=".prisma-cinema-shelves .prisma-shelf,.prisma-cinema-shelves > .home-continue,.prisma-platform-collections > .prisma-shelf";
 const rails=".prisma-poster-rail,.home-continue ul,.prisma-providers";
 const rows=".prisma-shelf-window,.home-continue ul,.prisma-providers,.prisma-nav,.profile-choices";
 const railCard=".prisma-poster,.continue-cover,.prisma-providers li > button";
@@ -42,6 +42,12 @@ function candidates(area:ParentNode,include?:(node:HTMLElement)=>boolean):Candid
 
 function focus(node:HTMLElement,smooth=false) {
     node.focus({preventScroll:true});
+    if(node.closest(".prisma-nav"))return;
+    const rect=node.getBoundingClientRect();
+    const header=node.closest("dialog")?0:document.querySelector(".prisma-nav")?.getBoundingClientRect().bottom??0;
+    const rail=node.closest(rails)?.getBoundingClientRect();
+    if(!node.closest("dialog")&&rect.top>=header+4&&rect.bottom<=innerHeight-8&&
+       (!rail||(rect.left>=rail.left&&rect.right<=rail.right)))return;
     node.scrollIntoView({block:"nearest",inline:"nearest",behavior:smooth?"smooth":"instant"});
 }
 
@@ -466,6 +472,22 @@ export function setupTvNavigation() {
         const shelf=active.closest<HTMLElement>(shelfSelector);
         const horizontal=direction==="left"||direction==="right";
         const row=active.closest<HTMLElement>(rails);
+        const header=active.closest(".prisma-nav");
+        if(header&&horizontal){
+            const target=next(candidates(header),{node:active,rect:active.getBoundingClientRect()},direction);
+            if(target)move(target);
+            return;
+        }
+        if(header&&direction==="down"){
+            const view=document.querySelector(".platform-transition");
+            if(!view)return;
+            const leading=view.querySelector<HTMLElement>(".luma-profile-tools > summary,#home-search-input");
+            if(leading&&usable(leading)){move(leading);return;}
+            const target=Array.from(view.querySelectorAll<HTMLElement>(controls)).find(node=>
+                !node.matches(".prisma-shelf-edge")&&node.getBoundingClientRect().top>=header.getBoundingClientRect().bottom-8&&usable(node));
+            if(target)move(target);
+            return;
+        }
         if(horizontal&&row){
             const card=active.closest("li");
             let sibling=direction==="left"?card?.previousElementSibling:card?.nextElementSibling;
@@ -497,8 +519,15 @@ export function setupTvNavigation() {
             if(horizontal)return;
         }
         if(row&&shelf&&!horizontal){
-            let neighbor=direction==="up"?shelf.previousElementSibling:shelf.nextElementSibling;
-            while(neighbor?.matches(shelfSelector)){
+            const related=shelf.parentElement?.closest(".prisma-cinema-shelves,.prisma-platform-collections");
+            const list=Array.from(related?.querySelectorAll(shelfSelector)??[]);
+            const index=list.indexOf(shelf);
+            const step=direction==="up"?-1:1;
+            // Only inspect the next two rows, even on an extended browsing page.
+            for(let i=index+step;index>=0&&Math.abs(i-index)<=2&&list[i];i+=step){
+                const neighbor=list[i];
+                if(neighbor.parentElement===shelf.parentElement&&
+                   (direction==="up"?shelf.previousElementSibling:shelf.nextElementSibling)!==neighbor)break;
                 const rail=neighbor.querySelector<HTMLElement>(rails);
                 if(rail){
                     const remembered=railFocus.get(rail);
@@ -509,7 +538,6 @@ export function setupTvNavigation() {
                     const target=next(candidates(rail),current,direction);
                     if(target){move(target);return;}
                 }
-                neighbor=direction==="up"?neighbor.previousElementSibling:neighbor.nextElementSibling;
             }
         }
         const nearby=new Set<Element>();

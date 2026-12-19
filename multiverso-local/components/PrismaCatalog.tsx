@@ -274,7 +274,7 @@ function usePosterAction(onOpen:(media:Media)=>void){
 
 type Pagination = {more: boolean; loading: boolean; error?: string; load: () => void};
 
-export function CatalogContinuation({more,loading,error,load,unit="títulos",page}:Pagination&{unit?:string;page?:number}){
+export function CatalogContinuation({more,loading,error,load,unit="títulos",page,autoTv=false}:Pagination&{unit?:string;page?:number;autoTv?:boolean}){
   const sentinel=useRef<HTMLDivElement>(null);
   const [manual,setManual]=useState(false);
   const [television,setTelevision]=useState(()=>typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv"));
@@ -287,7 +287,7 @@ export function CatalogContinuation({more,loading,error,load,unit="títulos",pag
     return()=>document.removeEventListener("luma-tv-mode",update);
   },[]);
   useEffect(()=>{
-    if(television){setManual(true);return;}
+    if(television&&!autoTv){setManual(true);return;}
     if(typeof IntersectionObserver==="undefined"){
       setManual(true);
       return;
@@ -298,10 +298,10 @@ export function CatalogContinuation({more,loading,error,load,unit="títulos",pag
         observer.disconnect();
         next.current();
       }
-    },{rootMargin:"0px 0px 420px"});
+    },{rootMargin:television?"0px 0px 180px":"0px 0px 420px"});
     observer.observe(sentinel.current);
     return()=>observer.disconnect();
-  },[more,loading,error,page,television]);
+  },[more,loading,error,page,television,autoTv]);
   if(!more)return null;
   return <div className="prisma-more" ref={sentinel} aria-live="polite">
     {loading?`Cargando más ${unit}…`:error?<><span>{error}</span><button className="secondary" onClick={load}>Reintentar</button></>:
@@ -409,17 +409,18 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
 
 export type DiscoveryShelf = {items:Media[];page:number;totalPages:number;loading?:boolean;error?:string};
 
-async function readDiscovery(category:HomeDiscoveryCategory,page:number,signal:AbortSignal,provider?:Platform){
+async function readDiscovery(category:HomeDiscoveryCategory,page:number,signal:AbortSignal,provider?:Platform,mexicoOnly=false){
   const query=new URLSearchParams({type:category.type,facet:category.facet,page:String(page)});
   if(provider)query.set("platform",provider);
+  if(mexicoOnly&&!provider)query.set("region","MX");
   const response=await fetch((provider?"/api/catalog?":"/api/discovery?")+query,{signal});
   if(!response.ok)throw new Error("No se pudo cargar el catálogo.");
   const data=await response.json();
   return {items:(data.items as Media[]).filter(item=>!catalogProgram(item)),page,totalPages:data.totalPages as number};
 }
 
-export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inicio",provider}:{
-  category:HomeDiscoveryCategory;initial:DiscoveryShelf;onOpen:(media:Media)=>void;onBack:()=>void;backLabel?:string;provider?:Platform;
+export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inicio",provider,mexicoOnly}:{
+  category:HomeDiscoveryCategory;initial:DiscoveryShelf;onOpen:(media:Media)=>void;onBack:()=>void;backLabel?:string;provider?:Platform;mexicoOnly?:boolean;
 }){
   const [shelf,setShelf]=useState(initial);
   const pending=useRef<AbortController|null>(null);
@@ -430,7 +431,7 @@ export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inici
     pending.current=run;
     setShelf({...shelf,loading:true,error:undefined});
     try{
-      const next=await readDiscovery(category,shelf.page+1,run.signal,provider);
+      const next=await readDiscovery(category,shelf.page+1,run.signal,provider,mexicoOnly);
       if(run.signal.aborted)return;
       const items=[...new Map([...shelf.items,...next.items].map(media=>[mediaKey(media),media])).values()];
       setShelf({...next,items});
@@ -439,12 +440,12 @@ export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inici
     }finally{if(pending.current===run)pending.current=null;}
   }
   return <main className="prisma-grid-page">
-    <button type="button" className="prisma-category-back" onClick={onBack}><ChevronLeft size={16}/> {backLabel}</button>
+    <button type="button" className="prisma-category-back" data-tv-back data-tv-initial onClick={onBack}><ChevronLeft size={16}/> {backLabel}</button>
     <header className="prisma-grid-heading"><h1>{category.title}</h1></header>
     <PosterGrid items={shelf.items.slice(0,category.limit)} onOpen={onOpen} ranked={!!category.limit}
-      onNearEnd={category.type==="tv"&&!category.limit&&shelf.page<shelf.totalPages&&!shelf.loading?()=>void load():undefined}/>
+      onNearEnd={!category.limit&&shelf.page<shelf.totalPages&&!shelf.loading&&!shelf.error?()=>void load():undefined}/>
     {shelf.page>0&&!shelf.items.length&&<p className="prisma-catalog-status">No hay títulos en esta categoría.</p>}
-    <CatalogContinuation more={shelf.page<shelf.totalPages&&shelf.items.length<(category.limit??Infinity)} loading={!!shelf.loading} error={shelf.error}
+    <CatalogContinuation autoTv more={shelf.page<shelf.totalPages&&shelf.items.length<(category.limit??Infinity)} loading={!!shelf.loading} error={shelf.error}
       load={()=>void load()} page={shelf.page}/>
   </main>;
 }
@@ -502,7 +503,7 @@ export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscov
       return <PosterShelf key={category.id} title={category.id==="seasonal"?seasonalCollection().title:category.title} items={shelf.items.slice(0,category.limit?10:undefined)} ranked={!!category.limit} onOpen={onOpen} onMore={()=>onBrowse(category.id==="seasonal"?{...category,title:seasonalCollection().title}:category,shelf)}
         pagination={{more:!category.limit&&shelf.page<shelf.totalPages,loading:!!shelf.loading,error:shelf.error,load:()=>void loadTitles(category)}}/>;
     })}
-    <CatalogContinuation more={more} loading={loading} error={error} load={()=>void loadCategories()} page={offset} unit="categorías"/>
+    <CatalogContinuation autoTv more={more} loading={loading} error={error} load={()=>void loadCategories()} page={offset} unit="categorías"/>
   </>;
 }
 

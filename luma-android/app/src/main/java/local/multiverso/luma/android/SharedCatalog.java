@@ -38,10 +38,15 @@ final class SharedCatalog {
         return read("cinemeta",android.net.Uri.decode(resource),Map.of(),4200,0);
     }
 
-    JSONObject browse(String type,String platform,String facet,int page) throws Exception {
+    JSONObject browse(String type,String platform,String facet,int page,boolean mexicoOnly) throws Exception {
         var filters=new java.util.LinkedHashMap<String,String>();
         filters.put("page",Integer.toString(page));
         filters.put("sort_by","popularity.desc");
+        if(mexicoOnly){
+            filters.put("watch_region",REGION);
+            filters.put("with_watch_monetization_types","flatrate|free|ads|rent|buy");
+            if(type.equals("tv"))filters.put("without_genres","10763,10764,10767");
+        }
         if(!platform.isBlank()){
             Pattern name=PLATFORMS.get(platform);
             if(name==null)return null;
@@ -63,15 +68,24 @@ final class SharedCatalog {
             case "Crimen" -> 80;
             case "Documentales" -> 99;
             case "Drama" -> 18;
+            case "Aventura" -> type.equals("tv")?10759:12;
+            case "Familia" -> 10751;
+            case "Ciencia ficción" -> type.equals("tv")?10765:878;
+            case "Fantasía" -> type.equals("tv")?10765:14;
+            case "Telenovela" -> 10766;
             case "Misterio" -> 9648;
-            case "Romance" -> 10749;
-            case "Suspenso","Giros inesperados" -> 53;
-            case "Terror" -> 27;
+            case "Romance" -> type.equals("tv")?18:10749;
+            case "Suspenso","Giros inesperados" -> type.equals("tv")?9648:53;
+            case "Terror" -> type.equals("tv")?9648:27;
             default -> 0;
         };
         if(genre>0)filters.put("with_genres",Integer.toString(genre));
         if(facet.equals("Anime"))filters.put("with_original_language","ja");
-        if(facet.equals("K-dramas"))filters.put("with_origin_country","KR");
+        if(facet.equals("K-dramas")){
+            filters.put("with_origin_country","KR");
+            filters.put("with_original_language","ko");
+            filters.put("with_genres","18");
+        }
         if(facet.equals("Historias reales"))filters.put("with_keywords","9672");
         if(facet.equals("Mejor valoradas")){
             filters.put("sort_by","vote_average.desc");

@@ -21,7 +21,7 @@ function safeMedia(value:string|undefined,type:"image"|"video"){
   return value&&value.length<1_460_000&&allowed.test(value)?value:undefined;
 }
 
-export default function ProfileShowcase({active,profiles,onBack}:{active:Profile;profiles:Profile[];onBack:()=>void}){
+export default function ProfileShowcase({active,profiles,onBack,bannerOnly=false}:{active:Profile;profiles:Profile[];onBack?:()=>void;bannerOnly?:boolean}){
   const [target,setTarget]=useState(active.id);
   const [card,setCard]=useState<ProfileCard>();
   const [contacts,setContacts]=useState<ProfileContact[]>([]);
@@ -93,23 +93,24 @@ export default function ProfileShowcase({active,profiles,onBack}:{active:Profile
   const image=safeMedia(shown?.banner?.image,"image");
   const video=safeMedia(shown?.banner?.motion,"video");
 
-  return <section className="profile-showcase" aria-label="Perfil de Luma">
-    <header><button type="button" data-tv-back onClick={onBack} aria-label="Volver a perfiles"><ArrowLeft size={19}/></button>
+  return <section className={`profile-showcase${bannerOnly?" profile-hero-banner":""}`} aria-label={bannerOnly?"Banner de perfil":"Perfil de Luma"}>
+    {!bannerOnly&&<header><button type="button" data-tv-back onClick={onBack} aria-label="Volver a perfiles"><ArrowLeft size={19}/></button>
       {people.length>0&&<label>Ver perfil<select value={target} disabled={saving} onChange={event=>choose(event.currentTarget.value)}>
         <option value={active.id}>Mi perfil</option>{people.map(item=><option key={item.id} value={item.id}>{item.name} · @{item.loginName}</option>)}
       </select></label>}
-    </header>
+    </header>}
     <div className="profile-showcase-banner" data-animated={image?.startsWith("data:image/gif;")}>
       {image&&<img src={image} alt="" decoding="async"/>}
       {video&&playing&&<video src={video} poster={image} autoPlay muted loop playsInline onError={()=>{setPlaying(false);setMessage("No se pudo abrir el video del banner en este dispositivo.");}}/>}
       {video&&<button type="button" aria-label={playing?"Detener banner":"Animar banner"} onClick={()=>setPlaying(current=>!current)}><Play size={16}/>{playing?"Detener":"Animar"}</button>}
     </div>
-    <div className="profile-showcase-identity"><ProfileAvatar profile={person}/><div><h2>{person.name}</h2>{person.loginName&&<p>@{person.loginName}</p>}</div>
+    <div className={bannerOnly?"profile-hero-banner-edit":"profile-showcase-identity"}>
+      {!bannerOnly&&<><ProfileAvatar profile={person}/><div><h2>{person.name}</h2>{person.loginName&&<p>@{person.loginName}</p>}</div></>}
       {shown&&owner&&<button type="button" onClick={()=>{setPoster(shown.banner?.image||"");setMotion(shown.banner?.motion||"");setEditingBanner(current=>!current);}}><ImagePlus size={16}/> Cambiar banner</button>}
     </div>
     {message&&<p role="alert" className="profile-auth-error">{message}</p>}
-    {busy&&<p role="status">Cargando perfil…</p>}
-    {!canShare&&<p>Sincroniza tu perfil para compartir opiniones con tu grupo.</p>}
+    {!bannerOnly&&busy&&<p role="status">Cargando perfil…</p>}
+    {!bannerOnly&&!canShare&&<p>Sincroniza tu perfil para compartir opiniones con tu grupo.</p>}
     {owner&&editingBanner&&shown&&<form className="profile-showcase-form" onSubmit={event=>{
       event.preventDefault();const banner:ProfileBanner|null=poster?{image:poster,...(motion?{motion}:{})}:null;
       void update("profile-card-banner",{banner},()=>setEditingBanner(false));
@@ -127,7 +128,7 @@ export default function ProfileShowcase({active,profiles,onBack}:{active:Profile
         {shown.banner&&<button type="button" disabled={saving} onClick={()=>void update("profile-card-banner",{banner:null},()=>setEditingBanner(false))}>Quitar banner</button>}
       </div>
     </form>}
-    {shown&&<section className="profile-opinions">
+    {!bannerOnly&&shown&&<section className="profile-opinions">
       <header><h3>Opiniones</h3>{owner&&<button type="button" onClick={()=>setComposing(current=>!current)}>Escribir opinión</button>}</header>
       {composing&&owner&&<form className="profile-showcase-form" onSubmit={event=>{
         event.preventDefault();void update("profile-review-add",{title:title.trim(),text:review.trim()},()=>{

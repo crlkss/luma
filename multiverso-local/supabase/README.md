@@ -9,9 +9,11 @@ Secrets (never as a `NEXT_PUBLIC_*`, app setting, APK resource, or checked-in
 file), then deploy `luma-curator`. `GROQ_MODEL` is optional and defaults to
 `openai/gpt-oss-20b`.
 After deployment, the same button is available in the shared app on desktop,
-web, Android, and Android TV. The app sends genre/type/decade aggregates and a
-bounded list of catalog candidates; it does not send profile names or the
-viewed-title list.
+web, Android, and Android TV. The app sends genre/type/decade aggregates, a
+bounded list of candidates available in Mexico, and the question explicitly
+submitted to Lumine, when present. It does not send profile names or the
+viewed-title list. If Groq is unreachable, the app ranks the same regional
+candidates locally.
 
 Deploy the function from `multiverso-local` with the Supabase CLI:
 

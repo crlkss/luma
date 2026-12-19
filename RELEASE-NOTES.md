@@ -1,3 +1,10 @@
+# Luma 1.0.33 · Android, Android TV, Windows y Web
+
+- TV deja solo las secciones centrales y el avatar en la barra superior. El foco del mando distingue navegación, contenido y opciones del perfil.
+- El avatar abre el perfil, con banner, lista, publicaciones, seguidores e historial y ajustes agrupados.
+- Lumine ofrece una mezcla con el mando o una pregunta en Android móvil, Desktop y Web. La selección se basa en títulos con disponibilidad registrada en México y conserva recomendaciones locales si Groq no responde.
+- Buscar incluye accesos a Anime, K-dramas y otros géneros. TV carga más colecciones mexicanas al seguir bajando.
+
 # Luma 1.0.32 · Android, Android TV, Windows y Web
 
 - Luma Web reproduce HLS con Safari nativo o hls.js y registra errores del manifiesto y sus segmentos.

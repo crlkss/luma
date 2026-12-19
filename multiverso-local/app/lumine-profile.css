@@ -1,0 +1,71 @@
+.lumine-entry { margin-block: clamp(22px,4vw,54px); }
+.lumine-lead { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:16px; padding:clamp(15px,2vw,25px); border:1px solid #ffffff16; border-radius:22px; background:linear-gradient(115deg,#262735,#18191e 62%,#171717); }
+.lumine-icon { display:grid; place-items:center; width:48px; height:48px; border-radius:15px; color:#ebe7ff; background:#ffffff13; }
+.lumine-lead h2,.lumine-lead p { margin:0; }
+.lumine-lead h2 { font-size:clamp(1.18rem,2vw,1.62rem); }
+.lumine-lead p,.lumine-results>p { color:#c5c3ca; font-size:.9rem; margin-top:4px; }
+.lumine-button,.lumine-close,.lumine-ideas button { cursor:pointer; border:1px solid transparent; border-radius:13px; }
+.lumine-button { display:inline-flex; align-items:center; justify-content:center; gap:9px; padding:11px 16px; min-height:44px; background:#f2f0fc; color:#16141c; font-weight:700; }
+.lumine-button[disabled],.lumine-button[aria-disabled=true] { opacity:.68; }
+.lumine-entry :is(button,input):focus-visible,.luma-genre-tiles button:focus-visible,.luma-profile-page :is(button,summary):focus-visible { outline:2px solid #fff; outline-offset:3px; }
+.lumine-entry button:active,.luma-genre-tiles button:active { scale:.97; }
+.lumine-dialog { width:min(740px,calc(100% - 30px)); max-height:85dvh; padding:clamp(16px,3vw,30px); margin:auto; border:1px solid #ffffff29; border-radius:24px; background:#17171c; color:#f8f7fa; overflow:auto; }
+.lumine-dialog::backdrop { background:#080810b8; }
+.lumine-dialog>header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.lumine-dialog h2 { margin:0; }
+.lumine-close { display:grid; place-items:center; width:40px; height:40px; background:#ffffff16; color:inherit; }
+.lumine-dialog form { display:flex; align-items:stretch; gap:8px; }
+.lumine-dialog input { flex:1; min-width:0; min-height:44px; border:1px solid #ffffff29; border-radius:13px; padding:10px 12px; background:#101014; color:inherit; }
+.lumine-dialog .prisma-poster-rail { grid-auto-columns:clamp(104px,23%,164px); }
+.lumine-ideas { display:flex; flex-wrap:wrap; gap:8px; margin-block:13px; }
+.lumine-ideas button { padding:7px 12px; background:#ffffff10; color:inherit; border-color:#ffffff1a; min-height:34px; }
+.lumine-results:not(:empty) { margin-top:18px; }
+.lumine-results>.prisma-shelf { margin-top:14px; }
+
+.luma-genre-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); gap:10px; }
+.luma-genre-tiles button { --tile:91 73 144; display:grid; grid-template-columns:42px minmax(0,1fr) auto; align-items:center; gap:10px; text-align:left; min-height:76px; border:1px solid rgb(var(--tile) / .58); border-radius:17px; padding:10px 12px; color:#fff; background:linear-gradient(125deg,rgb(var(--tile) / .48),#16161a 82%); cursor:pointer; }
+.luma-genre-tiles button > svg:first-child { padding:7px; width:42px; height:42px; border-radius:12px; background:#ffffff12; }
+.luma-genre-tiles button[data-tone=rose] { --tile:150 59 97; }
+.luma-genre-tiles button[data-tone=amber] { --tile:137 84 32; }
+.luma-genre-tiles button[data-tone=teal] { --tile:34 117 109; }
+.luma-genre-tiles button[data-tone=blue] { --tile:44 103 159; }
+.luma-genre-tiles button[data-tone=slate] { --tile:88 100 129; }
+.luma-genre-tiles button[data-tone=plum] { --tile:111 63 106; }
+.luma-genre-tiles strong,.luma-genre-tiles small { display:block; }
+.luma-genre-tiles small { color:#e2dfe8; font-size:.76rem; margin-top:3px; }
+.luma-more-genres { margin-block:14px; }
+.luma-more-genres summary,.luma-profile-tools summary,.luma-profile-edit summary { display:flex; align-items:center; justify-content:space-between; gap:10px; list-style:none; min-height:44px; padding:9px 13px; border-radius:12px; cursor:pointer; color:#e0dfe1; background:#ffffff0d; }
+.luma-more-genres summary::-webkit-details-marker,.luma-profile-tools summary::-webkit-details-marker,.luma-profile-edit summary::-webkit-details-marker { display:none; }
+.luma-more-genres[open] summary svg,.luma-profile-tools[open] summary svg { rotate:180deg; }
+.luma-more-genres .search-genres { margin-block:10px; max-height:none; overflow:visible; }
+
+.luma-profile-page { width:min(100%,1100px); }
+.luma-profile-page .profile-hero-banner { margin-bottom:12px; min-width:0; }
+.luma-profile-page .profile-showcase-banner { width:100%; min-width:0; max-width:100%; aspect-ratio:4; min-height:126px; background:radial-gradient(ellipse at 25% 0%,#4e4a61,#282731 42%,#16161b 95%); }
+.luma-profile-page .profile-showcase-banner img,.luma-profile-page .profile-showcase-banner video { object-position:center 42%; }
+.profile-hero-banner-edit { display:flex; justify-content:flex-end; }
+.profile-hero-banner-edit:empty { display:none; }
+.luma-personal-profile .community-profile-top { gap:18px; margin-bottom:10px; }
+.luma-personal-profile .community-profile-top :is(h1,p) { margin:0; }
+.luma-personal-profile .community-profile-top h1 { line-height:1.08; font-size:clamp(2rem,5vw,4.4rem); }
+.luma-personal-profile .community-profile-top .profile-avatar { width:clamp(62px,9vw,115px); height:clamp(62px,9vw,115px); flex-shrink:0; }
+.luma-profile-tools,.luma-profile-edit { margin-block:13px; }
+.luma-profile-tools>div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:8px; padding-top:8px; }
+.luma-profile-tools button { position:relative; display:flex; align-items:center; gap:9px; min-height:44px; padding:9px 12px; border:1px solid #ffffff15; border-radius:12px; background:#ffffff08; color:inherit; text-align:left; cursor:pointer; }
+.luma-profile-tools button svg { flex-shrink:0; }
+.luma-profile-publications { margin-top:20px; }
+@media (max-width:550px) {
+  .lumine-lead { grid-template-columns:auto 1fr; gap:11px; }
+  .lumine-lead>.lumine-button { grid-column:1 / -1; }
+  .lumine-dialog form { flex-wrap:wrap; }
+  .lumine-dialog form input { flex-basis:100%; }
+  .luma-genre-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .luma-genre-tiles button { grid-template-columns:28px minmax(0,1fr); gap:8px; min-height:63px; padding:8px; }
+  .luma-genre-tiles button > svg:first-child { width:28px; height:28px; padding:4px; }
+  .luma-genre-tiles button > svg:last-child { display:none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .lumine-entry button,.luma-genre-tiles button { transition:scale 150ms ease,background-color 150ms ease; }
+  .lumine-dialog[open] { animation:lumine-open 180ms ease-out both; }
+  @keyframes lumine-open { from { opacity:0; transform:translateY(8px) scale(.99); } to { opacity:1; transform:none; } }
+}

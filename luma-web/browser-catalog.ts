@@ -1,10 +1,10 @@
 import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCinemeta,stremioType,type CinemetaItem} from "@/lib/cinemeta-format";
 import type {Media} from "@/lib/types";
-import {catalogProgram} from "@/lib/luma/catalog-programs";
+import {catalogProgram,isWesternTv,wantsWesternTv} from "@/lib/luma/catalog-programs";
 import {fuzzyTitleScore,genreSearchCategories} from "@/lib/luma/catalog-search";
 import {gatewayRead,gatewayStatus} from "@/lib/catalog-gateway";
 
-type Snapshot = {library:Media[];platforms:Record<string,Media[]>};
+type Snapshot = {library:Media[];platforms:Record<string,Media[]>;regional?:Record<string,Media[]>};
 const endpoint = "https://v3-cinemeta.strem.io/";
 const normalize = (value:string) => value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
 const cached = new Map<string,{until:number;data:unknown}>();
@@ -67,7 +67,24 @@ export function browserCatalog(fetcher:typeof fetch) {
     if (!value && !local && !seen)throw Error("No se encontró la ficha del título.");
     return {value,local,seen};
   }
-  async function discovery(type:Media["type"],page:number,facet:string,signal:AbortSignal){
+  async function discovery(type:Media["type"],page:number,facet:string,signal:AbortSignal,mexicoOnly=false){
+    if(mexicoOnly){
+      const snapshot=await readSnapshot();
+      const special=facet==="Anime"||facet==="K-dramas";
+      const genre=genreSearchCategories(facet).find(row=>row.type===type)?.facet;
+      const genreIds:Record<string,number>={Acción:type==="tv"?10759:28,Aventura:type==="tv"?10759:12,
+        Comedia:35,Crimen:80,Drama:18,Misterio:9648,"Ciencia ficción":type==="tv"?10765:878,
+        Animación:16,Suspenso:type==="tv"?9648:53,Romance:type==="tv"?18:10749,Terror:type==="tv"?9648:27,
+        Fantasía:type==="tv"?10765:14,Familia:10751,Documentales:99,Telenovela:10766};
+      const pool=[...(snapshot.regional?.[`${type}:${special?facet:""}`]??[]),
+        ...(special?[]:Object.values(snapshot.platforms).flat().filter(item=>item.type===type))];
+      let items=[...new Map(pool.filter(item=>!catalogProgram(item)&&
+        (type!=="tv"||!wantsWesternTv(facet)||isWesternTv(item))&&
+        (!genre||!genreIds[genre]||item.genres?.includes(genreIds[genre])))
+        .map(item=>[item.id,item])).values()];
+      if(facet==="Mejor valoradas")items=items.sort((a,b)=>b.rating-a.rating);
+      return {items:items.slice((page-1)*20,page*20),totalPages:Math.max(1,Math.ceil(items.length/20)),demo:false};
+    }
     const genre=cinemetaFacets[facet];
     const selected=facet==="Mejor valoradas"?"imdbRating":facet==="Novedades populares"?"year":"top";
     if(["Historias reales","De temporada"].includes(facet))return {items:[],totalPages:1,demo:false};

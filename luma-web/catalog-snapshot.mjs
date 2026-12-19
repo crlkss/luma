@@ -62,5 +62,17 @@ export async function catalogSnapshot() {
         ...(sort==="vote_average.desc"?{"vote_count.gte":"180"}:{})}),{results:[]});
       return [key,result.results.filter(row=>!row.adult&&!isProgram(row,type)).map(row=>media(row,type,platform))];
     }))));
-  return {library,platforms:Object.fromEntries(platformLists)};
+  const regional = await Promise.all([
+    ["movie","",{}],["tv","",{}],
+    ["movie","Anime",{with_genres:"16",with_original_language:"ja"}],
+    ["tv","Anime",{with_genres:"16",with_original_language:"ja"}],
+    ["tv","K-dramas",{with_genres:"18",with_origin_country:"KR",with_original_language:"ko"}],
+  ].map(async ([type,facet,filters])=>{
+    const pages=await Promise.all([1,2,3].map(page=>safely(read(`discover/${type}`,{
+      watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy",page:String(page),...filters,
+    }),{results:[]})));
+    return [`${type}:${facet}`,pages.flatMap(page=>page.results)
+      .filter(row=>!row.adult&&!isProgram(row,type)).map(row=>media(row,type))];
+  }));
+  return {library,platforms:Object.fromEntries(platformLists),regional:Object.fromEntries(regional)};
 }
