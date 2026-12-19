@@ -33,6 +33,11 @@ Para un canal privado con Authenticode, configura `LUMA_UPDATE_FEED_URL`,
    Sube el APK firmado con el nombre `Luma-Android.apk` y el manifiesto de
    `app/build/outputs/updates/luma-android.json`.
 
+Para Fire TV con ARM de 32 bits, compila un APK adicional con
+`LUMA_ANDROID_ABI=armeabi-v7a` y un `LUMA_ANDROID_BUILD_DIR` independiente.
+Publica el archivo firmado como `Luma-Fire-TV.apk`. El APK universal y su
+manifiesto siguen siendo los archivos que consulta el actualizador.
+
 Desde Luma 1.0.20, Android descarga el APK dentro de Luma y comprueba su tamaño,
 su SHA-256 y la firma antes de abrir el instalador del sistema. La instalación
 la confirma el usuario. En Android y Fire TV, el usuario concede a Luma el
