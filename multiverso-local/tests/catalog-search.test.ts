@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import {catalogProgram,curatedTv} from "../lib/luma/catalog-programs";
+import {catalogProgram,curatedHome,curatedTv} from "../lib/luma/catalog-programs";
 import {canonicalTitle,fuzzyTitleScore,genreSearchCategories} from "../lib/luma/catalog-search";
 import {matchIndexedTitles} from "../lib/luma/title-index";
-import {findTitles} from "../lib/luma/find-title";
+import {catalogFieldMatcher} from "../lib/luma/catalog-ranking";
+import {rankMexicanTitles,recommendationSignals,titleAliases} from "../lib/luma/taste-ranking";
+import {shufflePlan} from "../lib/luma/mexican-recommendations";
+import {findTitles,rankCatalogHits} from "../lib/luma/find-title";
 import type {Media} from "../lib/types";
 
 const title=(name:string,language:string,genres:number[],id=1):Media=>({
@@ -37,6 +40,35 @@ assert(!curatedTv(title("Soap serial","de",[18,10766])));
 assert(curatedTv(title("Telenovela mexicana","es",[18,10766]),"Telenovela"));
 assert(curatedTv(title("El juego del calamar","ko",[18]),"K-dramas"));
 assert(!curatedTv(title("Off-topic","en",[18]),"K-dramas"));
+
+const actionMatch=catalogFieldMatcher("acción");
+const weighted=[
+  {...title("La noche fría","es",[],7),overview:"Se enfrentan a una acción inesperada"},
+  {...title("Sierra verde","es",[],6),cast:["Acción"]},
+  {...title("El día rojo","es",[],5),keywords:["acción"]},
+  {...title("La colina","es",[10759],4)},
+  {...title("A toda máquina","es",[],3),alternateTitles:["Acción"]},
+  {...title("Acción de medianoche","es",[10759],2)},
+  {...title("Acción","es",[],1)},
+];
+assert.deepEqual(weighted.map(item=>actionMatch(item)?.weight),[15,35,45,60,75,85,100]);
+assert.deepEqual(rankCatalogHits("accion",weighted.map(media=>({media,checked:false,services:[]}))).map(hit=>hit.media.id),
+  [1,2,3,4,5,6,7]);
+assert.equal(catalogFieldMatcher("tom cruise")({...weighted[0],cast:["Tom Cruise"]})?.field,"cast");
+assert.equal(catalogFieldMatcher("viaje temporal")({...weighted[0],synopsisTerms:"viaje misterioso temporal ciudad"})?.field,"synopsis");
+assert(!curatedHome({...title("Recep İvedik 8 - Bölüm 1: Veresiye","tr",[35]),type:"movie"}));
+assert(!curatedHome({...title("Estreno futuro","en",[35]),type:"movie",releaseDate:"2999-01-01"}));
+assert(curatedHome({...title("Película mexicana","es",[35]),type:"movie"}));
+const seed=title("Mi anime","ja",[16,10759],800);
+const liked=title("Otro anime","ja",[16,10759],801);
+const elsewhere=title("Comedia occidental","en",[35],802);
+const seen=title("Anime ya visto","ja",[16,10759],803);
+const profile=recommendationSignals([seed,seen].map(media=>({key:"tv:"+media.id,media,
+  seconds:1000,duration:1100,updatedAt:"2026-12-12T00:00:00Z"})),[],[seed],Date.parse("2026-12-19"));
+assert.equal(shufflePlan(profile,0)[0].feed.facet,"Anime");
+assert.notDeepEqual(shufflePlan(profile,0),shufflePlan(profile,1));
+assert.deepEqual(rankMexicanTitles([seen,elsewhere,liked],profile,{shuffle:true}).map(item=>item.id),[801,802]);
+assert(!rankMexicanTitles([liked],profile,{shuffle:true,excluded:new Set(titleAliases(liked))}).length);
 
 async function integration(){
   const original=globalThis.fetch;

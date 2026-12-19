@@ -4,7 +4,7 @@ import {Search,X,ArrowUpRight} from "lucide-react";
 import {Artwork} from "./Primitives";
 import {Media,mediaKey} from "@/lib/types";
 import {genreSearchCategories,mediaGenreLabels} from "@/lib/luma/catalog-search";
-import {findTitles,type CatalogHit} from "@/lib/luma/find-title";
+import {findTitles,rankCatalogHits,type CatalogHit} from "@/lib/luma/find-title";
 import {PosterGrid, PrismaSpotlight} from "./PrismaCatalog";
 
 function searchMedia(hit: CatalogHit){
@@ -35,7 +35,7 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
         const result=await findTitles(term,page,abort.signal);
         if(abort.signal.aborted)return;
         setPages(result.totalPages);
-        setItems(previous=>[...new Map([...previous,...result.items].map(hit=>[mediaKey(hit.media),hit])).values()]);
+        setItems(previous=>page===1?result.items:rankCatalogHits(term,[...previous,...result.items]));
       }catch(e){if(!abort.signal.aborted)setError((e as Error).message);}
       finally{if(!abort.signal.aborted)setLoading(false);}
     },page===1?280:0);
@@ -57,7 +57,7 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
   const lead=cinema&&!genres.length&&items[0]?searchMedia(items[0]):null;
   return <section className={compact?"general-search compact-search":"general-search"} aria-label="Búsqueda general">
     {!compact&&<header><h2>Buscar en todas las plataformas</h2><button aria-label="Cerrar búsqueda" onClick={close}><X/></button></header>}
-    <label className="search-field"><Search size={20}/><input id={compact?"home-search-input":undefined} ref={input} type="search" maxLength={150} placeholder={compact?"Buscar títulos…":"Película, serie o K-drama"} aria-label="Buscar título" value={query} onChange={event=>changeQuery(event.target.value)} onKeyDown={event=>{
+    <label className="search-field"><Search size={20}/><input id={compact?"home-search-input":undefined} ref={input} type="search" maxLength={150} placeholder="Título, género o actor…" aria-label="Buscar en el catálogo" value={query} onChange={event=>changeQuery(event.target.value)} onKeyDown={event=>{
       if(event.key==="Escape"){
         event.preventDefault();
         if(query)clearQuery();
@@ -71,11 +71,11 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
     }}/>{query?<button type="button" className="search-clear" aria-label="Borrar búsqueda" onClick={clearQuery}><X size={17}/></button>:
     compact&&<span className="search-shortcut" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span>}</label>
     {!query.trim()&&explore}
-    {loading&&<p role="status">Buscando títulos…</p>}
+    {loading&&<p role="status">Buscando…</p>}
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
     {!loading&&!error&&query.trim().length>=2&&!items.length&&<p>No se encontraron títulos en esta página.</p>}
-    {cinema&&genres.length>0&&items.length>0?<section className="prisma-shelf" aria-label="Resultados por género">
-      <h2>{[...new Set(genres.map(genre=>genre.facet))].join(" · ")}</h2>
+    {cinema&&genres.length>0&&items.length>0?<section className="prisma-shelf" aria-label="Resultados de búsqueda">
+      <h2>Resultados</h2>
       <PosterGrid items={items.map(searchMedia)} onOpen={open}/>
     </section>:cinema?lead&&<>
       <PrismaSpotlight media={lead} label="Reproducir" onPlay={()=>cinema.play(lead)}

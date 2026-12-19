@@ -85,7 +85,7 @@ async function handle(req: NextRequest) {
       if (action === "search") {
         const query=z.string().trim().min(2).max(150).parse(p.get("q"));
         const page=z.coerce.number().int().min(1).max(500).parse(p.get("page")||1);
-        return searchCatalog(query,page,secret("WATCH_REGION")||"MX");
+        return searchCatalog(query,page,secret("WATCH_REGION")||"MX",p.get("match")==="title");
       }
       if(action==="recommendations"){
         const type=z.enum(["tv","movie"]).parse(parts[1]);

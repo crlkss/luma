@@ -7,6 +7,7 @@ export type Media = {
   poster: string;
   backdrop: string;
   year: string;
+  releaseDate?: string;
   rating: number;
   platform?: Platform;
   imdb?: string;
@@ -14,6 +15,10 @@ export type Media = {
   metadataSource?: "tvdb";
   originalLanguage?: string;
   originalTitle?: string;
+  alternateTitles?: string[];
+  keywords?: string[];
+  synopsisTerms?: string;
+  voteCount?: number;
   cast?: string[];
   directors?: string[];
   runtime?: number;

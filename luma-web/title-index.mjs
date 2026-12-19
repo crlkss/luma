@@ -24,8 +24,12 @@ const requests=(extend?historical:popular).flatMap(([type,pages,filters])=>Array
   query:{source:"tmdb",path:"discover/"+type,language:"es-MX",sort_by:"popularity.desc",page:String(index+1),
     ...filters},
 })));
-const previous=extend?JSON.parse(await readFile(output,"utf8")):[];
-const titles=new Map(previous.map(row=>[(row[0]?"tv:":"movie:")+row[1],row]));
+const previous=JSON.parse(await readFile(output,"utf8").catch(error=>{
+  if(error.code==="ENOENT"&&!extend)return "[]";
+  throw error;
+}));
+const prior=new Map(previous.map(row=>[(row[0]?"tv:":"movie:")+row[1],row]));
+const titles=extend?new Map(prior):new Map();
 let errors=0;
 for(let offset=0;offset<requests.length;offset+=5){
   await Promise.all(requests.slice(offset,offset+5).map(async ({type,query})=>{
@@ -42,7 +46,7 @@ for(let offset=0;offset<requests.length;offset+=5){
         if(titles.has(key))continue;
         titles.set(key,[type==="tv"?1:0,item.id,title,original===title?"":original||"",
           (item.first_air_date||item.release_date||"").slice(0,4),Math.round((item.vote_average||0)*10),
-          item.poster_path,item.backdrop_path||"",item.original_language||"",item.genre_ids||[]]);
+          item.poster_path,item.backdrop_path||"",item.original_language||"",item.genre_ids||[],...(prior.get(key)?.slice(10)??[])]);
       }
     }catch(error){
       errors++;

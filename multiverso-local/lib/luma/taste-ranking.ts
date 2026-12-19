@@ -155,9 +155,9 @@ function hasTopic(media:Media,doc:Description,topic:Topic){
 }
 
 export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recommendationSignals>,options:{
-  prompt?:string;anchor?:Media;excluded?:ReadonlySet<string>;round?:number;limit?:number;year?:number;
+  prompt?:string;anchor?:Media;excluded?:ReadonlySet<string>;recent?:ReadonlySet<string>;shuffle?:boolean;round?:number;limit?:number;year?:number;
 }={}){
-  const {anchor,excluded,round=0,limit=18,year=new Date().getFullYear()}=options;
+  const {anchor,excluded,recent,shuffle=false,round=0,limit=18,year=new Date().getFullYear()}=options;
   const intent=recommendationIntent(options.prompt??"");
   const anchorDoc=anchor?describe(anchor):undefined;
   const anchorKeys=new Set(anchor?titleAliases(anchor):[]);
@@ -191,12 +191,15 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
     const queryMatch=textSimilarity(query,doc.words,weights);
     const titleMatch=intent.words.some(word=>word.length>=5&&includesWord(normalize(media.title),word));
     const goodYear=doc.year>=1900&&doc.year<=year;
-    const freshness=goodYear?Math.exp(-(year-doc.year)/15):.36;
-    const quality=Number.isFinite(media.rating)&&media.rating>0?(media.rating*.68+6.4*.32)/10:.61;
+    const freshness=goodYear?Math.exp(-(year-doc.year)/(shuffle?10:15)):.36;
+    const confidence=media.voteCount===undefined?.68:media.voteCount/(media.voteCount+25);
+    const quality=Number.isFinite(media.rating)&&media.rating>0?(media.rating*confidence+6.4*(1-confidence))/10:.61;
     const taste=(affinities[0]??0)+.24*(affinities[1]??0)+.10*(affinities[2]??0);
-    const score=related*4.6+taste*(query.size?.53:1)+queryMatch*2.5+
+    if(shuffle&&aversion>=.65&&taste<aversion*.6)return [];
+    const repeated=recent&&titleAliases(media).some(key=>recent.has(key));
+    const score=related*4.6+taste*(shuffle?1.35:query.size?.53:1)+queryMatch*2.5+
       (intent.include.length?queryTopics/intent.include.length*2.1:0)+(titleMatch?.46:0)+
-      quality*.75+freshness*.35-aversion*.89+
+      quality*.75+freshness*(shuffle?.55:.35)-aversion*(shuffle?1.15:.89)-(repeated?2.4:0)+
       Number(titleAliases(media).some(key=>signals.saved.has(key)))*.15+((media.id+round*7)%17)*.006;
     return [{media,doc,score}];
   }).sort((a,b)=>b.score-a.score||a.media.id-b.media.id).slice(0,100);

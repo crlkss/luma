@@ -1,7 +1,8 @@
 import {mediaKey,type Media,type Platform} from "../types";
 import {catalogProgram,curatedTv} from "./catalog-programs";
-import {canonicalTitle,genreSearchCategories,titleMatcher,titleSearchProbes} from "./catalog-search";
-import {matchIndexedTitles,readTitleIndex} from "./title-index";
+import {catalogFieldMatcher,compareCatalogMatches,searchFieldWeights} from "./catalog-ranking";
+import {canonicalTitle,genreSearchCategories,titleSearchProbes} from "./catalog-search";
+import {readTitleIndex} from "./title-index";
 
 export type CatalogHit={
   media:Media;
@@ -10,6 +11,8 @@ export type CatalogHit={
   services:{name:string;mode:string;platform?:Platform}[];
 };
 type SearchPage={items:CatalogHit[];totalPages:number};
+const blankHit=(media:Media):CatalogHit=>({media,checked:false,services:[]});
+const indexPageSize=24;
 
 async function read<T>(route:string,params:Record<string,string>,signal:AbortSignal):Promise<T>{
   const response=await fetch("/api/"+route+"?"+new URLSearchParams(params),{signal});
@@ -18,56 +21,80 @@ async function read<T>(route:string,params:Record<string,string>,signal:AbortSig
   return data;
 }
 
+async function discoverGenres(categories:ReturnType<typeof genreSearchCategories>,page:string,signal:AbortSignal):Promise<SearchPage>{
+  const results=await Promise.allSettled(categories.map(async ({type,facet})=>{
+    const load=(region?:string)=>read<{items:Media[];totalPages:number}>("discovery",
+      {type,facet,page,...(region?{region}:{})},signal);
+    const regional=await load("MX").catch(()=>null);
+    const result=regional&&(regional.items.length||page!=="1")?regional:await load();
+    return {...result,items:result.items.filter(media=>curatedTv(media,facet))};
+  }));
+  const pages=results.flatMap(result=>result.status==="fulfilled"?[result.value]:[]);
+  return {items:pages.flatMap(part=>part.items.map(blankHit)),totalPages:Math.max(1,...pages.map(part=>part.totalPages))};
+}
+
+function identifiers(media:Media){
+  return [...new Set([
+    mediaKey(media),media.tmdbId?media.type+":"+media.tmdbId:"",
+    media.imdb?media.type+":"+media.imdb:"",
+    ...[media.title,media.originalTitle].flatMap(title=>title?[media.type+":"+media.year+":"+title.normalize("NFKC").toLowerCase()]:[]),
+  ].filter(Boolean))];
+}
+
+export function rankCatalogHits(query:string,items:CatalogHit[],limit=Infinity){
+  const match=catalogFieldMatcher(query);
+  const ranked=items.flatMap(hit=>{
+    if(catalogProgram(hit.media))return [];
+    const score=match(hit.media);
+    return score?[{hit,score}]:[];
+  }).sort((a,b)=>compareCatalogMatches(a.score,b.score)||
+    Number(b.hit.checked)-Number(a.hit.checked)||(b.hit.media.voteCount??0)-(a.hit.media.voteCount??0)||
+    b.hit.media.rating-a.hit.media.rating);
+  const seen=new Set<string>();
+  const results=[];
+  for(const {hit} of ranked){
+    const keys=identifiers(hit.media);
+    if(keys.some(key=>seen.has(key)))continue;
+    keys.forEach(key=>seen.add(key));
+    results.push(hit);
+    if(results.length===limit)break;
+  }
+  return results;
+}
+
 export async function findTitles(query:string,page:number,signal:AbortSignal):Promise<SearchPage>{
-  const pageNumber=String(page);
   const term=canonicalTitle(query);
-  const categories=genreSearchCategories(term);
-  if(categories.length){
-    const pages=await Promise.allSettled(categories.map(async ({type,facet})=>{
-      const load=(region?:string)=>read<{items:Media[];totalPages:number}>("discovery",
-        {type,facet,page:pageNumber,...(region?{region}:{})},signal);
-      const regional=await load("MX").catch(()=>null);
-      const result=regional&&(regional.items.length||page>1)?regional:await load();
-      return {...result,items:result.items.filter(media=>curatedTv(media,facet))};
-    }));
-    const available=pages.flatMap(result=>result.status==="fulfilled"?[result.value]:[]);
-    if(!available.length)throw new Error("Este género no está disponible temporalmente.");
-    const items=available.flatMap(group=>group.items.map(media=>({media,checked:false,services:[]})));
-    return {items,totalPages:Math.max(page,...available.map(group=>group.totalPages))};
+  const pageNumber=String(page);
+  const categories=genreSearchCategories(query);
+  const load=(q:string,p=pageNumber)=>read<SearchPage>("search",{q,page:p,match:"title"},signal);
+  const [remote,genreHits,index]=await Promise.all([
+    load(term).catch(()=>null),discoverGenres(categories,pageNumber,signal),readTitleIndex(),
+  ]);
+  if(signal.aborted)throw signal.reason;
+  const local=rankCatalogHits(query,index.map(blankHit));
+  if(!remote&&!genreHits.items.length&&!local.length)throw new Error("No se pudo consultar el catálogo.");
+  const match=catalogFieldMatcher(query);
+  const items=[...(remote?.items??[]),...genreHits.items];
+  if(page===1&&!categories.length&&!items.some(hit=>(match(hit.media)?.weight??0)>=searchFieldWeights.alternate)){
+    const first=local.find(hit=>(match(hit.media)?.weight??0)>=searchFieldWeights.alternate);
+    const correction=first?.media.title;
+    const requests=correction&&correction!==term?[correction]:local.length?[]:titleSearchProbes(term);
+    const probes=await Promise.allSettled(requests.map(q=>load(q,"1")));
+    if(signal.aborted)throw signal.reason;
+    for(const probe of probes)if(probe.status==="fulfilled")items.push(...probe.value.items);
   }
 
-  const load=(q:string,p=pageNumber)=>read<SearchPage>("search",{q,page:p},signal);
-  const scorer=titleMatcher(term);
-  const match=(hit:CatalogHit)=>scorer([hit.media.title,hit.media.originalTitle]);
-  const [remote,index]=await Promise.allSettled([load(term),page===1?readTitleIndex():[]]);
-  if(signal.aborted)throw signal.reason;
-  const local=index.status==="fulfilled"?matchIndexedTitles(term,index.value):[];
-  if(remote.status==="rejected"&&!local.length)throw remote.reason;
-  const result=remote.status==="fulfilled"?remote.value:{items:[],totalPages:1};
-  const main=result.items.filter(hit=>!catalogProgram(hit.media));
-  let items=main;
-  if(page===1&&!main.some(hit=>match(hit)>=.90)){
-    const correction=local[0]?.score>=.86?local[0].media.title:undefined;
-    const queries=correction&&correction!==term?[correction]:titleSearchProbes(term);
-    const probes=await Promise.allSettled(queries.map(q=>load(q,"1")));
-    if(signal.aborted)throw signal.reason;
-    items=[...main,...probes.flatMap(probe=>probe.status==="fulfilled"?probe.value.items:[])
-      .filter(hit=>!catalogProgram(hit.media)&&match(hit)>=.76)];
-  }
-  const titles=new Set<string>(), keys=new Set<string>();
-  const ranked=[...items,...local.map(({media})=>({media,checked:false,services:[]}))]
-    .map(hit=>({hit,score:match(hit)})).filter(({score})=>score>=.74);
-  const results:CatalogHit[]=[];
-  for(const {hit} of ranked.sort((a,b)=>b.score-a.score)){
+  const indexed=new Map(index.flatMap(media=>identifiers(media).map(key=>[key,media] as const)));
+  const merged=items.map(hit=>{
+    const known=identifiers(hit.media).map(key=>indexed.get(key)).find(Boolean);
+    if(!known)return hit;
     const media=hit.media;
-    const key=media.imdb||mediaKey(media);
-    const titleKey=(value:string)=>media.type+":"+media.year+":"+value.normalize("NFKC").toLowerCase();
-    const names=[media.title,media.originalTitle].flatMap(title=>title?[titleKey(title)]:[]);
-    if(keys.has(key)||names.some(name=>titles.has(name)))continue;
-    keys.add(key);
-    names.forEach(name=>titles.add(name));
-    results.push(hit);
-    if(results.length===32)break;
-  }
-  return {...result,items:results};
+    return {...hit,media:{...known,...media,overview:media.overview||known.overview,
+      alternateTitles:media.alternateTitles??known.alternateTitles,keywords:media.keywords??known.keywords,
+      cast:media.cast??known.cast,synopsisTerms:media.synopsisTerms??known.synopsisTerms,
+      imdb:media.imdb??known.imdb,tmdbId:media.tmdbId??known.tmdbId,voteCount:media.voteCount??known.voteCount}};
+  });
+  const localPage=local.slice((page-1)*indexPageSize,page*indexPageSize);
+  return {items:rankCatalogHits(query,[...merged,...localPage],40),
+    totalPages:Math.max(remote?.totalPages??1,genreHits.totalPages,Math.ceil(local.length/indexPageSize))};
 }

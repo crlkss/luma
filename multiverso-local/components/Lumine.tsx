@@ -3,9 +3,9 @@
 import {useEffect,useId,useRef,useState,type FormEvent} from "react";
 import {Send,Shuffle,Sparkles,X} from "lucide-react";
 import {type Media,type Progress,type WatchNote} from "@/lib/types";
-import {chatWithLumine,curateForTaste,curatorCandidate,summarizeTaste,type LumineMessage} from "@/lib/luma/curator";
-import {lumineFeeds,rememberSuggestions,retrieveMexicanTitles} from "@/lib/luma/mexican-recommendations";
-import {rankMexicanTitles,recommendationSignals,referencedTitle} from "@/lib/luma/taste-ranking";
+import {chatWithLumine,curatorCandidate,type LumineMessage} from "@/lib/luma/curator";
+import {lumineFeeds,rememberSuggestions,retrieveMexicanTitles,shuffleCandidates} from "@/lib/luma/mexican-recommendations";
+import {rankMexicanTitles,recommendationSignals,referencedTitle,titleAliases} from "@/lib/luma/taste-ranking";
 import {canonicalTitle,fuzzyTitleScore,genreSearchCategories} from "@/lib/luma/catalog-search";
 import {findTitles} from "@/lib/luma/find-title";
 import {curatedTv} from "@/lib/luma/catalog-programs";
@@ -104,52 +104,39 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
     }
   }
 
-  async function choose(text:string){
-    request.current?.abort();
+  async function choose(){
+    if(request.current)return;
     const run=new AbortController();
     request.current=run;
     setBusy(true);
     setStatus("");
     const signals=recommendationSignals(progress,notes,watchlist);
-    if(television&&!recent.current){
+    if(!recent.current){
       let stored:unknown;
       try{stored=JSON.parse(sessionStorage.getItem(recentKey)||"[]");}catch{}
       recent.current=new Set(Array.isArray(stored)?stored.filter((key):key is string=>typeof key==="string").slice(-180):[]);
     }
     const turn=round.current++;
     try{
-      const known=text?referencedTitle(text,[...watchlist,...progress.slice(0,80).map(row=>row.media)]):undefined;
-      const feeds=lumineFeeds(text,signals,turn,known);
-      const page=television?1+turn%8:1;
-      let pool=await retrieveMexicanTitles(feeds,page,run.signal);
-      if(!pool.length&&page!==1)pool=await retrieveMexicanTitles(feeds,1,run.signal);
-      if(run.signal.aborted)return;
-      const anchor=known||(text?referencedTitle(text,pool):undefined);
-      let local=rankMexicanTitles(pool,signals,{anchor,prompt:text,excluded:recent.current,round:turn,limit:36});
-      if(!local.length&&recent.current?.size){
-        recent.current.clear();
-        local=rankMexicanTitles(pool,signals,{anchor,prompt:text,round:turn,limit:36});
+      let pool=await shuffleCandidates(signals,turn,run.signal);
+      const rank=(excluded?:ReadonlySet<string>)=>rankMexicanTitles(pool,signals,
+        {excluded,recent:recent.current,round:turn,shuffle:true,limit:12});
+      let shown=rank(recent.current);
+      if(shown.length<8&&recent.current.size){
+        const extra=await shuffleCandidates(signals,turn+1,run.signal).catch(()=>[]);
+        if(run.signal.aborted)return;
+        pool=[...pool,...extra];
+        shown=rank(recent.current);
       }
-      if(!local.length){setItems([]);setStatus("No encontré más títulos para esta mezcla en México.");return;}
-      let ordered=local;
-      let usedGroq=false;
-      if(local.length>=8){
-        try{
-          const taste=summarizeTaste(progress,notes,watchlist);
-          if(!taste.types.length)taste.types=["movie","tv"];
-          const ids=await curateForTaste(taste,local.map(curatorCandidate),AbortSignal.any([run.signal,AbortSignal.timeout(3500)]),text);
-          const byKey=new Map(local.map(media=>[curatorCandidate(media).key,media]));
-          const selected=[...new Set(ids)].flatMap(key=>byKey.has(key)?[byKey.get(key)!]:[]);
-          if(selected.length){ordered=[...selected,...local.filter(media=>!selected.includes(media))];usedGroq=true;}
-        }catch{if(run.signal.aborted)return;}
+      if(!shown.length){
+        const previous=new Set(items.flatMap(titleAliases));
+        shown=rank(previous);
       }
-      const shown=ordered.slice(0,television?12:10);
-      if(television&&recent.current){
-        rememberSuggestions(recent.current,shown);
-        try{sessionStorage.setItem(recentKey,JSON.stringify([...recent.current]));}catch{}
-      }
+      if(!shown.length){setStatus("No encontré más títulos disponibles en México para esta mezcla.");return;}
+      rememberSuggestions(recent.current,shown);
+      try{sessionStorage.setItem(recentKey,JSON.stringify([...recent.current]));}catch{}
       setItems(shown);
-      setStatus(usedGroq?"Selección de Lumine · México":"Selección por afinidad · México");
+      setStatus(signals.positive.length?"Basada en tu historial y Mi lista · México":"Popular en México");
     }catch(error){
       if(!run.signal.aborted)setStatus(error instanceof Error?error.message:"No se pudo preparar la selección.");
     }finally{
@@ -177,7 +164,7 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
       <div><h2>{television?"Shuffle para ti":"Lumine"}</h2><p>{television?"Una mezcla de películas, series y anime según tus gustos.":"Encuentra tu próxima película, serie o anime."}</p></div>
       <button ref={anchor} type="button" className="lumine-button" aria-disabled={busy||undefined} data-tv-retain-focus={busy?"":undefined} data-tv-shuffle={television?"":undefined} onClick={()=>{
         if(!television){setOpen(true);return;}
-        if(!busy)void choose("");
+        if(!busy)void choose();
       }}>{television&&<Shuffle size={18} aria-hidden="true"/>}{television?(items.length?"Otra mezcla":"Crear mezcla"):"Chatear con Lumine"}</button>
     </div>
     {television?picks:open&&<dialog ref={dialog} className="lumine-dialog" aria-labelledby={label} onCancel={event=>{event.preventDefault();close();}}>

@@ -68,7 +68,7 @@ export function installBrowserApi() {
           }
           case "status": return Response.json({tmdb:false,tvdbConfigured:false,region:"MX"});
           case "search": {
-            const result=await catalog.search(params.get("q")||"",page,signal);
+            const result=await catalog.search(params.get("q")||"",page,signal,params.get("match")==="title");
             return Response.json({...result,items:result.items.map(media=>({media,originalTitle:media.originalTitle,checked:false,services:[]}))});
           }
           case "discovery": return Response.json(await catalog.discovery(type,page,params.get("facet")||"",signal,params.get("region")==="MX"));

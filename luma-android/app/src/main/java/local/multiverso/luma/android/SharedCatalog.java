@@ -44,6 +44,8 @@ final class SharedCatalog {
         filters.put("sort_by","popularity.desc");
         if(mexicoOnly){
             filters.put("watch_region",REGION);
+            filters.put(type.equals("tv")?"first_air_date.lte":"primary_release_date.lte",
+                java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString());
             filters.put("with_watch_monetization_types","flatrate|free|ads|rent|buy");
         }
         if(!platform.isBlank()){
@@ -143,7 +145,8 @@ final class SharedCatalog {
         JSONObject title=new JSONObject().put("id",raw.getLong("id")).put("type",type)
             .put("title",raw.optString(type.equals("movie")?"title":"name")).put("overview",raw.optString("overview"))
             .put("poster",image(raw.optString("poster_path"),"w500")).put("backdrop",image(raw.optString("backdrop_path"),"w1280"))
-            .put("year",date.substring(0,Math.min(date.length(),4))).put("rating",raw.optDouble("vote_average",0))
+            .put("year",date.substring(0,Math.min(date.length(),4))).put("releaseDate",date)
+            .put("rating",raw.optDouble("vote_average",0)).put("voteCount",raw.optInt("vote_count",0))
             .put("originalLanguage",raw.optString("original_language")).put("genres",genres);
         if(external!=null&&external.optString("imdb_id").matches("tt[0-9]{7,10}"))title.put("imdb",external.getString("imdb_id"));
         if(raw.optJSONArray("seasons")!=null)title.put("seasons",raw.getJSONArray("seasons"));

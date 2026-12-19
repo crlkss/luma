@@ -90,7 +90,11 @@ export function normalize(
       ? `https://image.tmdb.org/t/p/w1280${x.backdrop_path}`
       : "",
     year: (x.release_date || x.first_air_date || "").slice(0, 4),
+    releaseDate:x.release_date||x.first_air_date||undefined,
     rating: x.vote_average || 0,
+    voteCount: x.vote_count,
+    keywords: (x.keywords?.keywords??x.keywords?.results)?.map((item:any)=>item.name),
+    alternateTitles:(x.alternative_titles?.titles??x.alternative_titles?.results)?.map((item:any)=>item.title),
     platform,
     genres: x.genre_ids || x.genres?.map((g: any) => g.id),
     imdb: x.external_ids?.imdb_id,
@@ -336,9 +340,9 @@ export async function detail(type: "tv" | "movie", id: number, savedImdb?:string
   );
 }
 
-export async function searchCatalog(query: string, page: number, region = "MX") {
+export async function searchCatalog(query: string, page: number, region = "MX", titleOnly=false) {
   query=canonicalTitle(query);
-  const genreCategories=genreSearchCategories(query);
+  const genreCategories=titleOnly?[]:genreSearchCategories(query);
   if(genreCategories.length){
     const groups=await Promise.all(genreCategories.map(async category=>{
       const result=await discoverCatalog(category.type,page,category.facet,await catalogHasTmdb());

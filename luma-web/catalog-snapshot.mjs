@@ -26,7 +26,8 @@ function media(row,type,platform) {
     title:row.title||row.name,originalTitle:row.original_title||row.original_name,
     originalLanguage:row.original_language,overview:row.overview||"",
     poster:image(row.poster_path,"w342"),backdrop:image(row.backdrop_path,"w1280"),
-    year:(row.release_date||row.first_air_date||"").slice(0,4),rating:row.vote_average||0,
+    year:(row.release_date||row.first_air_date||"").slice(0,4),releaseDate:row.release_date||row.first_air_date||undefined,
+    rating:row.vote_average||0,voteCount:row.vote_count,
     runtime:row.runtime||undefined,genres:row.genre_ids||row.genres?.map(genre=>genre.id),
     seasons:row.seasons?.map(({season_number,episode_count,name})=>({season_number,episode_count,name}))};
 }
@@ -69,7 +70,8 @@ export async function catalogSnapshot() {
     ["tv","K-dramas",{with_genres:"18",with_origin_country:"KR",with_original_language:"ko"}],
   ].map(async ([type,facet,filters])=>{
     const pages=await Promise.all([1,2,3].map(page=>safely(read(`discover/${type}`,{
-      watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy",page:String(page),...filters,
+      watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy",page:String(page),
+      [type==="tv"?"first_air_date.lte":"primary_release_date.lte"]:new Date().toISOString().slice(0,10),...filters,
     }),{results:[]})));
     return [`${type}:${facet}`,pages.flatMap(page=>page.results)
       .filter(row=>!row.adult&&!isProgram(row,type)).map(row=>media(row,type))];

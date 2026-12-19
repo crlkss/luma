@@ -77,7 +77,8 @@ export function browserCatalog(fetcher:typeof fetch) {
       const genreIds:Record<string,number>={Acción:type==="tv"?10759:28,Aventura:type==="tv"?10759:12,
         Comedia:35,Crimen:80,Drama:18,Misterio:9648,"Ciencia ficción":type==="tv"?10765:878,
         Animación:16,Suspenso:type==="tv"?9648:53,Romance:type==="tv"?18:10749,Terror:type==="tv"?9648:27,
-        Fantasía:type==="tv"?10765:14,Familia:10751,Documentales:99,Telenovela:10766};
+        Fantasía:type==="tv"?10765:14,Familia:10751,Documentales:99,Telenovela:10766,
+        Historia:36,Música:10402,Guerra:10752,"Guerra y política":10768,Western:37,Infantil:10762};
       const pool=[...(snapshot.regional?.[`${type}:${special?facet:""}`]??[]),
         ...(special?[]:Object.values(snapshot.platforms).flat().filter(item=>item.type===type))];
       let items=[...new Map(pool.filter(item=>curatedTv(item,facet)&&
@@ -109,10 +110,10 @@ export function browserCatalog(fetcher:typeof fetch) {
         data.filter(item=>curatedTv(item,facet)&&(!query||fuzzyTitleScore(query,[item.title,item.originalTitle])>=.7)):[];
       return {items,totalPages:1,demo:false};
     },
-    async search(query:string,page:number,signal:AbortSignal) {
+    async search(query:string,page:number,signal:AbortSignal,titleOnly=false) {
       query=canonicalTitle(query);
       if(query.trim().length<2)return {items:[],totalPages:1};
-      const genreCategories=genreSearchCategories(query);
+      const genreCategories=titleOnly?[]:genreSearchCategories(query);
       if(genreCategories.length){
         const groups=await Promise.all(genreCategories.map(category=>discovery(category.type,page,category.facet,signal,true).then(result=>result.items.length||page>1?result:discovery(category.type,page,category.facet,signal))));
         return {items:groups.flatMap(group=>group.items),totalPages:Math.max(1,...groups.map(group=>group.totalPages))};

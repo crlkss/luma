@@ -6,12 +6,12 @@ export type CatalogGenreCategory={id:string;type:Media["type"];facet:string;titl
 const movieGenres:Record<number,string>={28:"Acción",12:"Aventura",16:"Animación",35:"Comedia",80:"Crimen",99:"Documentales",18:"Drama",10751:"Familia",14:"Fantasía",36:"Historia",27:"Terror",10402:"Música",9648:"Misterio",10749:"Romance",878:"Ciencia ficción",10770:"Película de TV",53:"Suspenso",10752:"Guerra",37:"Western"};
 const tvGenres:Record<number,string>={10759:"Acción y aventura",16:"Animación",35:"Comedia",80:"Crimen",99:"Documentales",18:"Drama",10751:"Familia",10762:"Infantil",9648:"Misterio",10765:"Ciencia ficción y fantasía",10766:"Telenovela",10768:"Guerra y política",37:"Western"};
 
-export function mediaGenreLabels(media:Pick<Media,"type"|"genres"|"originalLanguage">){
+export function mediaGenreLabels(media:Pick<Media,"type"|"genres"|"originalLanguage">,limit=3){
   const map=media.type==="tv"?tvGenres:movieGenres;
   const labels=[...new Set((media.genres||[]).flatMap(id=>map[id]?[map[id]]:[]))];
-  if(media.type==="tv"&&media.originalLanguage==="ko")labels.unshift("K-drama");
+  if(media.type==="tv"&&media.originalLanguage==="ko"&&media.genres?.includes(18))labels.unshift("K-drama");
   if(media.type==="tv"&&media.originalLanguage==="ja"&&media.genres?.includes(16))labels.unshift("Anime");
-  return [...new Set(labels)].slice(0,3);
+  return [...new Set(labels)].slice(0,limit);
 }
 
 const categoryRows:[Media["type"],string,string][]=[
@@ -96,8 +96,8 @@ export function genreSearchCategories(query:string):CatalogGenreCategory[]{
 }
 
 // Rank exact titles and prefixes first, then score distinct word matches by edits and proximity.
-export function titleMatcher(query:string){
-  const q=fold(canonicalTitle(query)).slice(0,150);
+export function titleMatcher(query:string,resolveAliases=true){
+  const q=fold(resolveAliases?canonicalTitle(query):query).slice(0,150);
   const input=titleWords(q);
   const joined=input.join("");
   return (titles:unknown[])=>{

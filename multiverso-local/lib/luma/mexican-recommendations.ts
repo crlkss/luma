@@ -40,6 +40,42 @@ export function seedFeed(media:Media):MexicanFeed{
   return {type:media.type,facet:media.type==="tv"&&facet==="Terror"?"Misterio":facet};
 }
 
+const feedKey=(feed:MexicanFeed)=>feed.type+":"+feed.facet;
+
+export function shufflePlan(signals:ReturnType<typeof recommendationSignals>,round:number){
+  const scores=new Map<string,{feed:MexicanFeed;score:number}>();
+  for(const signal of signals.positive){
+    const feed=seedFeed(signal.media);
+    if(!feed.facet)continue;
+    const key=feedKey(feed);
+    const prior=scores.get(key)?.score??0;
+    scores.set(key,{feed,score:prior+signal.weight/Math.sqrt(1+prior)});
+  }
+  for(const {media,negative} of signals.negative){
+    const entry=scores.get(feedKey(seedFeed(media)));
+    if(entry)entry.score-=negative*.55;
+  }
+  const preferred=[...scores.values()].filter(entry=>entry.score>0)
+    .sort((a,b)=>b.score-a.score).map(entry=>entry.feed);
+  const negativeFeeds=new Set(signals.negative.map(signal=>feedKey(seedFeed(signal.media))));
+  const nearby=varietyFeeds.filter(feed=>!negativeFeeds.has(feedKey(feed)));
+  const explore=(nearby.length?nearby:varietyFeeds);
+  const rotation=[...explore.slice(round%explore.length),...explore.slice(0,round%explore.length)];
+  const primary=preferred.slice(0,2);
+  const extra=preferred.length>2?preferred[2+round%(preferred.length-2)]:undefined;
+  const ordered=[...primary,...(extra?[extra]:[]),...rotation];
+  const unique=[...new Map(ordered.map(feed=>[feedKey(feed),feed])).values()];
+  return unique.slice(0,4).map((feed,index)=>({feed,page:index<2?1+round%3:1+(round+index)%3}));
+}
+
+export async function shuffleCandidates(signals:ReturnType<typeof recommendationSignals>,round:number,signal:AbortSignal){
+  const plan=shufflePlan(signals,round);
+  const replies=await Promise.allSettled(plan.map(({feed,page})=>retrieveMexicanTitles([feed],page,signal)));
+  if(signal.aborted)throw signal.reason;
+  if(replies.every(reply=>reply.status==="rejected"))throw Error("No se pudo consultar el catálogo de México.");
+  return replies.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]);
+}
+
 export function lumineFeeds(prompt:string,signals:ReturnType<typeof recommendationSignals>,round:number,anchor?:Media){
   const intent=recommendationIntent(prompt);
   const format=(["movie","tv"] as const).filter(type=>!intent.type||intent.type===type);

@@ -1,7 +1,7 @@
 "use client";
 import WatchList from "./WatchList";
 import PrismaNavigation, {LiquidSwitch} from "./PrismaNavigation";
-import {catalogProgram,curatedTv} from "@/lib/luma/catalog-programs";
+import {catalogProgram,curatedHome} from "@/lib/luma/catalog-programs";
 import type {LiveChannel} from "@/lib/luma/live-tv";
 import {castPlayback,type CastPlayback} from "@/lib/luma/cast";
 import CastPanel from "./CastPanel";
@@ -552,7 +552,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     const abort=new AbortController();
     setDiscoveryError("");
     void Promise.all((["movie","tv"] as const).map(async type=>{
-      const response=await fetch(`/api/discovery?type=${type}`,{signal:abort.signal});
+      const response=await fetch(`/api/discovery?type=${type}&region=MX`,{signal:abort.signal});
       if(!response.ok)throw new Error("No se pudo actualizar el catálogo.");
       return await response.json() as Omit<DiscoveryPage,"page">;
     })).then(([movie,tv])=>{
@@ -575,7 +575,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     setDiscoveryMoreError(before=>({...before,[type]:undefined}));
     const page=current.page+1;
     try {
-      const response=await fetch(`/api/discovery?type=${type}&page=${page}`,{signal:request.signal});
+      const response=await fetch(`/api/discovery?type=${type}&region=MX&page=${page}`,{signal:request.signal});
       if(!response.ok)throw new Error("No se pudieron cargar más títulos.");
       const result: Omit<DiscoveryPage,"page">=await response.json();
       if(!request.signal.aborted)setDiscovery(previous=>({...previous,
@@ -1502,7 +1502,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         const type=platform?(providerType??(filtered.some(media=>media.type==="movie")?"movie":"tv")):homeTab as CatalogType;
         const catalog=discovery[type];
         const provider=platforms.find(item=>item.id===platform);
-        const results=(platform?mergeCatalog(filtered.filter(media=>media.type===type)):catalog.items).filter(media=>!catalogProgram(media));
+        const results=(platform?mergeCatalog(filtered.filter(media=>media.type===type)):catalog.items).filter(platform?media=>!catalogProgram(media):curatedHome);
         const loading=platform?busy:!catalog.page&&!discoveryError;
         const providerPage=providerPages?.key===providerQueryKey?providerPages.pages[type]:undefined;
         const continuation=platform?{
@@ -1611,7 +1611,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               <ProvidersRow onOpen={enter}/>
               {(["movie","tv"] as const).map(type=><PosterShelf key={type}
                 title={discovery[type].demo?`${catalogTypeLabels[type]} para explorar`:`${catalogTypeLabels[type]} populares`}
-                items={discovery[type].items.filter(media=>curatedTv(media))} onOpen={open} onMore={()=>changeHomeTab(type)}
+                items={discovery[type].items.filter(curatedHome)} onOpen={open} onMore={()=>changeHomeTab(type)}
                 pagination={{more:discovery[type].page>0&&discovery[type].page<discovery[type].totalPages,
                   loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
               {watchnotes?.profile===profile&&(!television||socialReady)&&<RecommendationShelves key={profile} progress={progress}
