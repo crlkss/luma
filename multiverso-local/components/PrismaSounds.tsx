@@ -29,7 +29,7 @@ export default function PrismaSounds({quietStart=false}:{quietStart?:boolean}={}
       oscillator.type="sine";
       oscillator.frequency.setValueAtTime(frequency,start);
       gain.gain.setValueAtTime(.0001,start);
-      gain.gain.exponentialRampToValueAtTime(volume*1.85,start+.012);
+      gain.gain.exponentialRampToValueAtTime(volume*1.85,start+.004);
       gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
       oscillator.connect(gain);
       gain.connect(audio.destination);
@@ -69,19 +69,19 @@ export default function PrismaSounds({quietStart=false}:{quietStart?:boolean}={}
       const startupDue=!quietStart&&!startupPlayed&&performance.now()-mountedAt<9000;
       const playControl=()=>{
         if(startupDue){startup();return;}
-        if(isTab){tone(494,.055,.0055);tone(659.25,.065,.0045,.04);}
-        else tone(622.25,.042,.005);
+        if(isTab){tone(370,.045,.008);tone(555,.052,.005,.022);}
+        else tone(432,.040,.008);
       };
       const audio=getContext();
       if(!audio)return;
       if(audio.state==="running"){playControl();return;}
       void audio.resume().then(playControl).catch(()=>{});
     };
-    const cues:Record<ChatSound,number[]>={message:[523,784],invite:[392,523,784],send:[660],reaction:[587,698],depart:[523,392],join:[440,587]};
+    const cues:Record<ChatSound,number[]>={message:[587,740],invite:[440,554,740],send:[494],reaction:[622,831],depart:[494,370],join:[392,523]};
     const onChat=(event:Event)=>{
       const sound=(event as CustomEvent<ChatSound>).detail;
       if(!enabled()||!cues[sound])return;
-      cues[sound].forEach((frequency,index)=>tone(frequency,.12,.018,index*.065));
+      cues[sound].forEach((frequency,index)=>tone(frequency,.102,.015,index*.055));
     };
     const unlock=(event:PointerEvent)=>{
       if(context?.state==="running")return;

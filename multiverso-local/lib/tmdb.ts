@@ -7,8 +7,8 @@ import {seasonalCollection} from "./home-discovery";
 import {completeEpisodeText, needsEpisodeText} from "./episode-metadata";
 import {enrichTvdbEpisodes, catalogHasTvdb} from "./tvdb";
 import {cinemetaDetail, cinemetaDiscovery, cinemetaImdb, cinemetaLegacyId, cinemetaLogo, cinemetaRelated, cinemetaSearch, cinemetaSeason} from "./cinemeta";
-import {fuzzyTitleScore,genreSearchCategories} from "./luma/catalog-search";
-import {catalogProgram,isWesternTv,wantsWesternTv,westernTvCountries} from "./luma/catalog-programs";
+import {canonicalTitle,fuzzyTitleScore,genreSearchCategories,titleSearchProbes} from "./luma/catalog-search";
+import {catalogProgram,curatedTv,isWesternTv,wantsWesternTv,westernTvCountries} from "./luma/catalog-programs";
 import {recommendationGenreAffinity} from "./recommendations";
 const names: Record<Platform, RegExp> = {
   netflix: /^Netflix(?: Standard with Ads)?$/i,
@@ -128,9 +128,7 @@ async function searchTitles(type: "tv" | "movie" | "multi", query: string, page:
   // TMDB does not reliably correct misspellings. If its first pass has no
   // close title, query useful words separately and rank their merged results.
   if(page===1&&![...matches.values()].some(item=>score(item)>=.76)){
-    const words=searchKey(query).split(" ").filter(word=>word.length>=3);
-    const probes=words.length>1?words.slice(0,2):words.length===1&&words[0].length>=5?
-      [...new Set([words[0].slice(0,-1),words[0].slice(1)])]:[];
+    const probes=titleSearchProbes(query);
     const recovered=await Promise.allSettled(probes.map(async probe=>{
       const responses=await Promise.allSettled(["es-MX","en-US"].map(language=>tmdb(`search/${type}`,{query:probe,page:"1",include_adult:"false",language})));
       return responses.flatMap(result=>result.status==="fulfilled"?result.value.results||[]:[]);
@@ -270,6 +268,7 @@ function discoveryFilters(type: Media["type"], facet: string){
   if (facet === "Anime") extras.with_original_language = "ja";
   if (facet === "Anime") extras.with_genres = "16";
   if (genres[facet]) extras.with_genres = genres[facet];
+  if (facet === "K-dramas") extras["vote_count.gte"]="15";
   if (facet === "Mejor valoradas") {extras.sort_by="vote_average.desc";extras["vote_count.gte"]="200";}
   if (facet === "Novedades populares")
     extras.sort_by =
@@ -280,7 +279,7 @@ export async function discoverCatalog(type: Media["type"], page: number, facet="
   const westernTv=type==="tv"&&wantsWesternTv(facet);
   if(mexicoOnly&&!await catalogHasTmdb())throw Error("El catálogo de México no está disponible.");
   if(!await catalogHasTmdb())return cinemetaDiscovery(type,page,facet).then(result=>({
-    ...result,items:result.items.filter(item=>!westernTv||isWesternTv(item)),
+    ...result,items:result.items.filter(item=>curatedTv(item,facet)),
   })).catch(error=>{
     if(facet||page!==1)throw error;
     return {items:demo.filter(media=>media.type===type),totalPages:1,demo:true};
@@ -298,13 +297,13 @@ export async function discoverCatalog(type: Media["type"], page: number, facet="
     page:String(page),
     [type==="tv"?"first_air_date.lte":"primary_release_date.lte"]:new Date().toISOString().slice(0,10),
     ...discoveryFilters(type,facet),
-    ...(mexicoOnly?{watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy",
-      ...(type==="tv"?{without_genres:"10763,10764,10767"}:{})}:{}),
-    ...(westernTv?{with_origin_country:westernTvCountries}:{}),
+    ...(mexicoOnly?{watch_region:"MX",with_watch_monetization_types:"flatrate|free|ads|rent|buy"}:{}),
+    ...(type==="tv"?{without_genres:facet==="Telenovela"?"10763,10764,10767":"10763,10764,10767,10766"}:{}),
+    ...(westernTv&&facet!=="Telenovela"?{with_origin_country:westernTvCountries}:{}),
   },3600);
   return {
     items:data.results.filter((item:any)=>!item.adult).map((item:any)=>normalize(item,type))
-      .filter((item:Media)=>!catalogProgram(item)&&(!westernTv||isWesternTv(item))),
+      .filter((item:Media)=>curatedTv(item,facet)),
     totalPages:Math.min(data.total_pages,500),
     demo:false,
   };
@@ -338,10 +337,11 @@ export async function detail(type: "tv" | "movie", id: number, savedImdb?:string
 }
 
 export async function searchCatalog(query: string, page: number, region = "MX") {
+  query=canonicalTitle(query);
   const genreCategories=genreSearchCategories(query);
   if(genreCategories.length){
     const groups=await Promise.all(genreCategories.map(async category=>{
-      const result=await discoverCatalog(category.type,page,category.facet);
+      const result=await discoverCatalog(category.type,page,category.facet,await catalogHasTmdb());
       return {items:result.items.map((media:Media)=>({media,checked:false,services:[]})),totalPages:result.totalPages};
     }));
     return {items:groups.flatMap(group=>group.items),totalPages:Math.max(page,...groups.map(group=>group.totalPages)),region};
@@ -365,25 +365,24 @@ export async function searchCatalog(query: string, page: number, region = "MX") 
   const candidates = koreanSeries
     ? [koreanSeries, ...main.results.filter(x => x.media_type !== "tv" || x.id !== koreanSeries.id)]
     : main.results;
+  const filtered=candidates.map(raw=>({raw,media:normalize(raw,raw.media_type)})).filter(item=>!catalogProgram(item.media));
   const items=[];
-  for(let i=0;i<candidates.length;i+=5){
-    const batch=await Promise.all(candidates.slice(i,i+5).map(async(x:any)=>{
-      const media=normalize(x,x.media_type);
-      if(catalogProgram(media))return null;
-      const availability=await tmdb(`${x.media_type}/${x.id}/watch/providers`).catch(()=>null);
-      const providers=availability?.results?.[region];
-      const options:[string,any[]][]=[["Suscripción",providers?.flatrate||[]],["Con anuncios",providers?.ads||[]],["Gratis",providers?.free||[]],["Renta",providers?.rent||[]],["Compra",providers?.buy||[]]];
-      return {
-        media, checked:availability!==null,
-        originalTitle:x.original_name||x.original_title,
-        link: typeof providers?.link==="string"&&providers.link.startsWith("https://www.themoviedb.org/") ? providers.link : undefined,
-        services:options.flatMap(([mode,list])=>list.map(service=>({
-          name:service.provider_name,mode,
-          platform:(Object.keys(names) as Platform[]).find(key=>names[key].test(service.provider_name)),
-        }))),
-      };
+  for(let index=0;index<filtered.length;index+=5){
+    const batch=await Promise.all(filtered.slice(index,index+5).map(async ({raw,media})=>{
+    const path=[raw.media_type,raw.id,"watch/providers"].join("/");
+    const availability=await tmdb(path).catch(()=>null);
+    const providers=availability?.results?.[region];
+    const options:[string,any[]][]=[["Suscripción",providers?.flatrate||[]],["Con anuncios",providers?.ads||[]],["Gratis",providers?.free||[]],["Renta",providers?.rent||[]],["Compra",providers?.buy||[]]];
+    return {
+      media,checked:availability!==null,originalTitle:raw.original_name||raw.original_title,
+      link:typeof providers?.link==="string"&&providers.link.startsWith("https://www.themoviedb.org/")?providers.link:undefined,
+      services:options.flatMap(([mode,list])=>list.map(service=>({
+        name:service.provider_name,mode,
+        platform:(Object.keys(names) as Platform[]).find(key=>names[key].test(service.provider_name)),
+      }))),
+    };
     }));
-    items.push(...batch.filter(Boolean));
+    items.push(...batch);
   }
   return {items,totalPages:main.totalPages,region};
 }

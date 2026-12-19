@@ -56,11 +56,12 @@ function focus(node:HTMLElement,smooth=false) {
         return;
     }
     const rect=focusRect(node);
-    const channelResults=node.closest<HTMLElement>(".luma-live-results");
+    const channelResults=node.closest<HTMLElement>(".luma-live-results,.luma-live-regions");
     if(channelResults){
         const frame=channelResults.getBoundingClientRect();
-        const top=rect.top<frame.top+8?rect.top-frame.top-8:rect.bottom>frame.bottom-8?rect.bottom-frame.bottom+8:0;
-        if(top)channelResults.scrollBy({top,behavior:"instant"});
+        const top=rect.top<frame.top+12?rect.top-frame.top-12:rect.bottom>frame.bottom-12?rect.bottom-frame.bottom+12:0;
+        if(top)channelResults.scrollTop+=top;
+        if(frame.bottom>window.innerHeight||frame.top<0)node.scrollIntoView({block:"nearest",inline:"nearest"});
         return;
     }
     const rail=node.closest<HTMLElement>(rails);
@@ -448,11 +449,9 @@ export function setupTvNavigation() {
             const search=livePage.querySelector<HTMLInputElement>(".luma-live-search input");
             const firstChannel=()=>livePage.querySelector<HTMLElement>(channelSelector+'[aria-pressed="true"]')??livePage.querySelector<HTMLElement>(channelSelector);
             const nextChannel=(current:HTMLElement,forward:boolean)=>{
-                const sibling=forward?current.nextElementSibling:current.previousElementSibling;
-                if(sibling instanceof HTMLElement&&sibling.matches(channelSelector))return sibling;
-                const section=current.closest(".luma-live-group");
-                const neighbor=forward?section?.nextElementSibling:section?.previousElementSibling;
-                return neighbor?.querySelector<HTMLElement>(forward?channelSelector:channelSelector+":last-child")??null;
+                const rendered=Array.from(livePage.querySelectorAll<HTMLElement>(channelSelector));
+                const index=rendered.indexOf(current);
+                return index<0?undefined:rendered[index+(forward?1:-1)];
             };
             const selectedRegion=()=>livePage.querySelector<HTMLElement>(".luma-live-region[aria-pressed=true]");
             const regionTargets=()=>candidates(livePage,node=>node.matches(".luma-live-region"));
@@ -467,14 +466,7 @@ export function setupTvNavigation() {
                         return;
                     }
                     const more=livePage.querySelector<HTMLButtonElement>(".luma-live-more:not(:disabled)");
-                    if(more){
-                        more.click();
-                        requestAnimationFrame(()=>{
-                            if(!active.isConnected)return;
-                            const expandedTarget=nextChannel(channel,true);
-                            if(expandedTarget)focus(expandedTarget,smooth);
-                        });
-                    }
+                    if(more)move(more);
                     return;
                 }
                 if(direction==="left"){
@@ -503,15 +495,13 @@ export function setupTvNavigation() {
                 }
                 if(active===search){
                     const first=selectedRegion()||regionTargets()[0]?.node;
-                    if(first)move(first);
+                    const target=first??firstChannel();
+                    if(target)move(target);
                     return;
                 }
                 if(livePage.contains(active)){
-                    if(search)move(search);
-                    else {
-                        const first=firstChannel();
-                        if(first)move(first);
-                    }
+                    const first=selectedRegion()??firstChannel();
+                    if(first)move(first);
                     return;
                 }
             }else if(direction==="up"&&active===search){
@@ -571,6 +561,33 @@ export function setupTvNavigation() {
             const target=next(sameLine,current,direction);
             if(target){move(target);return;}
             if(horizontal)return;
+        }
+        const shuffle=document.querySelector<HTMLElement>("[data-tv-shuffle]");
+        if(shuffle===active&&!horizontal){
+            if(direction==="down"){
+                const result=active.closest(".lumine-entry")?.querySelector<HTMLElement>(".lumine-results .prisma-poster");
+                if(result&&usable(result)){move(result);return;}
+            }
+            const section=active.closest(".prisma-cinema-shelves > *");
+            let sibling=direction==="down"?section?.nextElementSibling:section?.previousElementSibling;
+            while(sibling){
+                const target=Array.from(sibling.querySelectorAll<HTMLElement>(controls)).find(usable);
+                if(target){move(target);return;}
+                sibling=direction==="down"?sibling.nextElementSibling:sibling.previousElementSibling;
+            }
+        }
+        if(shuffle&&usable(shuffle)&&!horizontal&&active!==shuffle){
+            // Shuffle sits between shelves and has no poster rail of its own.
+            const position=active.compareDocumentPosition(shuffle);
+            const before=!!(position&Node.DOCUMENT_POSITION_FOLLOWING);
+            const after=!!(position&Node.DOCUMENT_POSITION_PRECEDING);
+            const origin=active.closest(".prisma-cinema-shelves > *");
+            const shuffleSection=shuffle.closest(".prisma-cinema-shelves > *");
+            if((direction==="down"&&before&&origin?.nextElementSibling===shuffleSection)||
+                (direction==="up"&&after&&(origin?.previousElementSibling===shuffleSection||origin===shuffleSection))){
+                move(shuffle);
+                return;
+            }
         }
         if(row&&shelf&&!horizontal){
             const related=shelf.parentElement?.closest(".prisma-cinema-shelves,.prisma-platform-collections");

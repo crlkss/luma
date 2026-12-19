@@ -49,8 +49,30 @@ final class Catalog {
             int genre=genres.optInt(i,-1);
             if(genre==10763||genre==10764||genre==10767)return true;
         }
+        for(String name:new String[]{media.optString("title"),media.optString("originalTitle")}){
+            String simple=name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").trim();
+            if(simple.matches("sturm der liebe|gute zeiten schlechte zeiten|goede tijden slechte tijden|nonstop(?: [1-6])?|논스톱(?: [1-6])?|부부클리닉 사랑과 전쟁|love and war|mbc (?:best theater|베스트극장)|kbs (?:drama special|드라마 스페셜)|런닝맨"))return true;
+        }
         String title=(media.optString("title")+" "+media.optString("originalTitle"));
         return title.matches("(?i).*(?:^|\\b)(?:the tonight show|the late show|late night with|the late late show|jimmy fallon|jimmy kimmel live|watch what happens live|the daily show|last week tonight|the view|the talk|the graham norton show|good morning america|today show|saturday night live|running man|knowing bros|weekly idol|music bank|inkigayo|m countdown|news|noticias|show en vivo|variety show)(?:\\b|$).*");
+    }
+
+    static boolean curatedTv(JSONObject media,String facet) {
+        if(editorialTv(media))return false;
+        if(!"tv".equals(media.optString("type")))return true;
+        JSONArray genres=media.optJSONArray("genres");
+        boolean soap=false,drama=false,animation=false;
+        for(int i=0;genres!=null&&i<genres.length();i++){
+            int genre=genres.optInt(i);
+            soap|=genre==10766;
+            drama|=genre==18;
+            animation|=genre==16;
+        }
+        String language=media.optString("originalLanguage");
+        if("Anime".equals(facet))return "ja".equals(language)&&animation;
+        if("K-dramas".equals(facet))return "ko".equals(language)&&drama&&!soap;
+        if("Telenovela".equals(facet))return "es".equals(language)||"pt".equals(language);
+        return !soap&&westernTv(media);
     }
 
     private JSONObject get(String resource,long ttl) throws Exception {
@@ -92,7 +114,7 @@ final class Catalog {
             JSONObject media=normalize(values.optJSONObject(i),type);
             if(media==null)continue;
             if("series".equals(type)&&query.isBlank()&&genre.isBlank()&&
-                (editorialTv(media)||!westernTv(media)))continue;
+                (editorialTv(media)||!curatedTv(media,"")))continue;
             items.put(media);
         }
         return items;
@@ -166,6 +188,8 @@ final class Catalog {
         for(int i=0;source!=null && i<source.length();i++) {
             String genre=source.optString(i);
             if("Adult".equals(genre)) return null;
+            if("series".equals(type)&&genre.matches("(?i)news|talk[- ]?show|reality(?:[- ]?tv)?|game[- ]?show|variety(?: show)?"))return null;
+            if("series".equals(type)&&genre.matches("(?i)soap(?: opera)?"))genres.put(10766);
             if(GENRES.containsKey(genre)) genres.put(GENRES.get(genre));
         }
         String originalLanguage=raw.optString("originalLanguage");

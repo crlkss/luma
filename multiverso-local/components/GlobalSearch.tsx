@@ -2,15 +2,12 @@
 import {useEffect,useRef,useState} from "react";
 import {Search,X,ArrowUpRight} from "lucide-react";
 import {Artwork} from "./Primitives";
-import {Media,Platform,mediaKey} from "@/lib/types";
-import {catalogProgram} from "@/lib/luma/catalog-programs";
-import {mediaGenreLabels} from "@/lib/luma/catalog-search";
+import {Media,mediaKey} from "@/lib/types";
+import {genreSearchCategories,mediaGenreLabels} from "@/lib/luma/catalog-search";
+import {findTitles,type CatalogHit} from "@/lib/luma/find-title";
 import {PosterGrid, PrismaSpotlight} from "./PrismaCatalog";
 
-type Service={name:string;mode:string;platform?:Platform};
-type Hit={media:Media;originalTitle?:string;checked:boolean;link?:string;services:Service[]};
-
-function searchMedia(hit: Hit){
+function searchMedia(hit: CatalogHit){
   const service=hit.services.find(item=>item.platform&&["Suscripción","Con anuncios"].includes(item.mode));
   return {...hit.media,platform:service?.platform??hit.media.platform};
 }
@@ -19,7 +16,7 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
   play: (media:Media)=>void; save: (media:Media)=>void; saved: Set<string>;
 }}) {
   const [query,setQuery]=useState("");
-  const [items,setItems]=useState<Hit[]>([]);
+  const [items,setItems]=useState<CatalogHit[]>([]);
   const [page,setPage]=useState(1);
   const [pages,setPages]=useState(0);
   const [loading,setLoading]=useState(false);
@@ -35,13 +32,10 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
     setError("");
     const timer=setTimeout(async()=>{
       try{
-        const params=new URLSearchParams({q:term,page:String(page)});
-        const response=await fetch(`/api/search?${params}`,{signal:abort.signal});
-        const result=await response.json();
-        if(!response.ok)throw new Error(result.error||"La búsqueda falló.");
+        const result=await findTitles(term,page,abort.signal);
         if(abort.signal.aborted)return;
         setPages(result.totalPages);
-        setItems(previous=>[...new Map([...previous,...(result.items as Hit[]).filter(hit=>!catalogProgram(hit.media))].map(hit=>[mediaKey(hit.media),hit])).values()]);
+        setItems(previous=>[...new Map([...previous,...result.items].map(hit=>[mediaKey(hit.media),hit])).values()]);
       }catch(e){if(!abort.signal.aborted)setError((e as Error).message);}
       finally{if(!abort.signal.aborted)setLoading(false);}
     },page===1?280:0);
@@ -59,7 +53,8 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
     changeQuery("");
     input.current?.focus();
   }
-  const lead=cinema&&items[0]?searchMedia(items[0]):null;
+  const genres=genreSearchCategories(query);
+  const lead=cinema&&!genres.length&&items[0]?searchMedia(items[0]):null;
   return <section className={compact?"general-search compact-search":"general-search"} aria-label="Búsqueda general">
     {!compact&&<header><h2>Buscar en todas las plataformas</h2><button aria-label="Cerrar búsqueda" onClick={close}><X/></button></header>}
     <label className="search-field"><Search size={20}/><input id={compact?"home-search-input":undefined} ref={input} type="search" maxLength={150} placeholder={compact?"Buscar títulos…":"Película, serie o K-drama"} aria-label="Buscar título" value={query} onChange={event=>changeQuery(event.target.value)} onKeyDown={event=>{
@@ -79,7 +74,10 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
     {loading&&<p role="status">Buscando títulos…</p>}
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
     {!loading&&!error&&query.trim().length>=2&&!items.length&&<p>No se encontraron títulos en esta página.</p>}
-    {cinema?lead&&<>
+    {cinema&&genres.length>0&&items.length>0?<section className="prisma-shelf" aria-label="Resultados por género">
+      <h2>{[...new Set(genres.map(genre=>genre.facet))].join(" · ")}</h2>
+      <PosterGrid items={items.map(searchMedia)} onOpen={open}/>
+    </section>:cinema?lead&&<>
       <PrismaSpotlight media={lead} label="Reproducir" onPlay={()=>cinema.play(lead)}
         onOpen={()=>open(lead)} onSave={()=>cinema.save(lead)} saved={cinema.saved.has(mediaKey(lead))}/>
       {items[0].link&&<a className="prisma-search-availability" href={items[0].link} target="_blank" rel="noreferrer">

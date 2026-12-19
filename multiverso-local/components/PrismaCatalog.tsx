@@ -7,7 +7,7 @@ import {type Media, type Platform, mediaKey, platforms} from "@/lib/types";
 import {Artwork} from "./Primitives";
 import CoverTitle,{logoFor} from "./experiences/CoverTitle";
 import {touchWeb} from "./CatalogMotion";
-import {catalogProgram} from "@/lib/luma/catalog-programs";
+import {catalogProgram,curatedTv} from "@/lib/luma/catalog-programs";
 import {mediaGenreLabels} from "@/lib/luma/catalog-search";
 
 const resizeTmdb=(src:string,width:string)=>src.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)\//,(_,base)=>base+width+"/");
@@ -416,7 +416,7 @@ async function readDiscovery(category:HomeDiscoveryCategory,page:number,signal:A
   const response=await fetch((provider?"/api/catalog?":"/api/discovery?")+query,{signal});
   if(!response.ok)throw new Error("No se pudo cargar el catálogo.");
   const data=await response.json();
-  return {items:(data.items as Media[]).filter(item=>!catalogProgram(item)),page,totalPages:data.totalPages as number};
+  return {items:(data.items as Media[]).filter(item=>curatedTv(item,category.facet)),page,totalPages:data.totalPages as number};
 }
 
 export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inicio",provider,mexicoOnly}:{

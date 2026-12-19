@@ -86,8 +86,8 @@
 .luma-tv .luma-live-page > header { margin-bottom:14px; }
 .luma-tv .luma-live-page h1 { font-size:clamp(30px,5vh,48px); }
 .luma-tv .luma-live-searchbar { margin-bottom:16px; }
-.luma-tv .luma-live-browser { flex:1; min-height:0; grid-template-columns: clamp(166px,22vw,325px) minmax(0,1fr); gap:clamp(12px,2vw,30px); align-items:stretch; }
-.luma-tv .luma-live-results { overflow-y:auto; overscroll-behavior:contain; overflow-anchor:none; scrollbar-width:thin; padding:6px clamp(7px,1vw,14px); }
+.luma-tv .luma-live-browser { flex:1 1 0; min-height:0; overflow:hidden; grid-template-rows:minmax(0,1fr); grid-template-columns: clamp(166px,22vw,325px) minmax(0,1fr); gap:clamp(12px,2vw,30px); align-items:stretch; }
+.luma-tv .luma-live-results { min-height:0; overflow-y:auto; overscroll-behavior:contain; overflow-anchor:none; scrollbar-width:thin; padding:6px clamp(7px,1vw,14px); }
 .luma-tv .luma-live-browser:not(:has(.luma-live-regions)) .luma-live-results { grid-column:1 / -1; }
 .luma-tv .luma-live-regions { position:static; top:auto; min-height:0; max-height:none; padding:12px; border-radius:18px; }
 .luma-tv .luma-live-regions-title { padding: 5px 9px 14px; }

@@ -45,7 +45,6 @@ final class SharedCatalog {
         if(mexicoOnly){
             filters.put("watch_region",REGION);
             filters.put("with_watch_monetization_types","flatrate|free|ads|rent|buy");
-            if(type.equals("tv"))filters.put("without_genres","10763,10764,10767");
         }
         if(!platform.isBlank()){
             Pattern name=PLATFORMS.get(platform);
@@ -61,6 +60,7 @@ final class SharedCatalog {
             filters.put("with_watch_providers",ids.toString());
             filters.put("with_watch_monetization_types","flatrate|ads");
         }
+        if(type.equals("tv"))filters.put("without_genres",facet.equals("Telenovela")?"10763,10764,10767":"10763,10764,10767,10766");
         int genre=switch(facet){
             case "Acción" -> type.equals("tv")?10759:28;
             case "Anime","Animación" -> 16;
@@ -73,6 +73,12 @@ final class SharedCatalog {
             case "Ciencia ficción" -> type.equals("tv")?10765:878;
             case "Fantasía" -> type.equals("tv")?10765:14;
             case "Telenovela" -> 10766;
+            case "Historia" -> 36;
+            case "Música" -> 10402;
+            case "Guerra" -> 10752;
+            case "Guerra y política" -> 10768;
+            case "Western" -> 37;
+            case "Infantil" -> 10762;
             case "Misterio" -> 9648;
             case "Romance" -> type.equals("tv")?18:10749;
             case "Suspenso","Giros inesperados" -> type.equals("tv")?9648:53;
@@ -85,20 +91,20 @@ final class SharedCatalog {
             filters.put("with_origin_country","KR");
             filters.put("with_original_language","ko");
             filters.put("with_genres","18");
+            filters.put("vote_count.gte","15");
         }
         if(facet.equals("Historias reales"))filters.put("with_keywords","9672");
         if(facet.equals("Mejor valoradas")){
             filters.put("sort_by","vote_average.desc");
             filters.put("vote_count.gte","200");
         }
-        boolean westernTv=type.equals("tv")&&!facet.equals("Anime")&&!facet.equals("K-dramas");
         JSONObject payload=read("tmdb","discover/"+type,filters,4200,1800000);
         JSONArray data=payload.optJSONArray("results"),items=new JSONArray();
         for(int i=0;data!=null&&i<data.length();i++){
             JSONObject row=data.getJSONObject(i);
             if(row.optBoolean("adult"))continue;
             JSONObject item=media(row,type,platform);
-            if(!Catalog.editorialTv(item)&&(!westernTv||Catalog.westernTv(item)))items.put(item);
+            if(Catalog.curatedTv(item,facet))items.put(item);
         }
         return new JSONObject().put("items",items).put("page",page)
             .put("totalPages",Math.min(500,payload.optInt("total_pages",page))).put("demo",false);

@@ -1,7 +1,7 @@
 "use client";
 import WatchList from "./WatchList";
 import PrismaNavigation, {LiquidSwitch} from "./PrismaNavigation";
-import {catalogProgram} from "@/lib/luma/catalog-programs";
+import {catalogProgram,curatedTv} from "@/lib/luma/catalog-programs";
 import type {LiveChannel} from "@/lib/luma/live-tv";
 import {castPlayback,type CastPlayback} from "@/lib/luma/cast";
 import CastPanel from "./CastPanel";
@@ -1611,7 +1611,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
               <ProvidersRow onOpen={enter}/>
               {(["movie","tv"] as const).map(type=><PosterShelf key={type}
                 title={discovery[type].demo?`${catalogTypeLabels[type]} para explorar`:`${catalogTypeLabels[type]} populares`}
-                items={discovery[type].items.filter(media=>!catalogProgram(media))} onOpen={open} onMore={()=>changeHomeTab(type)}
+                items={discovery[type].items.filter(media=>curatedTv(media))} onOpen={open} onMore={()=>changeHomeTab(type)}
                 pagination={{more:discovery[type].page>0&&discovery[type].page<discovery[type].totalPages,
                   loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
               {watchnotes?.profile===profile&&(!television||socialReady)&&<RecommendationShelves key={profile} progress={progress}

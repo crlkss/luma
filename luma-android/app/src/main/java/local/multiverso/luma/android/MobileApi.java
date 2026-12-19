@@ -201,8 +201,8 @@ final class MobileApi {
             JSONArray first=films.join(),second=series.join();
             var merged=new ArrayList<JSONObject>();
             for(int i=0;i<Math.max(first.length(),second.length());i++) {
-                if(i<first.length())merged.add(first.getJSONObject(i));
-                if(i<second.length())merged.add(second.getJSONObject(i));
+                if(i<first.length()&&!Catalog.editorialTv(first.getJSONObject(i)))merged.add(first.getJSONObject(i));
+                if(i<second.length()&&!Catalog.editorialTv(second.getJSONObject(i)))merged.add(second.getJSONObject(i));
             }
             if("flor prueba de reproducción".contains(query.toLowerCase(Locale.ROOT)))
                 merged.add(0,new JSONObject().put("id",1000000000001L).put("type","movie")
@@ -230,7 +230,11 @@ final class MobileApi {
                 .put("checked",false).put("services",new JSONArray()));
             return page(page,pages,hits).put("region","MX");
         }
-        if(type.equals("tv")&&!facet.equals("Anime")&&!facet.equals("K-dramas"))items=filteredWesternTv(items);
+        if(type.equals("tv")){
+            JSONArray filtered=new JSONArray();
+            for(int i=0;i<items.length();i++)if(Catalog.curatedTv(items.getJSONObject(i),facet))filtered.put(items.getJSONObject(i));
+            items=filtered;
+        }
         return page(page,pages,items);
     }
 

@@ -190,23 +190,32 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay,
     first?.focus({preventScroll:true});
   },[region]);
 
-  const groups=useMemo(()=>{
+  const sortedGroups=useMemo(()=>{
     const result=new Map<string,{region:string;name:string;channels:LiveChannel[]}>();
-    for(const channel of shown.slice(0,limit)){
+    for(const channel of shown){
       const name=channel.group?.trim()||"Canales generales";
       const key=channel.region+"\u0000"+name;
       if(!result.has(key))result.set(key,{region:channel.region,name,channels:[]});
       result.get(key)!.channels.push(channel);
     }
     return [...result.values()];
-  },[shown,limit]);
-  const visibleIndex=useMemo(()=>new Map(shown.slice(0,limit).map((channel,index)=>[
+  },[shown]);
+  const groups=useMemo(()=>{
+    let remaining=limit;
+    return sortedGroups.flatMap(group=>{
+      if(remaining<=0)return [];
+      const entries=group.channels.slice(0,remaining);
+      remaining-=entries.length;
+      return [{...group,channels:entries}];
+    });
+  },[sortedGroups,limit]);
+  const visibleIndex=useMemo(()=>new Map(groups.flatMap(group=>group.channels).map((channel,index)=>[
     channel.provider.id+":"+channel.id,index,
-  ])),[shown,limit]);
+  ])),[groups]);
 
   function revealChannelsOnFocus(channel:LiveChannel){
     const index=visibleIndex.get(channel.provider.id+":"+channel.id);
-    if(index!==undefined&&index>=limit-12&&limit<shown.length)setLimit(value=>Math.min(shown.length,value+48));
+    if(index!==undefined&&index>=limit-8&&limit<shown.length)setLimit(value=>Math.max(value,Math.min(shown.length,limit+48)));
   }
 
   async function tune(channel:LiveChannel){

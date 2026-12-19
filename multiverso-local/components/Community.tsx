@@ -1,9 +1,10 @@
 "use client";
 
 import {useEffect, useRef, useState, type FormEvent, type ReactNode} from "react";
-import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Pencil, Plus, Search, Send, Trash2, UsersRound, X} from "lucide-react";
+import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Pencil, Plus, Search, Send, Sparkles, Trash2, UsersRound, X} from "lucide-react";
 import {ProfileAvatar} from "./ProfileAvatar";
 import ProfileShowcase from "./ProfileShowcase";
+import {replyAsLumine} from "@/lib/luma/curator";
 import {communityMedia, communityRequest, type CommunityMedia, type CommunityPerson, type CommunityPost, type CommunityUser} from "@/lib/luma/community";
 import type {Media, Profile, Progress} from "@/lib/types";
 
@@ -40,6 +41,8 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
   const [scope,setScope]=useState<"followers"|"following">();
   const [query,setQuery]=useState("");
   const [posts,setPosts]=useState<CommunityPost[]>([]);
+  const [botReplies,setBotReplies]=useState<CommunityPost[]>([]);
+  const [lumineStatus,setLumineStatus]=useState("");
   const [replyPost,setReplyPost]=useState<CommunityPost>();
   const [cursor,setCursor]=useState<string>();
   const [hasMore,setHasMore]=useState(false);
@@ -87,7 +90,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
     const values=peopleMode?{query,target:viewId,scope}:replyPost?{postId:replyPost.id,before:cursor}:
       viewId?{target:viewId,before:cursor}:{scope:tab,before:cursor};
     setLoading(true);
-    if(!cursor){setPosts([]);setHasMore(false);}
+    if(!cursor){setPosts([]);setBotReplies([]);setHasMore(false);}
     if(!viewId)setPerson(undefined);
     const timer=window.setTimeout(()=>{
       void communityRequest(profile.id,operation,values).then(data=>{
@@ -98,6 +101,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
           const incoming=data.posts;
           setPosts(previous=>cursor?[...previous,...incoming.filter(post=>!previous.some(item=>item.id===post.id))]:incoming);
           setHasMore(incoming.length===24);
+          if(!cursor)setBotReplies(data.lumineReplies??[]);
         }
       }).catch(err=>{if(current)setError(err.message);}).finally(()=>{if(current)setLoading(false);});
     },peopleMode&&query?200:0);
@@ -138,11 +142,20 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
       setError("Escribe una temporada y un episodio válidos.");return;
     }
     run(async()=>{
-      await communityRequest(profile.id,"publish",reply?{text:replyBody,postId:replyPost!.id}:{
+      const result=await communityRequest(profile.id,"publish",reply?{text:replyBody,postId:replyPost!.id}:{
         text:body,media:attachment?{...attachment,season,episode,seconds:scene?seconds:undefined}:undefined,
       });
       if(reply)setReplyBody("");
       else {setBody("");setAttachment(undefined);setShowAttach(false);setScene(false);setSceneTime("");setComposerOpen(false);}
+      if(!/(^|[^\p{L}\p{N}_@])@lumine(?![\p{L}\p{N}_])/iu.test(reply?replyBody:body))return;
+      if(!result.lumineTicket){setLumineStatus("Lumine aún no está disponible en Comunidad.");return;}
+      setLumineStatus("Lumine está preparando su respuesta.");
+      void replyAsLumine(result.lumineTicket).then(()=>{
+        setLumineStatus("Lumine respondió en el hilo.");
+        setCursor(undefined);
+        refresh(value=>value+1);
+      }).catch(()=>setLumineStatus("La publicación se guardó. Lumine no pudo responder ahora."));
+
     });
   }
   function attach(media:CommunityMedia,seconds?:number){
@@ -166,9 +179,11 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
   function renderPost(post:CommunityPost, isReply=false){
     return <article key={post.id} className="community-post">
       <header>
-        <button type="button" className="community-identity" onClick={()=>navigate(post.author.id===profile.id?"mine":"people",post.author.id)}>
+        {post.author.bot?<div className="community-identity community-lumine">
+          <Sparkles size={19}/><span><strong>Lumine</strong><small>@lumine</small></span>
+        </div>:<button type="button" className="community-identity" onClick={()=>navigate(post.author.id===profile.id?"mine":"people",post.author.id)}>
           <ProfileAvatar profile={post.author}/><span><strong>{post.author.name}</strong><small>@{post.author.loginName}</small></span>
-        </button>
+        </button>}
         <time dateTime={post.createdAt}>{formatDate.format(new Date(post.createdAt))}</time>
         {post.author.id===profile.id&&visible&&<button className="community-icon" type="button" aria-label="Eliminar publicación"
           disabled={busy} onClick={()=>updatePost(post,"remove")}><Trash2 size={16}/></button>}
@@ -219,6 +234,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
         {tabs.map(item=><button type="button" key={item.value} aria-current={tab===item.value?"page":undefined}
           onClick={()=>navigate(item.value)}>{item.label}</button>)}
       </nav>}
+      {lumineStatus&&<p className="community-muted" role="status">{lumineStatus}</p>}
       {error&&<div className="community-error" role="alert">{error}<button type="button" className="community-icon" aria-label="Cerrar aviso" onClick={()=>setError("")}><X size={16}/></button></div>}
       {!personal&&visible===false&&<section className="community-invite">
         <div><strong>Únete a Comunidad</strong><p>Tu nombre, usuario, avatar y publicaciones serán visibles para perfiles de Luma. Tú eliges si compartes Mi lista.</p></div>
@@ -284,6 +300,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
           <button type="button" className="community-icon" aria-label="Cerrar" onClick={()=>setComposerOpen(false)}><X size={18}/></button></header>
         <div className="community-compose-input"><ProfileAvatar profile={profile}/><textarea autoFocus aria-label="Escribe tu publicación" placeholder="¿Qué te pareció lo que viste?" value={body}
           onChange={event=>setBody(event.target.value)} maxLength={600} rows={2}/></div>
+        <button type="button" className="community-quiet-action" onClick={()=>setBody(value=>/\B@lumine\b/i.test(value)?value:("@lumine "+value).slice(0,600))}><Sparkles size={15}/> Mencionar a Lumine</button>
         {attachment&&<div className="community-attached"><span><strong>{attachment.title}</strong><small>{episodeLabel(attachment)}</small></span>
           <button type="button" className="community-icon" aria-label="Quitar título" onClick={()=>{setAttachment(undefined);setScene(false);}}><X size={17}/></button>
           {attachment.type==="tv"&&!attachment.episode&&<div className="community-episode">
@@ -313,8 +330,8 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
       </section>}
       {!viewingPeople&&<section className="community-feed" aria-label={replyPost?"Respuestas":"Publicaciones"}>
         {personal&&ownCard&&!replyPost&&<h2 className="luma-profile-publications">Publicaciones y comentarios</h2>}
-        {posts.map(post=>renderPost(post,Boolean(replyPost)))}
-        {!loading&&!posts.length&&!error&&(!viewId||person)&&<div className="community-empty"><MessageCircle size={25}/>
+        {(replyPost?[...posts,...botReplies].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):posts).map(post=>renderPost(post,Boolean(replyPost)))}
+        {!loading&&!posts.length&&!botReplies.length&&!error&&(!viewId||person)&&<div className="community-empty"><MessageCircle size={25}/>
           <h2>{replyPost?"Aún no hay respuestas":"Aún no hay publicaciones"}</h2>
           <p>{tab==="following"?"Sigue a alguien para ver sus publicaciones aquí.":"Las opiniones, episodios y escenas compartidas aparecerán aquí."}</p>
           {tab==="following"&&<button className="community-button secondary" onClick={()=>navigate("people")}>Buscar personas</button>}

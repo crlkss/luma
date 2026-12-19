@@ -39,7 +39,7 @@ export const searchGenreCategories:CatalogGenreCategory[]=categoryRows.map(([typ
 
 const fold=(value:string)=>value.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const aliases:Record<string,string[]>={
-  "anime":["anime","animacion japonesa"],"K-dramas":["kdrama","k drama","drama coreano","series coreanas","doramas","dorama"],
+  "anime":["anime","animacion japonesa"],"K-dramas":["kdrama","kdramas","k drama","k dramas","drama coreano","dramas coreanos","serie coreana","series coreanas","doramas","dorama"],
   "Detectives":["detective","detectives","policiaco","policiales"],
   "Acción":["accion","action","accion y aventura"],"Aventura":["aventura","adventure"],"Animación":["animacion","animation","dibujos animados"],
   "Comedia":["comedia","comedias","humor","comedy"],"Crimen":["crimen","criminal","crime"],
@@ -51,16 +51,34 @@ const aliases:Record<string,string[]>={
   "Telenovela":["telenovela","telenovelas","soap opera"],
 };
 
+const canonicalTitles: Record<string,string> = {
+  "one pice":"One Piece", "one peice":"One Piece",
+  "el metanlist":"El mentalista","metanlist":"The Mentalist","the metanlist":"The Mentalist",
+  "el mentalist":"El mentalista","boku no hero":"My Hero Academia","boku no hero academia":"My Hero Academia",
+};
+
+export function canonicalTitle(query:string){
+  return canonicalTitles[fold(query)]??query.trim();
+}
+
+export function titleSearchProbes(query:string){
+  const words=fold(query).split(" ").filter(word=>word.length>=3);
+  if(words.length>1)return [...new Set(words.slice(0,3))].slice(0,2);
+  const word=words[0];
+  return word?.length>=5?[word.slice(0,-1),word.slice(1)]:[];
+}
+
+const aliasesFlat=Object.entries(aliases).flatMap(([facet,words])=>words.map(word=>({facet,word:fold(word)})));
+
 export function genreSearchCategories(query:string):CatalogGenreCategory[]{
   const term=fold(query);
   if(!term)return [];
   const movieOnly=/\b(pelicula|peliculas|film|films|cine)\b/.test(term);
   const tvOnly=/\b(serie|series|show|shows|dorama|doramas)\b/.test(term);
-  const aliasesFlat=Object.entries(aliases).flatMap(([facet,words])=>words.map(word=>({facet,word:fold(word)})));
-  const found=aliasesFlat
-    .filter(({word})=>term===word||(` ${term} `).includes(` ${word} `))
-    .sort((a,b)=>b.word.length-a.word.length)[0];
-  const fuzzy=found?undefined:aliasesFlat.map(entry=>({entry,score:fuzzyTitleScore(term,[entry.word])}))
+  const descriptor=term.replace(/^(?:(?:peliculas?|films?|cine|series?|shows?) (?:de )?|un[ao]?s? )/,"")
+    .replace(/ (?:peliculas?|films?|series?|shows?)$/,"");
+  const found=aliasesFlat.find(({word})=>word===descriptor||word===term);
+  const fuzzy=found?undefined:aliasesFlat.map(entry=>({entry,score:editSimilarity(descriptor.replace(/ /g,""),entry.word.replace(/ /g,""))}))
     .filter(({entry,score})=>entry.word.length>=4&&score>=.78)
     .sort((a,b)=>b.score-a.score)[0]?.entry;
   if(!found&&!fuzzy)return [];
@@ -73,7 +91,7 @@ export function genreSearchCategories(query:string):CatalogGenreCategory[]{
 }
 
 export function fuzzyTitleScore(query:string,titles:unknown[]){
-  const q=fold(query);
+  const q=fold(canonicalTitle(query));
   if(!q)return 0;
   const candidates=titles.filter((value):value is string=>typeof value==="string"&&!!value).map(fold);
   let best=0;
@@ -98,9 +116,14 @@ function editSimilarity(a:string,b:string){
   if(a===b)return 1;
   if(Math.abs(a.length-b.length)>2)return 0;
   let previous=Array.from({length:b.length+1},(_,index)=>index);
+  let earlier=previous;
   for(let i=1;i<=a.length;i++){
     const current=[i];
-    for(let j=1;j<=b.length;j++)current[j]=Math.min(current[j-1]+1,previous[j]+1,previous[j-1]+(a[i-1]===b[j-1]?0:1));
+    for(let j=1;j<=b.length;j++){
+      current[j]=Math.min(current[j-1]+1,previous[j]+1,previous[j-1]+(a[i-1]===b[j-1]?0:1));
+      if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])current[j]=Math.min(current[j],earlier[j-2]+1);
+    }
+    earlier=previous;
     previous=current;
   }
   return 1-previous[b.length]/Math.max(a.length,b.length);

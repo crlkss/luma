@@ -1,16 +1,16 @@
 import {mediaKey,type Media} from "../types";
-import {catalogProgram} from "./catalog-programs";
+import {curatedTv} from "./catalog-programs";
 import {genreSearchCategories} from "./catalog-search";
 import {recommendationIntent,recommendationSignals,titleAliases} from "./taste-ranking";
 
 export type MexicanFeed={type:Media["type"];facet:string};
 export const varietyFeeds:MexicanFeed[]=[
   {type:"movie",facet:"Acción"},{type:"tv",facet:"Comedia"},
-  {type:"tv",facet:"Anime"},{type:"movie",facet:"Suspenso"},
-  {type:"tv",facet:"K-dramas"},{type:"movie",facet:"Ciencia ficción"},
+  {type:"tv",facet:"Acción"},{type:"movie",facet:"Suspenso"},
+  {type:"tv",facet:"Misterio"},{type:"movie",facet:"Ciencia ficción"},
   {type:"tv",facet:"Crimen"},{type:"movie",facet:"Comedia"},
   {type:"tv",facet:"Ciencia ficción"},{type:"movie",facet:"Drama"},
-  {type:"movie",facet:"Anime"},{type:"tv",facet:"Drama"},
+  {type:"movie",facet:"Aventura"},{type:"tv",facet:"Drama"},
 ];
 type Page={items:Media[];totalPages:number};
 const pages=new Map<string,{page:Page;expires:number}>();
@@ -24,7 +24,7 @@ export async function mexicanPage(feed:MexicanFeed,page:number,signal:AbortSigna
   const response=await fetch("/api/discovery?"+key,{signal});
   if(!response.ok)throw Error("No se pudo consultar el catálogo de México.");
   const data=await response.json() as {items?:Media[];totalPages?:number};
-  const items=(data.items??[]).filter(item=>item.id>0&&item.poster&&!item.live&&!catalogProgram(item));
+  const items=(data.items??[]).filter(item=>item.id>0&&item.poster&&!item.live&&curatedTv(item,feed.facet));
   const result={items,totalPages:Math.min(500,Math.max(0,Number(data.totalPages)||0))};
   if(result.items.length&&pages.size>=48)pages.delete(pages.keys().next().value!);
   if(result.items.length)pages.set(key,{page:result,expires:Date.now()+240_000});

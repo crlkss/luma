@@ -1,19 +1,25 @@
 "use client";
 
 import {useEffect,useId,useRef,useState,type FormEvent} from "react";
-import {Shuffle,Sparkles,X} from "lucide-react";
+import {Send,Shuffle,Sparkles,X} from "lucide-react";
 import {type Media,type Progress,type WatchNote} from "@/lib/types";
-import {curateForTaste,curatorCandidate,summarizeTaste} from "@/lib/luma/curator";
+import {chatWithLumine,curateForTaste,curatorCandidate,summarizeTaste,type LumineMessage} from "@/lib/luma/curator";
 import {lumineFeeds,rememberSuggestions,retrieveMexicanTitles} from "@/lib/luma/mexican-recommendations";
 import {rankMexicanTitles,recommendationSignals,referencedTitle} from "@/lib/luma/taste-ranking";
+import {canonicalTitle,fuzzyTitleScore,genreSearchCategories} from "@/lib/luma/catalog-search";
+import {findTitles} from "@/lib/luma/find-title";
+import {curatedTv} from "@/lib/luma/catalog-programs";
 import {PosterShelf} from "./PrismaCatalog";
 
 const prompts=["Un anime de acción","Una película de suspenso","Series de ciencia ficción","Un K-drama"];
+type ChatTurn=LumineMessage&{items?:Media[]};
 type Props={profile:string;television:boolean;progress:Progress[];notes:WatchNote[];watchlist:Media[];onOpen:(media:Media)=>void};
 
 export default function Lumine({profile,television,progress,notes,watchlist,onOpen}:Props){
   const [prompt,setPrompt]=useState("");
   const [items,setItems]=useState<Media[]>([]);
+  const [history,setHistory]=useState<ChatTurn[]>([]);
+  const conversation=useRef<HTMLDivElement>(null);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [open,setOpen]=useState(false);
@@ -33,6 +39,71 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
     return ()=>{panel?.close();if(anchor.current?.isConnected)anchor.current.focus({preventScroll:true});};
   },[open]);
 
+  useEffect(()=>{
+    if(conversation.current)conversation.current.scrollTop=conversation.current.scrollHeight;
+  },[history,busy]);
+
+  async function chat(message:string){
+    const value=message.trim();
+    if(!value||request.current)return;
+    const run=new AbortController();
+    request.current=run;
+    const turns:ChatTurn[]=[...history,{role:"user",text:value}];
+    setHistory(turns);
+    setPrompt("");
+    setBusy(true);
+    const signals=recommendationSignals(progress,notes,watchlist);
+    const extract=value.match(/\b(?:como|parecid[oa]s? a|similar(?:es)? a|sobre|qu[eé] opinas de)\s+(.+?)(?:\s+(?:pero|sin|excepto)\b|[.!?;,]|$)/i)?.[1];
+    const genre=genreSearchCategories(value);
+    const likelyTitle=extract||(!genre.length&&value.split(/\s+/).length<=6&&!/[?¿]/.test(value)?canonicalTitle(value):"");
+    const similar=/\b(?:como|parecid|similar)/i.test(value);
+    const prior=history.at(-1)?.items?.[0];
+    let answer="";
+    let shown:Media[]=[];
+    try{
+      const saved=[...watchlist,...progress.slice(0,80).map(row=>row.media)];
+      const known=referencedTitle(value,saved);
+      const lookup=likelyTitle?await findTitles(likelyTitle,1,run.signal).catch(()=>null):null;
+      const exact=lookup?.items.find(hit=>fuzzyTitleScore(likelyTitle,[hit.media.title,hit.media.originalTitle])>=.86)?.media;
+      const anchor=known??exact??(similar?prior:undefined);
+      const wantsPicks=similar||!!genre.length||/\b(?:recomi|sugie|algo|ver|otra|otros)/i.test(value);
+      let candidates:Media[]=anchor?[anchor]:[];
+      if(wantsPicks){
+        const feeds=lumineFeeds(value,signals,0,anchor);
+        const pool=await retrieveMexicanTitles(feeds,1,run.signal).catch(()=>[]);
+        const picks=rankMexicanTitles(pool,signals,{anchor,prompt:value,limit:10}).filter(media=>curatedTv(media,
+          media.originalLanguage==="ja"?"Anime":media.originalLanguage==="ko"?"K-dramas":""));
+        candidates=[...candidates,...picks.filter(media=>!anchor||media.id!==anchor.id||media.type!==anchor.type)];
+      }
+      if(run.signal.aborted)return;
+      const meta=candidates.map(curatorCandidate);
+      const result=await chatWithLumine(turns.map(({role,text})=>({role,text})),meta,run.signal).catch(()=>null);
+      if(result){
+        answer=result.answer;
+        const keys=new Set(result.keys);
+        shown=candidates.filter(media=>keys.has(curatorCandidate(media).key)).slice(0,5);
+        if(anchor&&!shown.length)shown=[anchor];
+      }else if(anchor&&!wantsPicks){
+        answer=anchor.overview||"Encontré "+anchor.title+" en el catálogo.";
+        shown=[anchor];
+      }else if(candidates.length>(anchor?1:0)){
+        answer=anchor?"Encontré opciones parecidas a "+anchor.title+" en el catálogo.":"Encontré estas opciones en el catálogo de México.";
+        shown=candidates.filter(media=>media!==anchor).slice(0,5);
+      }else{
+        answer=anchor?"Encontré "+anchor.title+", pero ahora mismo no hay coincidencias fiables para esa petición.":"No pude obtener una respuesta. Puedes reintentar o buscar un título concreto.";
+        shown=anchor?[anchor]:[];
+      }
+    }catch{
+      answer="No pude obtener una respuesta. Inténtalo de nuevo.";
+    }finally{
+      if(request.current===run){
+        request.current=undefined;
+        setBusy(false);
+        if(!run.signal.aborted)setHistory([...turns,{role:"assistant",text:answer,items:shown}]);
+      }
+    }
+  }
+
   async function choose(text:string){
     request.current?.abort();
     const run=new AbortController();
@@ -50,10 +121,15 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
       const known=text?referencedTitle(text,[...watchlist,...progress.slice(0,80).map(row=>row.media)]):undefined;
       const feeds=lumineFeeds(text,signals,turn,known);
       const page=television?1+turn%8:1;
-      const pool=await retrieveMexicanTitles(feeds,page,run.signal);
+      let pool=await retrieveMexicanTitles(feeds,page,run.signal);
+      if(!pool.length&&page!==1)pool=await retrieveMexicanTitles(feeds,1,run.signal);
       if(run.signal.aborted)return;
       const anchor=known||(text?referencedTitle(text,pool):undefined);
-      const local=rankMexicanTitles(pool,signals,{anchor,prompt:text,excluded:recent.current,round:turn,limit:television?12:36});
+      let local=rankMexicanTitles(pool,signals,{anchor,prompt:text,excluded:recent.current,round:turn,limit:36});
+      if(!local.length&&recent.current?.size){
+        recent.current.clear();
+        local=rankMexicanTitles(pool,signals,{anchor,prompt:text,round:turn,limit:36});
+      }
       if(!local.length){setItems([]);setStatus("No encontré más títulos para esta mezcla en México.");return;}
       let ordered=local;
       let usedGroq=false;
@@ -83,11 +159,10 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
 
   function ask(event:FormEvent){
     event.preventDefault();
-    if(prompt.trim())void choose(prompt.trim());
+    if(prompt.trim())void chat(prompt);
   }
 
   function close(){
-    request.current?.abort();
     setOpen(false);
   }
 
@@ -100,20 +175,29 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
     <div className="lumine-lead">
       <span className="lumine-icon"><Sparkles aria-hidden="true" size={22}/></span>
       <div><h2>{television?"Shuffle para ti":"Lumine"}</h2><p>{television?"Una mezcla de películas, series y anime según tus gustos.":"Encuentra tu próxima película, serie o anime."}</p></div>
-      <button ref={anchor} type="button" className="lumine-button" aria-disabled={busy||undefined} data-tv-retain-focus={busy?"":undefined} onClick={()=>{
+      <button ref={anchor} type="button" className="lumine-button" aria-disabled={busy||undefined} data-tv-retain-focus={busy?"":undefined} data-tv-shuffle={television?"":undefined} onClick={()=>{
         if(!television){setOpen(true);return;}
         if(!busy)void choose("");
-      }}>{television&&<Shuffle size={18} aria-hidden="true"/>}{television?(items.length?"Otra mezcla":"Crear mezcla"):"Pregúntale a Lumine"}</button>
+      }}>{television&&<Shuffle size={18} aria-hidden="true"/>}{television?(items.length?"Otra mezcla":"Crear mezcla"):"Chatear con Lumine"}</button>
     </div>
     {television?picks:open&&<dialog ref={dialog} className="lumine-dialog" aria-labelledby={label} onCancel={event=>{event.preventDefault();close();}}>
-      <header><h2 id={label}>Pregúntale a Lumine</h2><button type="button" className="lumine-close" aria-label="Cerrar" onClick={close}><X size={20}/></button></header>
-      <form onSubmit={ask}>
-        <input autoFocus aria-label="¿Qué se te antoja ver?" placeholder="¿Qué se te antoja ver?" value={prompt} maxLength={240}
+      <header><div className="lumine-chat-heading"><span className="lumine-icon"><Sparkles size={19}/></span>
+        <div><h2 id={label}>Lumine</h2><small>Chat de Luma</small></div></div>
+        <button type="button" className="lumine-close" aria-label="Cerrar" onClick={close}><X size={20}/></button></header>
+      <div className="lumine-conversation" ref={conversation} role="log" aria-label="Conversación con Lumine" aria-live="polite">
+        {!history.length&&<><p className="lumine-bubble">Hola, ¿qué te apetece ver? Puedes preguntarme por un título o pedirme algo parecido.</p>
+          <div className="lumine-ideas">{prompts.map(idea=><button type="button" key={idea} onClick={()=>void chat(idea)}>{idea}</button>)}</div></>}
+        {history.map((turn,index)=><div key={index} className={"lumine-turn lumine-turn-"+turn.role}>
+          <span>{turn.role==="user"?"Tú":"Lumine"}</span><p className="lumine-bubble">{turn.text}</p>
+          {!!turn.items?.length&&<PosterShelf title="Títulos mencionados" items={turn.items} onOpen={media=>{close();onOpen(media);}}/>}
+        </div>)}
+        {busy&&<p className="lumine-bubble" role="status">Lumine está respondiendo…</p>}
+      </div>
+      <form onSubmit={ask} className="lumine-composer">
+        <input autoFocus aria-label="Mensaje para Lumine" placeholder="Escribe un mensaje" value={prompt} maxLength={500}
           onChange={event=>setPrompt(event.target.value)}/>
-        <button type="submit" className="lumine-button" disabled={!prompt.trim()}>Recomendar</button>
+        <button type="submit" className="lumine-button" aria-label="Enviar mensaje" disabled={busy||!prompt.trim()}><Send size={19}/></button>
       </form>
-      <div className="lumine-ideas">{prompts.map(idea=><button type="button" key={idea} onClick={()=>{setPrompt(idea);void choose(idea);}}>{idea}</button>)}</div>
-      {picks}
     </dialog>}
   </section>;
 }

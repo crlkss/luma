@@ -2,6 +2,7 @@ import type {Media,Progress,WatchNote} from "@/lib/types";
 import {catalogProgram} from "./catalog-programs";
 
 const endpoint="https://simmoxdguvnigzulgpbf.supabase.co/functions/v1/luma-curator";
+export type LumineMessage={role:"user"|"assistant";text:string};
 const movieGenres:Record<number,string>={28:"Acción",12:"Aventura",16:"Animación",35:"Comedia",80:"Crimen",99:"Documental",18:"Drama",10751:"Familia",14:"Fantasía",36:"Historia",27:"Terror",10402:"Música",9648:"Misterio",10749:"Romance",878:"Ciencia ficción",53:"Thriller",10752:"Bélica",37:"Western"};
 const tvGenres:Record<number,string>={10759:"Acción y aventura",16:"Animación",35:"Comedia",80:"Crimen",99:"Documental",18:"Drama",10751:"Familia",10762:"Infantil",9648:"Misterio",10765:"Ciencia ficción y fantasía",10766:"Telenovela",10768:"Política y guerra",37:"Western"};
 
@@ -79,4 +80,23 @@ export async function curateForTaste(taste:CuratorTaste,candidates:CuratorCandid
   if(!response.ok)throw new Error(typeof data?.error==="string"?data.error:"No se pudo crear tu sección ahora.");
   if(!Array.isArray(data?.keys))throw new Error("La respuesta de recomendaciones no era válida.");
   return data.keys.filter((key:unknown):key is string=>typeof key==="string").slice(0,18);
+}
+
+export async function chatWithLumine(history:LumineMessage[],candidates:CuratorCandidate[],signal:AbortSignal){
+  const response=await fetch(endpoint,{
+    method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",referrerPolicy:"no-referrer",
+    signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
+    body:JSON.stringify({mode:"chat",history:history.slice(-8),candidates:candidates.slice(0,14)}),
+  });
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||typeof data?.answer!=="string"||!data.answer.trim())throw new Error("Lumine no pudo responder.");
+  return {answer:data.answer as string,keys:Array.isArray(data.keys)?data.keys as string[]:[]};
+}
+
+export async function replyAsLumine(ticket:string){
+  const response=await fetch(endpoint,{
+    method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",referrerPolicy:"no-referrer",
+    signal:AbortSignal.timeout(20_000),keepalive:true,body:JSON.stringify({mode:"community",ticket}),
+  });
+  if(!response.ok)throw new Error("Lumine aún no pudo responder en el hilo.");
 }

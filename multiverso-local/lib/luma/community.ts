@@ -5,7 +5,7 @@ export type CommunityMedia = Pick<Media,"id"|"type"|"title"> &
   Partial<Pick<Media,"year"|"poster"|"backdrop"|"imdb"|"metadataSource">> &
   {season?:number;episode?:number;seconds?:number};
 type Person = Pick<Profile,"id"|"name"|"loginName"|"color"|"avatar">;
-export type CommunityUser = Person & {bio?:string};
+export type CommunityUser = Person & {bio?:string;bot?:boolean};
 export type CommunityPerson = Person & {
   bio?:string; isFollowing:boolean; followers:number; following:number; watchlist?:CommunityMedia[];
 };
@@ -15,7 +15,7 @@ export type CommunityPost = {
 };
 export type CommunityResponse = {
   visible?:boolean; listPublic?:boolean; bio?:string; posts?:CommunityPost[];
-  person?:CommunityPerson; people?:CommunityUser[];
+  person?:CommunityPerson; people?:CommunityUser[]; lumineTicket?:string; lumineReplies?:CommunityPost[];
 };
 type Operation = "status"|"feed"|"preferences"|"profile"|"people"|"follow"|"unfollow"|
   "publish"|"remove"|"like"|"unlike"|"thread";

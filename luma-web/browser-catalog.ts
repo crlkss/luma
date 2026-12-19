@@ -1,7 +1,7 @@
 import {cinemetaArtwork,cinemetaEpisodes,cinemetaFacets,cinemetaImdb,normalizeCinemeta,stremioType,type CinemetaItem} from "@/lib/cinemeta-format";
 import type {Media} from "@/lib/types";
-import {catalogProgram,isWesternTv,wantsWesternTv} from "@/lib/luma/catalog-programs";
-import {fuzzyTitleScore,genreSearchCategories} from "@/lib/luma/catalog-search";
+import {catalogProgram,curatedTv} from "@/lib/luma/catalog-programs";
+import {canonicalTitle,fuzzyTitleScore,genreSearchCategories,titleSearchProbes} from "@/lib/luma/catalog-search";
 import {gatewayRead,gatewayStatus} from "@/lib/catalog-gateway";
 
 type Snapshot = {library:Media[];platforms:Record<string,Media[]>;regional?:Record<string,Media[]>};
@@ -78,8 +78,7 @@ export function browserCatalog(fetcher:typeof fetch) {
         Fantasía:type==="tv"?10765:14,Familia:10751,Documentales:99,Telenovela:10766};
       const pool=[...(snapshot.regional?.[`${type}:${special?facet:""}`]??[]),
         ...(special?[]:Object.values(snapshot.platforms).flat().filter(item=>item.type===type))];
-      let items=[...new Map(pool.filter(item=>!catalogProgram(item)&&
-        (type!=="tv"||!wantsWesternTv(facet)||isWesternTv(item))&&
+      let items=[...new Map(pool.filter(item=>curatedTv(item,facet)&&
         (!genre||!genreIds[genre]||item.genres?.includes(genreIds[genre])))
         .map(item=>[item.id,item])).values()];
       if(facet==="Mejor valoradas")items=items.sort((a,b)=>b.rating-a.rating);
@@ -92,7 +91,7 @@ export function browserCatalog(fetcher:typeof fetch) {
     const metas=await list(type,selected,extra,signal);
     const filtered=facet==="Anime"?metas.filter(item=>/\bJapan\b/i.test(item.country||"")):
       facet==="K-dramas"?metas.filter(item=>/\b(korea|south korea|republic of korea)\b/i.test(item.country||"")):metas;
-    const items=rows(filtered,type).filter(item=>!catalogProgram(item));
+    const items=rows(filtered,type).filter(item=>curatedTv(item,facet));
     return {items,totalPages:metas.length>=50?page+1:page,demo:false};
   }
   return {
@@ -105,14 +104,15 @@ export function browserCatalog(fetcher:typeof fetch) {
       const {platforms}=await readSnapshot();
       const data=platforms[`${platform}:${type}:${sort}`]||[];
       const items=page===1&&supported.includes(facet)?
-        data.filter(item=>!catalogProgram(item)&&(!query||fuzzyTitleScore(query,[item.title,item.originalTitle])>=.7)):[];
+        data.filter(item=>curatedTv(item,facet)&&(!query||fuzzyTitleScore(query,[item.title,item.originalTitle])>=.7)):[];
       return {items,totalPages:1,demo:false};
     },
     async search(query:string,page:number,signal:AbortSignal) {
+      query=canonicalTitle(query);
       if(query.trim().length<2)return {items:[],totalPages:1};
       const genreCategories=genreSearchCategories(query);
       if(genreCategories.length){
-        const groups=await Promise.all(genreCategories.map(category=>discovery(category.type,page,category.facet,signal)));
+        const groups=await Promise.all(genreCategories.map(category=>discovery(category.type,page,category.facet,signal,true).then(result=>result.items.length||page>1?result:discovery(category.type,page,category.facet,signal))));
         return {items:groups.flatMap(group=>group.items),totalPages:Math.max(1,...groups.map(group=>group.totalPages))};
       }
       if(page>1)return {items:[],totalPages:1};
@@ -125,9 +125,7 @@ export function browserCatalog(fetcher:typeof fetch) {
       let items=replies.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]);
       const matchScore=(item:Media)=>fuzzyTitleScore(query,[item.title,item.originalTitle]);
       if(!items.some(item=>matchScore(item)>=.76)){
-        const words=normalize(query).split(/\s+/).filter(word=>word.length>=3);
-        const probes=words.length>1?words.slice(0,2):words.length===1&&words[0].length>=5?[words[0].slice(0,-1),words[0].slice(1)]:[];
-        const recovered=await Promise.all(probes.map(term=>searchTerm(term)));
+        const recovered=await Promise.all(titleSearchProbes(query).map(term=>searchTerm(term)));
         items=[...items,...recovered.flatMap(group=>group.flatMap(reply=>reply.status==="fulfilled"?reply.value:[]))
           .filter(item=>matchScore(item)>=.72)];
       }
