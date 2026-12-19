@@ -13,7 +13,7 @@ import {findSpanishSubtitle,isSpanishSubtitle,spanishTrack} from "./automatic-su
 import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import {subtitleVtt} from "@/lib/subtitles";
 import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
-import type {MediaAdapter,MediaAudioTrack} from "./media-adapter";
+import type {HlsPlayback,MediaAdapter,MediaAudioTrack,OpenHls} from "./media-adapter";
 import WebSubtitleMenu,{PlaybackChoice,playbackTrackLabel,type WebSubtitle} from "./WebPlayerTracks";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
 import {usePartyPlayback,type PartyPlayback} from "./WatchParty";
@@ -28,6 +28,7 @@ export default function Player({
   sourcesPending,
   sourceDiagnostics,
   mediaAdapter,
+  loadHls,
   onProgress,
   episodeProgress,
   nextEpisode,
@@ -43,6 +44,7 @@ export default function Player({
   sourcesPending?: boolean;
   sourceDiagnostics?: string[];
   mediaAdapter?: MediaAdapter;
+  loadHls?:()=>Promise<{openHls:OpenHls}>;
   nuvioProviders?: string[];
   nextEpisode?: NextEpisode;
   party?: PartyPlayback;
@@ -94,6 +96,7 @@ export default function Player({
   const selectedWebSubtitle=useRef<WebSubtitle|null>(null);
   const [adaptedAudio,setAdaptedAudio]=useState<MediaAudioTrack[]>([]);
   const [adaptedAudioId,setAdaptedAudioId]=useState<number>();
+  const hlsPlayback=useRef<HlsPlayback|undefined>(undefined);
   const [audioNotice,setAudioNotice]=useState("");
   const [nativeAudio,setNativeAudio]=useState<{id:number;language:string;label:string;enabled:boolean}[]>([]);
   const explicitAudio=useRef<{source:string;id:number}|null>(null);
@@ -232,7 +235,7 @@ export default function Player({
       const elapsed=now-state.since;
       const alternative=sourcesRef.current.some(candidate=>!attempted.current.has(candidate.id));
       const startup=!nativeOpening.current&&!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
-        ?elapsed>(source.webPlayback?(alternative?18000:26000):(alternative?6500:18000))
+        ?elapsed>(source.webPlayback||source.kind==="hls"?(alternative?18000:26000):(alternative?6500:18000))
         :elapsed>90000||(elapsed>45000&&now-state.lastData>20000));
       if(stalled||startup){
         fallbackRef.current(stalled?"La reproducción dejó de recibir datos":lumaWeb&&source.webPlayback?
@@ -308,8 +311,10 @@ export default function Player({
         host.current.appendChild(element);video.current=element;
         const src=localUrl||source.url;
         const path=new URL(src,location.href).pathname.toLowerCase();
-        const nativeHls=(source.kind==="hls"||path.endsWith(".m3u8")||!!source.webPlayback)&&!!element.canPlayType("application/vnd.apple.mpegurl")
-          &&document.documentElement.classList.contains("luma-web");
+        const nativeHls=lumaWeb&&!!element.canPlayType("application/vnd.apple.mpegurl");
+        const userAgent=navigator.userAgent;
+        const preferNativeHls=nativeHls&&/\bSafari\//.test(userAgent)&&
+          !/\b(?:Chrome|Chromium|CriOS|Edg|EdgA|EdgiOS|OPR|FxiOS)\//.test(userAgent);
         const declaredPath=path+" "+(source.filename||"").toLowerCase();
         const detectedType=path==="/api/playback/manifest"||(source.kind==="hls"||path.endsWith(".m3u8"))?"application/x-mpegURL":
           (source.kind==="dash"||path.endsWith(".mpd"))?"application/dash+xml":
@@ -319,13 +324,13 @@ export default function Player({
         // from the final HTTPS response's Content-Type instead of labelling
         // every stream as MP4. Native <video> playback does not require CORS.
         const type=detectedType||(lumaWeb?undefined:"video/mp4");
-        instance=videojs(element,{controls:false,autoplay:false,preload:path==="/api/playback/manifest"?"none":"auto",fluid:false,responsive:true,playbackRates:[.75,1,1.25,1.5,2],html5:{nativeTextTracks:nativeHls,nativeAudioTracks:nativeHls,vhs:{overrideNative:!nativeHls,enableLowInitialPlaylist:true,limitRenditionByPlayerDimensions:true}}});
+        instance=videojs(element,{controls:false,autoplay:false,preload:path==="/api/playback/manifest"?"none":"auto",fluid:false,responsive:true,playbackRates:[.75,1,1.25,1.5,2],html5:{nativeTextTracks:lumaWeb,nativeAudioTracks:nativeHls,vhs:{overrideNative:!nativeHls,enableLowInitialPlaylist:true,limitRenditionByPlayerDimensions:true}}});
         player.current=instance;setActivePlayer(instance);setSubtitleError("");
         instance.volume(playbackPreferences.current.volume);instance.muted(playbackPreferences.current.muted);instance.playbackRate(playbackPreferences.current.rate);
         const refresh=()=>{
           if(cancelled)return;
           const reps=instance.tech(true)?.vhs?.representations?.()||[];
-          setTracks(reps.map((r:any,i:number)=>({id:i,height:r.height,representation:r})));
+          if(!hlsPlayback.current)setTracks(reps.map((r:any,i:number)=>({id:i,height:r.height,representation:r})));
           setText(Array.from(instance.textTracks() as any).filter((t:any)=>["subtitles","captions"].includes(t.kind)).map((t:any,i:number)=>({id:i,label:t.label,language:t.language,track:t})));
         };
         const refreshAudio=()=>{
@@ -398,6 +403,7 @@ export default function Player({
         instance.audioTracks().addEventListener("removetrack",refreshAudio);
         instance.audioTracks().addEventListener("change",refreshAudio);
         const playbackElement=instance.tech(true)?.el();
+        if(playbackElement instanceof HTMLVideoElement)video.current=playbackElement;
         const nativeCandidate=lumaWeb&&nativeHls&&source.kind==="http"&&source.webPlayback==="probe-matroska"&&
           !source.webRequestHeaders&&!localUrl&&!localMkv&&playbackElement instanceof HTMLVideoElement?playbackElement:undefined;
         let triedNative=false;
@@ -520,13 +526,34 @@ export default function Player({
             else setAudioNotice("No se pudo abrir esa pista de audio. Se mantuvo una pista compatible.");
           }
         }
+        const mediaType=adapted?.type||type;
+        const mediaSrc=adapted?.url||src;
+        const hls=!!mediaType?.toLowerCase().includes("mpegurl");
         if(lumaWeb){
-          recordDiagnosis(adapted?.url.startsWith("blob:")?"REMUX-ENTREGADO":
-            nativeHls&&(source.kind==="hls"||path.endsWith(".m3u8")||adapted?.type.toLowerCase().includes("mpegurl"))?"HLS-NATIVO":"REPRODUCCION-INICIO");
+          if(!hls)recordDiagnosis(adapted?.url.startsWith("blob:")?"REMUX-ENTREGADO":"REPRODUCCION-INICIO");
           instance.one("loadeddata",()=>recordDiagnosis("PRIMER-FOTOGRAMA"));
         }
         if(adapted)playback.current.since=Date.now();
-        instance.src(adapted?{src:adapted.url,type:adapted.type}:type?{src,type}:{src});
+        if(lumaWeb&&hls&&loadHls&&!preferNativeHls){
+          const {openHls}=await loadHls();
+          if(cancelled||instance.isDisposed())return;
+          hlsPlayback.current=openHls({
+            video:video.current||element,url:mediaSrc,audioLanguages,audioPreference:seriesTracks.current.audio,
+            subtitlesOff:subtitleChoice.current==="off",levels:setTracks,
+            audio:(rows,id)=>{setAdaptedAudio(rows);setAdaptedAudioId(id);},
+            onError:message=>{setLoading(false);fallbackRef.current(message);},diagnose:recordDiagnosis,
+          });
+        }
+        if(!hlsPlayback.current){
+          if(lumaWeb&&nativeHls&&hls&&video.current){
+            recordDiagnosis("HLS-NATIVO");
+            video.current.removeAttribute("crossorigin");
+            video.current.src=mediaSrc;
+          }else{
+            if(lumaWeb&&hls&&loadHls)throw Error("Este navegador no admite HLS nativo ni MediaSource para hls.js.");
+            instance.src(mediaType?{src:mediaSrc,type:mediaType}:{src:mediaSrc});
+          }
+        }
         if(lumaWeb&&playbackPreferences.current.play&&resumeRef.current<=0)instance.play()?.catch(()=>{});
         // With preload disabled VHS applies EXT-X-START before requesting media.
         if(path==="/api/playback/manifest"&&playbackPreferences.current.play)instance.play()?.catch(()=>{setLoading(false);setSwitchNotice("Pulsa reproducir para cargar el tramo elegido.");});
@@ -535,12 +562,14 @@ export default function Player({
       }catch(e){if(!cancelled){
         if(lumaWeb)recordDiagnosis("PREPARACION-FALLIDA",e instanceof Error&&e.name==="WebMediaReadError"?"lectura de la fuente":undefined);
         setLoading(false);
-        if(localMkv||source.webPlayback)fallbackRef.current((e as Error).message);
+        if(lumaWeb||localMkv||source.webPlayback)fallbackRef.current((e as Error).message);
         else setError((e as Error).message);
       }}
     }
     void init();
-    return()=>{cancelled=true;nativeOpening.current=false;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);void save();if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
+    return()=>{cancelled=true;nativeOpening.current=false;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);
+      void save();hlsPlayback.current?.destroy();hlsPlayback.current=undefined;
+      if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
   },[source?.id,localUrl,restartVersion,localMkv]);
   useEffect(()=>{
     if(lumaWeb||!activePlayer||activePlayer.isDisposed())return;
@@ -647,7 +676,7 @@ export default function Player({
     setWebSubtitleChoice(mode);setSubtitleError("");
     remember({subtitle:mode==="off"?{kind:"off"}:undefined});
     if(instance&&!instance.isDisposed()){
-      if(mode==="off")displaySubtitle(instance);
+      if(mode==="off"){hlsPlayback.current?.selectSubtitle();displaySubtitle(instance);}
       else applySubtitlePreference(Array.from(instance.textTracks()).filter((track:any)=>["subtitles","captions"].includes(track.kind)));
     }
   }
@@ -806,6 +835,7 @@ export default function Player({
   }
   function setWebAudio(track:MediaAudioTrack){
     if(adaptedAudioId===track.id||!source)return;
+    if(hlsPlayback.current){hlsPlayback.current.selectAudio(track.id);remember({audio:trackPreference(track)});return;}
     explicitAudio.current={source:source.id,id:track.id};
     resynchronize();
   }
@@ -835,6 +865,7 @@ export default function Player({
         webSubChoice.current?.abort();selectedWebSubtitle.current=null;
         subtitleChoice.current="manual";setWebSubtitleChoice("native");setSubtitleError("");
         remember({subtitle:{kind:"track",track:trackPreference(track)}});
+        hlsPlayback.current?.selectSubtitle(track.track);
         displaySubtitle(player.current,track.track);
       }} onRemote={selectWebSubtitle} onAuto={()=>setWebSubtitleMode("auto")} onOff={()=>setWebSubtitleMode("off")} onRetry={loadWebSubtitleList}
       onFile={file=>void file.text().then(value=>{
@@ -845,7 +876,8 @@ export default function Player({
       {tracks.some(track=>track.height)&&<label className="web-quality-select">Calidad
         <select value={quality} onChange={event=>{
           const value=event.target.value;setQuality(value);
-          for(const track of tracks)track.representation?.enabled(value==="auto"||track.id===Number(value));
+          if(hlsPlayback.current)hlsPlayback.current.selectLevel(value==="auto"?-1:Number(value));
+          else for(const track of tracks)track.representation?.enabled(value==="auto"||track.id===Number(value));
         }}>
           <option value="auto">Automática</option>
           {tracks.filter((track,i,all)=>track.height&&all.findIndex(item=>item.height===track.height)===i)

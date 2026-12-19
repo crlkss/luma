@@ -48,6 +48,8 @@ export default defineConfig({
       for (const file of ["manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png"])
         this.emitFile({type:"asset",fileName:file,source:fs.readFileSync(path.join(root,file))});
       this.emitFile({type:"asset",fileName:".nojekyll",source:""});
+      this.emitFile({type:"asset",fileName:"licenses/hls.js.txt",
+        source:fs.readFileSync(path.join(root,"node_modules/hls.js/LICENSE"),"utf8")});
       this.emitFile({type:"asset",fileName:"licenses/mediabunny.txt",
         source:"Mediabunny 1.66.7 · https://github.com/Vanilagy/mediabunny/tree/v1.66.7\n\n"+
           fs.readFileSync(path.join(root,"node_modules/mediabunny/LICENSE"),"utf8")});
@@ -60,7 +62,7 @@ export default defineConfig({
               .map(file=>fs.readFileSync(path.join(dir,file),"utf8").split(/\r?\n/).map(line=>line.trimEnd()).join("\n")).join("\n\n")});
       }
       const files = Object.keys(bundle).filter(name => !name.endsWith(".map")&&!name.startsWith(".")&&
-        !/^assets\/(remux-matroska|compatibility-audio|mediabunny-(ac3|dts|truehd|aac-encoder))-/.test(name)).sort();
+        !/^assets\/(hls-playback|remux-matroska|compatibility-audio|mediabunny-(ac3|dts|truehd|aac-encoder))-/.test(name)).sort();
       const essential=new Set(["index.html","prisma-mark.svg"]);
       const addEntry=file=>{
         if(essential.has(file))return;

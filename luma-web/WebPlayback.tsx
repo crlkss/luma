@@ -11,5 +11,5 @@ const adapt:MediaAdapter=async input=>{
 export default function WebPlayback(props:ComponentProps<typeof Player>){
   const needsAdapter=props.sources.some(source=>!!source.webPlayback);
   useEffect(()=>{if(needsAdapter)void import("./remux-matroska").catch(()=>{});},[needsAdapter]);
-  return <Player {...props} mediaAdapter={adapt}/>;
+  return <Player {...props} mediaAdapter={adapt} loadHls={()=>import("./hls-playback")}/>;
 }

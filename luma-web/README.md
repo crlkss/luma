@@ -26,8 +26,10 @@ Ver videos, consultar el catálogo en vivo o sincronizar requiere conexión.
 La PWA no actúa como proxy de video para fuentes externas. Safari reproduce
 directamente los enlaces compatibles sin pedir permiso CORS; para que Luma lea
 un MKV y lo adapte dentro del navegador, el servidor de esa fuente debe permitir
-el origen exacto de Luma por CORS, admitir `Range` y devolver `206` con
-`Content-Range` visible para JavaScript. Si el servidor usa autenticación,
+el origen de Luma por CORS. La ruta de streaming usa `Range` y espera `206`
+con `Content-Range` visible para JavaScript. Si el servidor ignora el rango y
+responde `200`, Luma puede leer hasta 48 MiB temporalmente en memoria. Para
+archivos más grandes, el servidor debe ofrecer rangos o HLS. Si el servidor usa autenticación,
 también debe aceptar la solicitud previa del navegador. Todos los saltos de
 redirección deben terminar en HTTPS con un certificado TLS válido. Un servidor
 que no permita esas operaciones debe habilitar acceso para Luma o entregar un
@@ -64,6 +66,28 @@ solo se puede adaptar dentro de la PWA cuando el servidor autoriza por CORS la
 lectura de bytes y rangos. La web no puede convertir una URL de HTTP a HTTPS si
 el servidor no ofrece TLS, corregir el certificado remoto ni adjuntar a un
 elemento nativo cabeceras privadas que Safari no permite configurar.
+
+## Preparar HLS para una biblioteca propia
+
+Para un archivo autorizado de un servidor sin rangos, o con códecs que el
+navegador no admite, el empaquetador de Luma crea HLS VOD con segmentos fMP4.
+Necesita `ffmpeg` y `ffprobe` en PATH. Copia las pistas compatibles H.264 y
+AAC-LC y convierte solo las que lo requieren. El índice de audio es opcional,
+empieza en cero y permite preparar la edición en el idioma deseado.
+
+```sh
+node luma-web/package-hls.mjs video.mkv video-hls 0
+```
+
+Publica la carpeta completa en el servidor HTTPS de tu biblioteca. Conserva
+los nombres relativos y sirve `.m3u8` como `application/vnd.apple.mpegurl` y
+`.m4s` como `video/iso.segment`. El servidor debe permitir `GET`, `HEAD` y
+`OPTIONS` desde el origen de Luma y exponer `Content-Range`, `Accept-Ranges`
+y `Content-Length`. Debe responder `206` con el rango real cuando llegue
+`Range`. No comprimas los archivos multimedia al servirlos. Usa la URL
+HTTPS de `index.m3u8` como fuente directa o en el complemento de la biblioteca.
+Safari usa HLS nativo. Luma usa hls.js en los otros navegadores compatibles con
+MediaSource, por lo que los manifiestos y segmentos requieren CORS.
 
 ## Compilar y probar
 

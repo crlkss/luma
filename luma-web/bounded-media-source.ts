@@ -3,6 +3,7 @@ import {CustomSource} from "mediabunny";
 const chunkSize=1024*1024;
 const cacheSize=12*chunkSize;
 const initialSize=256*1024;
+const maxMemoryFallback=48*1024*1024;
 
 export class NativePlaybackRequired extends Error {
   constructor(readonly type?:string){
@@ -41,6 +42,7 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
   };
   diagnose?.("HTTPS-ORIGEN",`${origin(original)} · contexto seguro ${window.isSecureContext?"sí":"no"}`);
   let first:Promise<{total:number;bytes:Uint8Array}>|undefined;
+  let sequential:Blob|undefined;
   let effective=original;
   let reportedRange=false;
   let head: {url:string;metadata:Promise<{length:number;etag:string|null}|undefined>}|undefined;
@@ -77,7 +79,37 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
     }finally{request.dispose();}
   }
 
+  async function readSequential(response:Response){
+    const encoding=response.headers.get("Content-Encoding");
+    const length=!encoding||encoding==="identity"?byteLength(response.headers.get("Content-Length")):undefined;
+    const tooLarge=()=>new WebMediaReadError("La fuente ignora los rangos y supera los 48 MB. Necesita rangos válidos o una salida HLS del servidor.");
+    if(length&&length>maxMemoryFallback){
+      void response.body?.cancel().catch(()=>{});
+      throw tooLarge();
+    }
+    if(!response.body)throw new WebMediaReadError("El servidor no entregó un flujo de video.");
+    const reader=response.body.getReader();
+    const blocks:ArrayBuffer[]=[];
+    let loaded=0;
+    try{
+      while(true){
+        const {value,done}=await reader.read();
+        if(done)break;
+        loaded+=value.byteLength;
+        if(loaded>maxMemoryFallback)throw tooLarge();
+        blocks.push(new Uint8Array(value).buffer);
+      }
+      if(!loaded||(length!==undefined&&length!==loaded))
+        throw new WebMediaReadError("La descarga secuencial no entregó el archivo completo.");
+      diagnose?.("HTTP-DESCARGA-SECUENCIAL",String(loaded)+" bytes");
+      return new Blob(blocks);
+    }finally{
+      void reader.cancel().catch(()=>{});
+    }
+  }
+
   async function range(start:number,end:number){
+    if(sequential)return {total:sequential.size,bytes:new Uint8Array(await sequential.slice(start,end).arrayBuffer())};
     for(let attempt=0;;attempt++){
       const requestedUrl=effective,started=performance.now(),request=requestSignal(15000);
       try{
@@ -99,6 +131,11 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
         if(!reportedRange||response.status!==206){
           diagnose?.("HTTP-RANGO",`${response.status}${type?` · ${type}`:""} · Content-Range ${response.headers.has("Content-Range")?"visible":"ausente u oculto"}`);
           reportedRange=true;
+        }
+        if(response.status===200&&start===0&&response.ok&&type!=="application/x-mpegURL"&&type!=="application/dash+xml"){
+          diagnose?.("HTTP-SIN-RANGE",ttfb+" ms · descarga temporal de hasta 48 MB");
+          sequential=await readSequential(response);
+          return {total:sequential.size,bytes:new Uint8Array(await sequential.slice(start,end).arrayBuffer())};
         }
         if(response.status!==206||type==="application/x-mpegURL"||type==="application/dash+xml"){
           void response.body?.cancel().catch(()=>{});
@@ -188,6 +225,6 @@ export function boundedMediaSource(original:string,signal:AbortSignal,diagnose?:
         },
       });
     },
-    dispose(){controller.abort();signal.removeEventListener("abort",abort);},
+    dispose(){controller.abort();sequential=undefined;signal.removeEventListener("abort",abort);},
   });
 }

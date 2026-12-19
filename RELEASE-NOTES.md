@@ -1,3 +1,10 @@
+# Luma 1.0.32 · Android, Android TV, Windows y Web
+
+- Luma Web reproduce HLS con Safari nativo o hls.js y registra errores del manifiesto y sus segmentos.
+- Los MKV que ignoran Range pueden adaptarse en el navegador hasta 48 MiB si el origen permite CORS.
+- Se incluye un empaquetador HLS para bibliotecas propias que conserva el video y el audio compatibles y convierte las pistas necesarias a H.264 y AAC.
+- El APK de Android y Android TV conserva la firma de la versión anterior. Windows se distribuye como instalador 1.0.18.
+
 # Luma 1.0.31 · Android, Android TV, Windows y Web
 
 - La sección «Para ti» puede generar una colección personalizada con la IA de Luma.
@@ -169,4 +176,3 @@ Esta publicación incluye los cambios de la compilación 1.0.1. El aviso de actu
 El instalador de Windows x64 es una versión de prueba sin firma digital. Las actualizaciones de esta edición se instalan manualmente desde GitHub.
 
 El índice incluye atribución y licencia para cada edición. Los vídeos se sirven directamente desde Blender Studio, Wikimedia Commons e Internet Archive.
-
