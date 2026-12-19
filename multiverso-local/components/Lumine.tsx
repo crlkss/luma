@@ -57,7 +57,7 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
       if(!local.length){setItems([]);setStatus("No encontré más títulos para esta mezcla en México.");return;}
       let ordered=local;
       let usedGroq=false;
-      if(!television&&local.length>=8){
+      if(local.length>=8){
         try{
           const taste=summarizeTaste(progress,notes,watchlist);
           if(!taste.types.length)taste.types=["movie","tv"];

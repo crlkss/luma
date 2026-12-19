@@ -1,7 +1,7 @@
 "use client";
 
-import {useEffect, useState, type FormEvent, type ReactNode} from "react";
-import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Plus, Search, Send, Trash2, UsersRound, X} from "lucide-react";
+import {useEffect, useRef, useState, type FormEvent, type ReactNode} from "react";
+import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Pencil, Plus, Search, Send, Trash2, UsersRound, X} from "lucide-react";
 import {ProfileAvatar} from "./ProfileAvatar";
 import ProfileShowcase from "./ProfileShowcase";
 import {communityMedia, communityRequest, type CommunityMedia, type CommunityPerson, type CommunityPost, type CommunityUser} from "@/lib/luma/community";
@@ -58,6 +58,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
   const [sceneTime,setSceneTime]=useState("");
   const [composerOpen,setComposerOpen]=useState(false);
   const [editingBio,setEditingBio]=useState(false);
+  const profileEditor=useRef<HTMLDialogElement>(null);
   const [bioDraft,setBioDraft]=useState("");
   const [bio,setBio]=useState("");
   const canUse=Boolean(profile.cloud&&profile.loginName);
@@ -239,8 +240,16 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
           <button type="button" className="community-icon" disabled={ownCard&&!visible} onClick={()=>setScope("following")}><b>{account.following}</b> Siguiendo</button>
         </div>
         {account.bio&&<div className="community-profile-description">{account.bio}</div>}
-        {ownCard&&profileActions}
-        {ownCard&&<details className="luma-profile-edit"><summary>Editar perfil y privacidad</summary><div className="community-profile-edit">
+        {ownCard&&<div className="luma-profile-shortcuts">
+          {profileActions}
+          <button type="button" className="luma-profile-edit-trigger" title="Editar perfil y privacidad" aria-label="Editar perfil y privacidad"
+            onClick={()=>profileEditor.current?.showModal()}><Pencil size={19}/></button>
+        </div>}
+        {ownCard&&<dialog className="luma-profile-editor" ref={profileEditor} aria-labelledby="luma-profile-editor-title"
+          onClose={()=>setEditingBio(false)}>
+          <header><h2 id="luma-profile-editor-title">Perfil y privacidad</h2>
+            <button type="button" className="community-icon" aria-label="Cerrar" onClick={()=>profileEditor.current?.close()}><X size={21}/></button>
+          </header><div className="community-profile-edit">
           {!editingBio?<button type="button" className="community-quiet-action" onClick={()=>{setBioDraft(bio);setEditingBio(true);}}>Editar descripción</button>:
             <form onSubmit={event=>{event.preventDefault();updatePreferences({bio:bioDraft});}}>
               <textarea aria-label="Descripción del perfil" placeholder="Cuéntales algo de ti" value={bioDraft} maxLength={160}
@@ -254,7 +263,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
             <input type="checkbox" role="switch" checked={listPublic} disabled={busy} onChange={event=>updatePreferences({listPublic:event.target.checked})}/></label>
           <label><span><strong>Perfil visible en Comunidad</strong><small>También controla la visibilidad de tus publicaciones.</small></span>
             <input type="checkbox" role="switch" checked={Boolean(visible)} disabled={busy} onChange={event=>updatePreferences({visible:event.target.checked})}/></label>
-        </div></details>}
+        </div></dialog>}
         {shownList&&<details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{shownList.length}</small></summary>
           {shownList.length?<div>{shownList.map(media=><MediaCard key={media.type+media.id} media={media} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en la lista.</p>}</details>}
       </section>}

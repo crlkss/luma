@@ -51,6 +51,10 @@ final class Net {
         return read(new Request.Builder().url(https(url)).build(),timeout);
     }
 
+    String getFresh(String url,int timeout) throws IOException {
+        return read(new Request.Builder().url(https(url)).cacheControl(okhttp3.CacheControl.FORCE_NETWORK).build(),timeout);
+    }
+
     String getSubtitle(String url, int timeout) throws IOException {
         return read(client,new Request.Builder().url(https(url)).build(),timeout,3_000_000L);
     }

@@ -56,6 +56,13 @@ function focus(node:HTMLElement,smooth=false) {
         return;
     }
     const rect=focusRect(node);
+    const channelResults=node.closest<HTMLElement>(".luma-live-results");
+    if(channelResults){
+        const frame=channelResults.getBoundingClientRect();
+        const top=rect.top<frame.top+8?rect.top-frame.top-8:rect.bottom>frame.bottom-8?rect.bottom-frame.bottom+8:0;
+        if(top)channelResults.scrollBy({top,behavior:"instant"});
+        return;
+    }
     const rail=node.closest<HTMLElement>(rails);
     if(rail&&rail.scrollWidth>rail.clientWidth){
         const frame=rail.getBoundingClientRect();
@@ -439,14 +446,19 @@ export function setupTvNavigation() {
             const channel=active.closest<HTMLElement>(channelSelector);
             const region=active.closest<HTMLElement>(".luma-live-region");
             const search=livePage.querySelector<HTMLInputElement>(".luma-live-search input");
-            const firstChannel=()=>livePage.querySelector<HTMLElement>(channelSelector);
+            const firstChannel=()=>livePage.querySelector<HTMLElement>(channelSelector+'[aria-pressed="true"]')??livePage.querySelector<HTMLElement>(channelSelector);
+            const nextChannel=(current:HTMLElement,forward:boolean)=>{
+                const sibling=forward?current.nextElementSibling:current.previousElementSibling;
+                if(sibling instanceof HTMLElement&&sibling.matches(channelSelector))return sibling;
+                const section=current.closest(".luma-live-group");
+                const neighbor=forward?section?.nextElementSibling:section?.previousElementSibling;
+                return neighbor?.querySelector<HTMLElement>(forward?channelSelector:channelSelector+":last-child")??null;
+            };
             const selectedRegion=()=>livePage.querySelector<HTMLElement>(".luma-live-region[aria-pressed=true]");
             const regionTargets=()=>candidates(livePage,node=>node.matches(".luma-live-region"));
-            const channelTargets=()=>candidates(livePage,node=>node.matches(channelSelector));
             if(channel){
                 if(direction==="up"||direction==="down"){
-                    const current={node:active,rect:active.getBoundingClientRect()};
-                    const target=next(channelTargets(),current,direction);
+                    const target=nextChannel(channel,direction==="down");
                     if(target){move(target);return;}
                     if(direction==="up"){
                         const currentRegion=selectedRegion();
@@ -459,8 +471,7 @@ export function setupTvNavigation() {
                         more.click();
                         requestAnimationFrame(()=>{
                             if(!active.isConnected)return;
-                            const origin={node:active,rect:active.getBoundingClientRect()};
-                            const expandedTarget=next(channelTargets(),origin,"down");
+                            const expandedTarget=nextChannel(channel,true);
                             if(expandedTarget)focus(expandedTarget,smooth);
                         });
                     }
@@ -471,11 +482,7 @@ export function setupTvNavigation() {
                     if(currentRegion)move(currentRegion);
                     return;
                 }
-                if(direction==="right"){
-                    const target=next(channelTargets(),{node:active,rect:active.getBoundingClientRect()},direction);
-                    if(target)move(target);
-                    return;
-                }
+                if(direction==="right")return;
             }else if(region){
                 if(direction==="up"||direction==="down"){
                     const target=next(regionTargets(),{node:active,rect:active.getBoundingClientRect()},direction);
@@ -528,7 +535,7 @@ export function setupTvNavigation() {
             const id=getView()?.dataset.tvView;
             const restored=id&&discoverRemembered(viewFocus.get(id),view);
             if(restored){move(restored);return;}
-            const leading=view.querySelector<HTMLElement>(".luma-profile-tools > summary,#home-search-input");
+            const leading=view.querySelector<HTMLElement>(".luma-profile-tools > button,#home-search-input");
             if(leading&&usable(leading)){move(leading);return;}
             const target=Array.from(view.querySelectorAll<HTMLElement>(controls)).find(node=>
                 !node.matches(".prisma-shelf-edge")&&node.getBoundingClientRect().top>=header.getBoundingClientRect().bottom-8&&usable(node));

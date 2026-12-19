@@ -34,25 +34,32 @@
 .luma-genre-tiles strong,.luma-genre-tiles small { display:block; }
 .luma-genre-tiles small { color:#e2dfe8; font-size:.76rem; margin-top:3px; }
 .luma-more-genres { margin-block:14px; }
-.luma-more-genres summary,.luma-profile-tools summary,.luma-profile-edit summary { display:flex; align-items:center; justify-content:space-between; gap:10px; list-style:none; min-height:44px; padding:9px 13px; border-radius:12px; cursor:pointer; color:#e0dfe1; background:#ffffff0d; }
-.luma-more-genres summary::-webkit-details-marker,.luma-profile-tools summary::-webkit-details-marker,.luma-profile-edit summary::-webkit-details-marker { display:none; }
-.luma-more-genres[open] summary svg,.luma-profile-tools[open] summary svg { rotate:180deg; }
+.luma-more-genres summary { display:flex; align-items:center; justify-content:space-between; gap:10px; list-style:none; min-height:44px; padding:9px 13px; border-radius:12px; cursor:pointer; color:#e0dfe1; background:#ffffff0d; }
+.luma-more-genres summary::-webkit-details-marker { display:none; }
+.luma-more-genres[open] summary svg { rotate:180deg; }
 .luma-more-genres .search-genres { margin-block:10px; max-height:none; overflow:visible; }
 
 .luma-profile-page { width:min(100%,1100px); }
 .luma-profile-page .profile-hero-banner { margin-bottom:12px; min-width:0; }
 .luma-profile-page .profile-showcase-banner { width:100%; min-width:0; max-width:100%; aspect-ratio:4; min-height:126px; background:radial-gradient(ellipse at 25% 0%,#4e4a61,#282731 42%,#16161b 95%); }
 .luma-profile-page .profile-showcase-banner img,.luma-profile-page .profile-showcase-banner video { object-position:center 42%; }
-.profile-hero-banner-edit { display:flex; justify-content:flex-end; }
-.profile-hero-banner-edit:empty { display:none; }
+.luma-profile-page .profile-banner-action { inset:12px 12px auto auto; display:grid; place-items:center; min-width:44px; min-height:44px; padding:0; border-radius:50%; }
 .luma-personal-profile .community-profile-top { gap:18px; margin-bottom:10px; }
 .luma-personal-profile .community-profile-top :is(h1,p) { margin:0; }
 .luma-personal-profile .community-profile-top h1 { line-height:1.08; font-size:clamp(2rem,5vw,4.4rem); }
 .luma-personal-profile .community-profile-top .profile-avatar { width:clamp(62px,9vw,115px); height:clamp(62px,9vw,115px); flex-shrink:0; }
-.luma-profile-tools,.luma-profile-edit { margin-block:13px; }
-.luma-profile-tools>div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:8px; padding-top:8px; }
-.luma-profile-tools button { position:relative; display:flex; align-items:center; gap:9px; min-height:44px; padding:9px 12px; border:1px solid #ffffff15; border-radius:12px; background:#ffffff08; color:inherit; text-align:left; cursor:pointer; }
-.luma-profile-tools button svg { flex-shrink:0; }
+.luma-profile-shortcuts,.luma-profile-tools { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.luma-profile-shortcuts,.luma-personal-profile > .luma-profile-tools { margin-block:14px; }
+.luma-profile-tools button,.luma-profile-edit-trigger { position:relative; display:grid; place-items:center; width:44px; min-height:44px; padding:0; border:1px solid #ffffff1c; border-radius:13px; background:#ffffff0a; color:#dcdce0; cursor:pointer; transition:background-color .16s ease,scale .16s ease; }
+.luma-profile-tools button:is(:hover,:focus-visible),.luma-profile-edit-trigger:is(:hover,:focus-visible) { background:#ffffff20; color:#fff; }
+.luma-profile-tools button:active,.luma-profile-edit-trigger:active { scale:.94; }
+.luma-profile-editor { width:min(500px,calc(100% - 32px)); max-height:85dvh; margin:auto; padding:20px; border:1px solid #3b3b40; border-radius:20px; background:#161618; color:#f3f3f4; }
+.luma-profile-editor::backdrop { background:#000a; }
+.luma-profile-editor > header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.luma-profile-editor h2 { margin:0; font-size:1.25rem; }
+.luma-profile-editor :is(.community-profile-edit,.community-privacy) { margin-inline:0; }
+.luma-tv :is(.luma-profile-tools button,.luma-profile-edit-trigger,.profile-banner-action) { width:50px; min-height:50px; }
+.luma-tv :is(.luma-profile-tools button,.luma-profile-edit-trigger,.profile-banner-action):focus { outline:2px solid #fff; outline-offset:2px; background:#37373a; }
 .luma-profile-publications { margin-top:20px; }
 @media (max-width:550px) {
   .lumine-lead { grid-template-columns:auto 1fr; gap:11px; }

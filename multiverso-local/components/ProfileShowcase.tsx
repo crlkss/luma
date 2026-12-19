@@ -103,11 +103,13 @@ export default function ProfileShowcase({active,profiles,onBack,bannerOnly=false
       {image&&<img src={image} alt="" decoding="async"/>}
       {video&&playing&&<video src={video} poster={image} autoPlay muted loop playsInline onError={()=>{setPlaying(false);setMessage("No se pudo abrir el video del banner en este dispositivo.");}}/>}
       {video&&<button type="button" aria-label={playing?"Detener banner":"Animar banner"} onClick={()=>setPlaying(current=>!current)}><Play size={16}/>{playing?"Detener":"Animar"}</button>}
+      {bannerOnly&&shown&&owner&&<button type="button" className="profile-banner-action" aria-label="Cambiar banner" title="Cambiar banner"
+        aria-expanded={editingBanner} onClick={()=>{setPoster(shown.banner?.image||"");setMotion(shown.banner?.motion||"");setEditingBanner(current=>!current);}}><ImagePlus size={18}/></button>}
     </div>
-    <div className={bannerOnly?"profile-hero-banner-edit":"profile-showcase-identity"}>
-      {!bannerOnly&&<><ProfileAvatar profile={person}/><div><h2>{person.name}</h2>{person.loginName&&<p>@{person.loginName}</p>}</div></>}
+    {!bannerOnly&&<div className="profile-showcase-identity">
+      <ProfileAvatar profile={person}/><div><h2>{person.name}</h2>{person.loginName&&<p>@{person.loginName}</p>}</div>
       {shown&&owner&&<button type="button" onClick={()=>{setPoster(shown.banner?.image||"");setMotion(shown.banner?.motion||"");setEditingBanner(current=>!current);}}><ImagePlus size={16}/> Cambiar banner</button>}
-    </div>
+    </div>}
     {message&&<p role="alert" className="profile-auth-error">{message}</p>}
     {!bannerOnly&&busy&&<p role="status">Cargando perfil…</p>}
     {!bannerOnly&&!canShare&&<p>Sincroniza tu perfil para compartir opiniones con tu grupo.</p>}

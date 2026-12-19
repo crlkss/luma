@@ -238,7 +238,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const [prioritySaving,setPrioritySaving]=useState<Set<string>>(()=>new Set());
   const pendingPriorities=useRef(new Set<string>());
   const settingsBody=useRef<HTMLDivElement>(null);
-  const liveReturnPosition=useRef<{top:number;key:string}|null>(null);
   const setupPending=useRef(false);
   const [setupGuide,setSetupGuide]=useState(false);
   const [platform, setPlatform] = useState<Platform | null>(null),
@@ -1123,6 +1122,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   const [homeCategory,setHomeCategory]=useState<{category:HomeDiscoveryCategory;shelf:DiscoveryShelf;fromSearch?:boolean;provider?:Platform;mexicoOnly?:boolean}|null>(null);
   const [collectionQuery,setCollectionQuery]=useState("");
   const [onlyInProgress,setOnlyInProgress]=useState(false);
+  const markingEpisodes=useRef(new Set<string>());
   function changeHomeTab(tab:HomeTab){
     setHomeCategory(null);
     setGlobalSearch(false);
@@ -1139,7 +1139,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   }
   function playLiveChannel(channel:LiveChannel,sources:Source[]){
     const digest=Array.from(channel.provider.id+":"+channel.id).reduce((hash,character)=>(Math.imul(hash,31)+character.charCodeAt(0))>>>0,7);
-    liveReturnPosition.current={top:window.scrollY,key:channel.provider.id+":"+channel.id};
     setWatchingParty(undefined);
     setPlaying({media:{id:9_100_000_000_000+digest,live:true,type:"movie",title:channel.name,overview:"",poster:channel.logo||"",backdrop:"",year:"",rating:0,
       liveChannel:channel.type?{providerId:channel.provider.id,providerName:channel.provider.name,channelId:channel.id,channelType:channel.type}:undefined},
@@ -1213,20 +1212,17 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     setGlobalSearch(false);
     window.scrollTo({top:0});
   }
-  const profileActions=<details className="luma-profile-tools">
-    <summary data-tv-initial>Opciones del perfil <ChevronDown size={17} aria-hidden="true"/></summary>
-    <div>
-      <button type="button" onClick={()=>navigateHome("history")}><History size={19}/> Historial</button>
-      <button type="button" onClick={()=>setPanel("settings")}><Settings2 size={19}/> Ajustes</button>
-      <button type="button" onClick={()=>{setOpenProfileGroup(false);setPanel("profiles");}}><UserRound size={19}/> Cambiar o editar perfil</button>
-      {television&&<button type="button" onClick={openCastReceiver}><Cast size={19}/> Recibir en esta pantalla</button>}
+  const profileActions=<nav className="luma-profile-tools" aria-label="Accesos del perfil">
+      <button type="button" data-tv-initial aria-label="Ajustes" title="Ajustes" onClick={()=>setPanel("settings")}><Settings2 size={20}/></button>
+      <button type="button" aria-label="Historial" title="Historial" onClick={()=>navigateHome("history")}><History size={20}/></button>
+      <button type="button" aria-label="Cambiar de perfil" title="Cambiar de perfil" onClick={()=>{setOpenProfileGroup(false);setPanel("profiles");}}><UserRound size={20}/></button>
+      {television&&<button type="button" aria-label="Recibir en esta pantalla" title="Recibir en esta pantalla" onClick={openCastReceiver}><Cast size={20}/></button>}
       {ownCloudProfile&&<>
-        <button type="button" onClick={()=>setPanel("party")}><UsersRound size={19}/> Ver juntos</button>
-        <button type="button" onClick={()=>{setShareEpisode(undefined);setPanel("groups");}}><MessagesSquare size={19}/> Grupos <Unread count={messageCount}/></button>
-        <button type="button" onClick={()=>setPanel("inbox")}><Bell size={19}/> Notificaciones <Unread count={inviteCount}/></button>
+        <button type="button" aria-label="Ver juntos" title="Ver juntos" onClick={()=>setPanel("party")}><UsersRound size={20}/></button>
+        <button type="button" aria-label="Grupos" title="Grupos" onClick={()=>{setShareEpisode(undefined);setPanel("groups");}}><MessagesSquare size={20}/><Unread count={messageCount}/></button>
+        <button type="button" aria-label="Notificaciones" title="Notificaciones" onClick={()=>setPanel("inbox")}><Bell size={20}/><Unread count={inviteCount}/></button>
       </>}
-    </div>
-  </details>;
+  </nav>;
   useEffect(()=>{
     if(!profileChosen||playing)return;
     const shortcut=(event:KeyboardEvent)=>{
@@ -1375,6 +1371,20 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       notify("Entrada eliminada del historial.");
     }catch(error){notify((error as Error).message);}
   }
+  async function markEpisodeWatched(media:Media,episode:Episode,prior?:Progress){
+    const key=mediaKey(media,episode.season_number,episode.episode_number);
+    if(markingEpisodes.current.has(key)||(prior&&isFinished(prior,"tv")))return;
+    const duration=prior?.duration||(episode.runtime&&episode.runtime>0?episode.runtime*60:1);
+    const record:Progress={key,media,platform:media.platform,season:episode.season_number,episode:episode.episode_number,
+      seconds:duration,duration,updatedAt:new Date().toISOString(),playback:prior?.playback};
+    const revision=stateVersion.current;
+    markingEpisodes.current.add(key);
+    try{
+      await api("progress",{...record,profile});
+      if(revision===stateVersion.current)setProgress(items=>[record,...items.filter(item=>item.key!==key)]);
+    }catch(error){notify((error as Error).message);}
+    finally{markingEpisodes.current.delete(key);}
+  }
   const releaseNotice = useReleaseNotice(profilesLoaded && profileChosen && (!television||panel==="settings"),
     !setupGuide && !panel && !playing && !selected, !television);
   const showReleaseNotice=()=>{
@@ -1485,7 +1495,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           </div>
         </>
       ) : !platform&&homeTab==="live"?<Suspense fallback={<p className="luma-live-loading" role="status">Abriendo TV…</p>}>
-        <LiveTV key={profile} providers={providers} playlist={iptv?.profile===profile?iptv.channels:[]} onPlaylist={channels=>setIptv({profile,channels})} onSettings={()=>{setSettingsTab("sources");setPanel("settings");}} onPlay={playLiveChannel}/>
+        <LiveTV key={profile} providers={providers} playlist={iptv?.profile===profile?iptv.channels:[]} onPlaylist={channels=>setIptv({profile,channels})} onSettings={()=>{setSettingsTab("sources");setPanel("settings");}} onPlay={playLiveChannel} playbackOpen={!!playing?.media.live}/>
       </Suspense> : !platform&&(homeTab==="community"||homeTab==="profile")&&activeProfile?<Suspense fallback={null}><Community key={profile+homeTab} profile={activeProfile} watchlist={watchlist}
         personal={homeTab==="profile"} profileActions={homeTab==="profile"?profileActions:undefined}
         progress={progress} onProfiles={()=>navigateHome("profile")} onOpen={openCommunityMedia}/></Suspense>
@@ -2245,12 +2255,17 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                   </div>
                   {episodeWindowStart>0&&<button type="button" className="episode-window-control"
                     onClick={()=>setEpisodeWindowStart(Math.max(0,episodeWindowStart-40))}>Mostrar episodios anteriores</button>}
-                  {episodes.slice(episodeWindowStart,episodeWindowStart+40).map((ep) => (
+                  {episodes.slice(episodeWindowStart,episodeWindowStart+40).map((ep) => {
+                    const aired=episodeHasAired(ep);
+                    const inPartyPicker=partyDraft===mediaKey(details);
+                    const record=progress.find(p=>p.key===mediaKey(details,ep.season_number,ep.episode_number));
+                    const watched=!!record&&isFinished(record,"tv");
+                    return (
                     <div className="social-episode-row" key={ep.id}>
                     <button
                       className="episode"
                       key={ep.id}
-                      disabled={creatingParty||!episodeHasAired(ep)}
+                      disabled={creatingParty||!aired}
                       onPointerEnter={()=>planEpisodeSearch(details,ep)}
                       onPointerLeave={()=>clearTimeout(episodeIntent.current)}
                       onFocus={()=>planEpisodeSearch(details,ep)}
@@ -2261,28 +2276,32 @@ export default function Studio({web=false}:{web?:boolean}={}) {
                         else void resolve(details, season, ep.episode_number);
                       }}
                     >
-                      <span>{ep.episode_number}{!episodeHasAired(ep)&&<small> · {ep.air_date}</small>}</span>
+                      <span>{ep.episode_number}{!aired&&<small> · {ep.air_date}</small>}</span>
                       <Artwork
                         src={episodeImage(ep)}
                       />
                       <div>
                         <strong>{ep.name}</strong>
                         <p>{ep.overview}</p>
-                        {(()=>{const record=progress.find(p=>p.key===mediaKey(details,season,ep.episode_number));return record?<span className="episode-progress">{isFinished(record,"tv")?"Visto":`Continuar en ${clockTime(record.seconds)} / ${clockTime(record.duration)}`}<progress max={record.duration} value={record.seconds} aria-label={`Progreso del episodio ${ep.episode_number}`}/></span>:null;})()}
+                        {record&&!watched&&<span className="episode-progress">{`Continuar en ${clockTime(record.seconds)} / ${clockTime(record.duration)}`}<progress max={record.duration} value={record.seconds} aria-label={`Progreso del episodio ${ep.episode_number}`}/></span>}
                       </div>
                       {partyDraft===mediaKey(details)?<UsersRound size={18}/>:<Play size={18}/>}
                     </button>
-                    {ownCloudProfile&&episodeHasAired(ep)&&
-                      <button type="button" className="episode-share-group" data-party={partyDraft===mediaKey(details)}
-                        aria-label={partyDraft===mediaKey(details)?`Ver juntos el episodio ${ep.episode_number}`:`Compartir episodio ${ep.episode_number} en un grupo`}
+                    {aired&&!inPartyPicker&&<button type="button" className="episode-watched" aria-disabled={watched} data-tv-retain-focus
+                      aria-label={watched?`Episodio ${ep.episode_number} visto`:`Marcar episodio ${ep.episode_number} como visto`}
+                      title={watched?"Visto":"Marcar como visto"} onClick={()=>void markEpisodeWatched(details,ep,record)}>
+                      {watched?<CheckCircle2 size={18}/>:<Check size={17}/>}
+                    </button>}
+                    {ownCloudProfile&&aired&&!inPartyPicker&&
+                      <button type="button" className="episode-share-group" title="Compartir episodio"
+                        aria-label={`Compartir episodio ${ep.episode_number} en un grupo`}
                         onClick={()=>{
-                          if(partyDraft===mediaKey(details)){void makeParty(details,ep);return;}
                           setShareEpisode({key:mediaKey(details,ep.season_number,ep.episode_number),
                           title:details.title.slice(0,160),name:(ep.name||`Episodio ${ep.episode_number}`).slice(0,160)});
                           setSelected(null);setDetails(null);setPanel("groups");
-                        }}><span aria-hidden="true"><Send size={16}/><UsersRound size={17}/></span></button>}
+                        }}><Send size={16} aria-hidden="true"/></button>}
                     </div>
-                  ))}
+                  );})}
                   {episodeWindowStart+40<episodes.length&&<button type="button" className="episode-window-control"
                     onClick={()=>setEpisodeWindowStart(Math.min(Math.max(0,episodes.length-40),episodeWindowStart+40))}>
                     Mostrar siguientes episodios · {episodes.length-episodeWindowStart-40} restantes
@@ -2369,16 +2388,6 @@ export default function Studio({web=false}:{web?:boolean}={}) {
             }
             setWatchingParty(undefined);
             setPlaying(null);
-            if(playing.media.live){
-              const returnTo=liveReturnPosition.current;
-              liveReturnPosition.current=null;
-              if(returnTo)window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{
-                window.scrollTo({top:returnTo.top,behavior:"instant"});
-                const channel=[...document.querySelectorAll<HTMLElement>("[data-live-channel]")]
-                  .find(element=>element.dataset.liveChannel===returnTo.key);
-                channel?.focus({preventScroll:true});
-              }));
-            }
           }}
         />
         </Suspense>

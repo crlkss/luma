@@ -141,6 +141,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private long startPosition, gesturePosition;
     private int gesture;
     private boolean television;
+    private boolean live;
     private DefaultMediaSourceFactory mediaFactory;
 
     @Override public void onCreate(Bundle bundle) {
@@ -154,6 +155,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             media=new JSONObject(getIntent().getStringExtra("media"));
             alternatives=new JSONArray(getIntent().getStringExtra("sources"));
         }catch(Exception error){finish();return;}
+        live=media.optBoolean("live");
         app=Services.from(this);
         activeProfile=getIntent().getStringExtra("profile");
         if(activeProfile==null)activeProfile=app.together.profile();
@@ -309,6 +311,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         timeline.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x88ffffff));
         timeline.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x45ffffff));
         timeline.setPadding(dp(television?13:8),0,dp(television?13:8),0);
+        if(television&&live)timeline.setVisibility(View.GONE);
         if(timeline instanceof SeekBar seekBar){
             seekBar.setThumb(PlayerControls.shape(this,Color.TRANSPARENT,0));
             seekBar.setSplitTrack(false);
@@ -351,6 +354,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(television){
             LinearLayout times=new LinearLayout(this);
             times.setGravity(Gravity.CENTER_VERTICAL);
+            if(live){
+                clock.setText("●  En vivo");
+                clock.setTextColor(0xffededee);
+                times.setPadding(0,dp(5),0,dp(2));
+            }
             times.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
             tvSeekHint=PlayerControls.label(this,"",15,true);
             tvSeekHint.setTextColor(0xffe8e8ed);
@@ -527,7 +535,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void tvOptions(){
         var choices=new java.util.ArrayList<PlayerControls.Choice>();
         choices.add(new PlayerControls.Choice("Pantalla y calidad",false,this::displayOptions));
-        if(host.isEmpty())choices.add(new PlayerControls.Choice("Velocidad",false,this::speeds));
+        if(host.isEmpty()&&!live)choices.add(new PlayerControls.Choice("Velocidad",false,this::speeds));
         choices.add(new PlayerControls.Choice("Conexión y fuentes",false,this::chooseSource));
         menu("Opciones de reproducción",choices);
     }
@@ -552,6 +560,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void updateClock(long position){
+        if(television&&live)return;
         long duration=player.getDuration();
         long remaining=duration>0?Math.max(0,duration-position):0;
         long endSecond=television?(duration>0?(remaining+999)/1000:-1):duration/1000;

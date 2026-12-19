@@ -96,7 +96,7 @@ final class LumaUpdates {
             boolean succeeded = false;
             try {
                 UpdateApk.clean(activity.getApplicationContext(),BuildConfig.VERSION_CODE);
-                String body = services.net.get(BuildConfig.UPDATE_FEED_URL + "/luma-android.json", 5000);
+                String body = services.net.getFresh(BuildConfig.UPDATE_FEED_URL + "/luma-android.json", 7000);
                 release = parse(body, BuildConfig.VERSION_CODE);
                 succeeded = true;
             } catch (Exception ignored) {
@@ -150,12 +150,21 @@ final class LumaUpdates {
             .setPositiveButton("Actualizar ahora", (prompt, which) -> download(release)));
     }
 
+    static String assetUrl(String feed,Release release){
+        var base=Net.https(feed);
+        boolean githubLatest=base.host().equals("github.com")&&base.port()==443&&
+            base.encodedPath().matches("/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/releases/latest/download");
+        if(!githubLatest)return feed+"/Luma-Android.apk";
+        return base.newBuilder().encodedPath(base.encodedPath().replace("/latest/download","/download"))
+            .addPathSegment("v"+release.name).addPathSegment("Luma-Android.apk").build().toString();
+    }
+
     private void download(Release release){
         if(downloadCall!=null)return;
         var services=Services.from(activity);
         var client=services.net.client.newBuilder().cache(null).followRedirects(true)
             .readTimeout(25,TimeUnit.SECONDS).callTimeout(15,TimeUnit.MINUTES).build();
-        Call call=client.newCall(new Request.Builder().url(Net.https(BuildConfig.UPDATE_FEED_URL+"/Luma-Android.apk"))
+        Call call=client.newCall(new Request.Builder().url(Net.https(assetUrl(BuildConfig.UPDATE_FEED_URL,release)))
             .header("Accept-Encoding","identity").build());
         downloadCall=call;
         dismiss();
@@ -192,7 +201,7 @@ final class LumaUpdates {
                 downloadCall=null;
                 if(activity.isDestroyed()||activity.isFinishing())return;
                 dismiss();
-                if(call.isCanceled()){schedule(3000);return;}
+                if(call.isCanceled()){offeredVersion=0;schedule(3000);return;}
                 if(ready==null){
                     if(foreground)show(prompt().setTitle("No se pudo descargar la actualización")
                         .setMessage(reason==null?"Inténtalo de nuevo.":reason)

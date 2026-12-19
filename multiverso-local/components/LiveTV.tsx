@@ -1,6 +1,6 @@
 "use client";
 
-import {useDeferredValue,useEffect,useMemo,useRef,useState} from "react";
+import {useDeferredValue,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {ListVideo,Play,Radio,Search,SlidersHorizontal,Tv,Upload,X} from "lucide-react";
 import type {ProviderConfig,Source} from "@/lib/types";
 import {addonLiveChannel,liveCatalog,liveHttps,liveProvider,parseLivePlaylist,sortTvRegions,tvSort,type LiveChannel} from "@/lib/luma/live-tv";
@@ -77,8 +77,9 @@ async function readPlaylist(response:Response){
   }finally{reader.releaseLock();}
 }
 
-export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}:{
+export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay,playbackOpen}:{
   providers:ProviderConfig[]; playlist:LiveChannel[]; onPlaylist:(channels:LiveChannel[])=>void; onSettings:()=>void; onPlay:(channel:LiveChannel,sources:Source[])=>void;
+  playbackOpen:boolean;
 }){
   const configured=JSON.stringify(providers.filter(liveProvider).map(({id,name,url})=>({id,name,url})));
   const active=useMemo(():Pick<ProviderConfig,"id"|"name">[]=>JSON.parse(configured),[configured]);
@@ -100,6 +101,20 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
   const playback=useRef<AbortController|null>(null);
   const importRequest=useRef<AbortController|null>(null);
   const optionsDialog=useRef<HTMLDialogElement|null>(null);
+  const results=useRef<HTMLDivElement|null>(null);
+  const returnChannel=useRef<{key:string;listTop:number;pageTop:number}|undefined>(undefined);
+  const wasPlaying=useRef(false);
+  useLayoutEffect(()=>{
+    const returned=wasPlaying.current&&!playbackOpen;
+    wasPlaying.current=playbackOpen;
+    if(!returned||!returnChannel.current||!results.current)return;
+    const {key,listTop,pageTop}=returnChannel.current;
+    returnChannel.current=undefined;
+    const channel=results.current.querySelector<HTMLElement>(`[data-live-channel="${CSS.escape(key)}"]`);
+    channel?.focus({preventScroll:true});
+    results.current.scrollTop=listTop;
+    window.scrollTo({top:pageTop,behavior:"instant"});
+  },[playbackOpen]);
   useEffect(()=>()=>{
     playback.current?.abort();
     importRequest.current?.abort();
@@ -157,23 +172,22 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
   // Android TV routes keep the top navigation focused while the page changes.
   // Start at the zone rail; right enters the channel list.
   useEffect(()=>{
-    if(!document.documentElement.classList.contains("luma-tv")||loading||!shown.length)return;
+    if(!document.documentElement.classList.contains("luma-tv")||loading||!shown.length||playbackOpen)return;
     const active=document.activeElement;
     if(active instanceof HTMLElement&&active.closest("dialog[open]"))return;
     if(active instanceof HTMLElement&&!active.closest(".prisma-nav")&&active!==document.body)return;
     const first=document.querySelector<HTMLElement>(".luma-live-page .luma-live-region");
     if(!first)return;
     first.focus({preventScroll:true});
-    first.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
-  },[loading,shown.length]);
+  },[loading,shown.length,playbackOpen]);
 
   useEffect(()=>{
     if(!document.documentElement.classList.contains("luma-tv"))return;
     const active=document.activeElement;
     if(!(active instanceof HTMLElement)||!active.matches(".luma-live-region"))return;
-    const first=document.querySelector<HTMLElement>(".luma-live-page .luma-live-channel");
+    const first=results.current?.querySelector<HTMLElement>(".luma-live-channel");
+    if(results.current)results.current.scrollTop=0;
     first?.focus({preventScroll:true});
-    first?.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
   },[region]);
 
   const groups=useMemo(()=>{
@@ -204,7 +218,9 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
       const sources=await channelSources(channel,request.signal);
       if(request.signal.aborted)return;
       if(!sources.length)throw new Error("El complemento no devolvió vídeo HTTPS compatible para este canal.");
-      setTuned(channel.provider.id+":"+channel.id);
+      const key=channel.provider.id+":"+channel.id;
+      returnChannel.current={key,listTop:results.current?.scrollTop??0,pageTop:window.scrollY};
+      setTuned(key);
       onPlay(channel,sources);
     }catch(error){
       if(!request.signal.aborted)setMessage(error instanceof Error?error.message:"No se pudo sintonizar el canal.");
@@ -237,15 +253,13 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
   }
 
   return <main className="luma-live-page">
-    <header><div><h1>TV en vivo</h1><p>Canales de tus complementos y listas IPTV.</p></div>
-      <div className="luma-live-actions">
-        <button type="button" className="secondary luma-live-options-trigger" onClick={()=>setOptionsOpen(true)}>
-          <SlidersHorizontal size={17}/>Opciones{(region||providerId)&&<span className="luma-live-option-count">{Number(!!region)+Number(!!providerId)}</span>}
-        </button>
-      </div>
-    </header>
-    <label className="luma-live-search"><Search size={19}/><input type="search" placeholder="Buscar canal" aria-label="Buscar canal" value={query}
+    <header><h1>TV en vivo</h1></header>
+    <div className="luma-live-searchbar"><label className="luma-live-search"><Search size={19}/><input type="search" placeholder="Buscar canal" aria-label="Buscar canal" value={query}
       onChange={event=>{setQuery(event.target.value);setLimit(48);}}/></label>
+      <button type="button" className="luma-live-options-trigger" aria-label="Ajustes de canales" title="Ajustes de canales" onClick={()=>setOptionsOpen(true)}>
+        <SlidersHorizontal size={20}/>{(region||providerId)&&<span className="luma-live-option-count">{Number(!!region)+Number(!!providerId)}</span>}
+      </button>
+    </div>
     <dialog ref={optionsDialog} className="luma-live-options" aria-labelledby="luma-live-options-title"
       onCancel={event=>{event.preventDefault();setOptionsOpen(false);}} onClose={()=>setOptionsOpen(false)}>
       <header className="luma-live-options-header"><div><h2 id="luma-live-options-title">Opciones de TV</h2><p>Filtros y listas de canales</p></div>
@@ -300,7 +314,7 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
           </button>)}
         </div>
       </nav>}
-      <div className="luma-live-results">
+      <div className="luma-live-results" ref={results}>
         {loading&&<p role="status" className="luma-live-status">Buscando canales…</p>}
         {!!unavailable.length&&<p className="luma-live-status">{unavailable.join(", ")} · No disponible. <button type="button" onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
         {!loading&&!shown.length&&<div className="luma-live-empty"><Tv size={32}/><h2>{channels.length?"No hay canales con estos filtros":"Aún no hay canales disponibles"}</h2>
@@ -310,11 +324,11 @@ export default function LiveTV({providers,playlist,onPlaylist,onSettings,onPlay}
           <div className="luma-live-channels">{entries.map(channel=>{
             const key=channel.provider.id+":"+channel.id;
             return <button type="button" key={key} onFocus={()=>revealChannelsOnFocus(channel)} onClick={()=>void tune(channel)} aria-busy={playing===key}
-              aria-pressed={tuned===key} className="luma-live-channel" data-live-channel={key}>
+              aria-pressed={tuned===key} className="luma-live-channel" data-live-channel={key} data-tv-key={key}>
               <span className="luma-live-logo">{channel.logo?<img src={channel.logo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
                 onError={event=>{event.currentTarget.hidden=true;}}/>:null}<Tv size={22}/></span>
               <span className="luma-live-channel-copy"><strong>{channel.name}</strong><small>{channel.channelNumber?`Canal ${channel.channelNumber} · `:""}{channel.provider.name}</small></span>
-              <span className={`luma-live-channel-state${tuned===key?" is-tuned":""}`}>{playing===key?"Abriendo…":tuned===key?"Seleccionado":<Play size={16} aria-hidden="true"/>}</span>
+              <span className={`luma-live-channel-state${tuned===key?" is-tuned":""}`}>{playing===key?"Sintonizando…":tuned===key?"Último canal":<Play size={16} aria-hidden="true"/>}</span>
             </button>;
           })}</div>
         </section>)}

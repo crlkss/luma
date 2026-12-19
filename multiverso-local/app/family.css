@@ -212,7 +212,11 @@ dialog.modal.social-modal { background: #121212; color: #f4f4f4; border-color: #
 .luma-groups .group-composer input { flex: 1; min-width: 0; }
 .social-episode-row { display: flex; align-items: center; gap: 5px; }
 .social-episode-row > .episode { flex: 1; min-width: 0; }
-.social-episode-row .episode-share-group { flex: 0 0 40px; min-height: 44px; padding: 0; border-radius: 10px; background: #ffffff0d; }
+.social-episode-row :is(.episode-share-group,.episode-watched) { flex:0 0 40px; display:grid; place-items:center; min-height:44px; padding:0; border:1px solid transparent; border-radius:11px; color:#bcbcc3; background:transparent; cursor:pointer; }
+.social-episode-row :is(.episode-share-group,.episode-watched):is(:hover,:focus-visible) { color:#fff; background:#ffffff13; }
+.social-episode-row .episode-watched[aria-disabled=true] { color:#eee; cursor:default; }
+.luma-tv .social-episode-row :is(.episode-share-group,.episode-watched) { flex-basis:48px; min-height:48px; }
+.luma-tv .social-episode-row :is(.episode-share-group,.episode-watched):focus { border-color:#f0f0f2; background:#303034; outline:none; }
 dialog.modal.social-modal :is(button,a,input,select,textarea):focus-visible {
   outline: 2px solid #eeeeee;
   outline-offset: 3px;

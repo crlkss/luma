@@ -131,7 +131,7 @@ final class PlayerControls {
         }
     }
 
-    private static final class Symbol extends Drawable {
+    static final class Symbol extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path;
         private final boolean filled;

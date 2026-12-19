@@ -11,6 +11,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 
 public class DeviceSmokeTest {
+    @Test public void updateDownloadUsesTheReleaseOfferedToTheDevice() throws Exception {
+        var release=LumaUpdates.parse("{\"versionCode\":1000127,\"versionName\":\"1.0.36\"}",1000126);
+        assertEquals("https://github.com/crlkss/luma/releases/download/v1.0.36/Luma-Android.apk",
+            LumaUpdates.assetUrl("https://github.com/crlkss/luma/releases/latest/download",release));
+        assertEquals("https://updates.example.com/tv/Luma-Android.apk",
+            LumaUpdates.assetUrl("https://updates.example.com/tv",release));
+    }
+
     @Test public void catalogEncodesQueriesOnOlderAndroid() {
         assertEquals("Canci%C3%B3n%20%26%20%2B%20%2F%3F",Catalog.encode("Canción & + /?"));
         assertEquals("tt1748166",Catalog.encode("tt1748166"));
