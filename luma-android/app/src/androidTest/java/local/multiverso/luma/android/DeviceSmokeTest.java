@@ -398,6 +398,55 @@ public class DeviceSmokeTest {
         }
     }
 
+    @Test public void televisionKeepsDecodedAudioAfterPausingAndSeeking() throws Exception {
+        var runner=InstrumentationRegistry.getInstrumentation();
+        Context target=runner.getTargetContext();
+        File video=File.createTempFile("luma-tv-pcm-",".mkv",target.getCacheDir());
+        String profile="tv-audio-fixture";
+        try{
+            copyAsset(runner.getContext(),"validation-compat.mkv",video);
+            var intent=new Intent(target,PlayerActivity.class).putExtra("fixturePath",video.getAbsolutePath())
+                .putExtra("television",true).putExtra("softwareFixture",true).putExtra("profile",profile)
+                .putExtra("media","{\"id\":888115,\"type\":\"movie\",\"title\":\"Prueba TV PCM\"}").putExtra("sources","[]");
+            var outputField=PlayerActivity.class.getDeclaredField("tvAudioOutput");
+            outputField.setAccessible(true);
+            try(var scenario=ActivityScenario.<PlayerActivity>launch(intent)){
+                awaitTelevisionAudio(scenario,outputField,500);
+                scenario.onActivity(screen->{
+                    var player=findPlayer(screen.findViewById(android.R.id.content)).getPlayer();
+                    player.pause();
+                    assertFalse(player.getPlayWhenReady());
+                    player.seekTo(2500);
+                    player.play();
+                });
+                awaitTelevisionAudio(scenario,outputField,3000);
+            }
+        }finally{
+            Services.from(target).store.put("progress:"+profile,"movie:888115",null);
+            video.delete();
+        }
+    }
+
+    private void awaitTelevisionAudio(ActivityScenario<PlayerActivity> scenario,java.lang.reflect.Field outputField,long position){
+        var ready=new java.util.concurrent.atomic.AtomicBoolean();
+        long deadline=SystemClock.elapsedRealtime()+12000;
+        do{
+            scenario.onActivity(screen->{
+                try{
+                    var player=(androidx.media3.exoplayer.ExoPlayer)findPlayer(screen.findViewById(android.R.id.content)).getPlayer();
+                    var output=((TvAudioOutput)outputField.get(screen)).outputFormat();
+                    if(output==null||player.getCurrentPosition()<position||!player.isPlaying())return;
+                    assertEquals(androidx.media3.common.MimeTypes.AUDIO_DTS,player.getAudioFormat().sampleMimeType);
+                    assertEquals(androidx.media3.common.MimeTypes.AUDIO_RAW,output.sampleMimeType);
+                    assertEquals(2,output.channelCount);
+                    ready.set(true);
+                }catch(IllegalAccessException error){throw new AssertionError(error);}
+            });
+            if(!ready.get())SystemClock.sleep(75);
+        }while(!ready.get()&&SystemClock.elapsedRealtime()<deadline);
+        assertTrue("La pista DTS debe seguir reproduciéndose como PCM",ready.get());
+    }
+
     private android.view.View visibleSubtitleLayer(PlayerActivity screen){
         var original=findPlayer(screen.findViewById(android.R.id.content)).getSubtitleView();
         var parent=(android.view.ViewGroup)original.getParent();

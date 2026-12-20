@@ -27,6 +27,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private final java.util.HashSet<String> tried=new java.util.HashSet<>();
     private Services app;
     private ExoPlayer player;
+    private TvAudioOutput tvAudioOutput;
     private PlayerView surface;
     private androidx.media3.ui.SubtitleView subtitles;
     private FrameLayout root;
@@ -190,7 +191,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(!television)surface.setOnTouchListener(new PlayerTouchGestures(this,()->player,()->locked,this::showGesture));
         else surface.setFocusable(false);
         softwarePreferred=BuildConfig.DEBUG&&getIntent().getBooleanExtra("softwareFixture",false);
-        var renderers=new NextRenderersFactory(this);
+        if(television)tvAudioOutput=new TvAudioOutput(this);
+        var renderers=tvAudioOutput!=null?tvAudioOutput:new NextRenderersFactory(this);
         renderers.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         renderers.setEnableDecoderFallback(true);
         renderers.setMediaCodecSelector((mime,secure,tunneling)->
@@ -863,7 +865,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 if(kind.equals("dash"))item.setMimeType(MimeTypes.APPLICATION_MPD);
             }
             MediaSource base=mediaFactory.createMediaSource(item.build());
-            if(audio!=null)base=new MergingMediaSource(base,mediaFactory.createMediaSource(MediaItem.fromUri(audio)));
+            if(audio!=null)base=new MergingMediaSource(true,base,mediaFactory.createMediaSource(MediaItem.fromUri(audio)));
             player.setMediaSource(base,Math.max(0,position));player.setPlayWhenReady(autoplay);
             loading.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);player.prepare();
             if(autoplay){
@@ -1487,6 +1489,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             rows.add(PlayerControls.Choice.info(String.format(java.util.Locale.ROOT,
                 "De Reproducir al primer fotograma · %.2f s",startupDuration/1000.0)));
         }
+        Format output=tvAudioOutput==null?null:tvAudioOutput.outputFormat();
+        if(output!=null){
+            rows=new java.util.ArrayList<>(rows);
+            rows.add(PlayerControls.Choice.info("Salida de audio · PCM · "+output.channelCount+" canales"));
+        }
         menu("Información de reproducción",rows);
     }
 
@@ -1748,6 +1755,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }
         if(!video&&!text&&audio!=null)choices.add(new PlayerControls.Choice("Quitar audio externo",false,
             ()->{audio=null;load(player.getCurrentPosition(),player.getPlayWhenReady());}));
+        if(television&&!video&&!text&&host.isEmpty()&&!live&&player.isCurrentMediaItemSeekable()){
+            choices.add(new PlayerControls.Choice("Volver a sincronizar audio",false,()->{
+                seekBy(-250);
+                showGesture("Sincronizando audio y video");
+            }));
+        }
         menu(video?"Calidad de vídeo":text?"Subtítulos":"Audio",choices);
     }
 
