@@ -35,7 +35,6 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private TextView tvEpisodeCaption;
     private int tvSafeBottom,tvSafeRight;
     private PlayerControls.Icon lock, playButton, muteButton;
-    private View episodesButton;
     private ProgressBar timeline;
     private View countdown;
     private Dialog activeMenu;
@@ -58,8 +57,10 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private int subtitleTextHeight;
     private final Runnable hideControls = () -> setControls(false);
     private boolean offerSkip,offerNext;
-    private JSONObject following;
-    private JSONArray episodeList;
+    private PlaybackEpisodes.Entry following;
+    private java.util.List<PlaybackEpisodes.Entry> episodeList;
+    private boolean episodeLookupStarted,episodeMenuRequested,leavingPlayer;
+    private int autoplaySeconds=-1;
     private java.util.Map<Long,Double> episodeProgress=java.util.Map.of();
     private ProgressBar loading;
     private TextView status;
@@ -369,19 +370,13 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             transport.addView(times,transportRow());
         }else primaryControls.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
         if(television){
-            if(season>=0){
-                episodesButton=tvIcon(secondaryControls,"episodes","Episodios",()->chooseEpisode(season));
-                episodesButton.setEnabled(false);episodesButton.setAlpha(.4f);
-            }
+            if(season>=0&&host.isEmpty())tvIcon(secondaryControls,"episodes","Episodios",()->chooseEpisode(season));
             tvIcon(secondaryControls,"tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
             tvIcon(secondaryControls,"subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
             tvIcon(secondaryControls,"options","Opciones",this::tvOptions);
         }else{
             if(host.isEmpty())icon(secondaryControls,"speed","Velocidad",this::speeds);
-            if(season>=0){
-                episodesButton=icon(secondaryControls,"episodes","Episodios",()->chooseEpisode(season));
-                episodesButton.setEnabled(false);episodesButton.setAlpha(.4f);
-            }
+            if(season>=0&&host.isEmpty())icon(secondaryControls,"episodes","Episodios",()->chooseEpisode(season));
             icon(secondaryControls,"tracks","Audio",()->tracks(C.TRACK_TYPE_AUDIO));
             icon(secondaryControls,"subtitles","Subtítulos",()->tracks(C.TRACK_TYPE_TEXT));
             if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
@@ -690,48 +685,83 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void findNext() {
+        if(episodeLookupStarted)return;
+        episodeLookupStarted=true;
         app.io.execute(()->{
+            java.util.List<PlaybackEpisodes.Entry> entries=null;
+            java.util.Map<Long,Double> watched=java.util.Collections.emptyMap();
             try{
-                JSONArray episodes=app.catalog.details(media).optJSONArray("episodes");
-                JSONObject candidate=null;
-                String currentName="";
-                long current=(long)season*100000+episode, nearest=Long.MAX_VALUE;
-                for(int i=0;episodes!=null&&i<episodes.length();i++){
-                    JSONObject item=episodes.optJSONObject(i);
-                    int seriesSeason=item.optInt("season"),number=item.optInt("episode");
-                    long key=(long)seriesSeason*100000+number;
-                    if(key==current)currentName=item.optString("name");
-                    if(key>current&&key<nearest){nearest=key;candidate=item;}
-                }
-                JSONObject found=candidate;
-                String episodeName=currentName;
-                var watched=readEpisodeProgress();
-                runOnUiThread(()->{
-                    if(isDestroyed())return;
-                    if(host.isEmpty())following=found;
-                    if(tvEpisodeCaption!=null&&!episodeName.isBlank())TvPlaybackLayout.updateEpisodeCaption(tvEpisodeCaption,episodeName);
-                    episodeList=episodes;
-                    episodeProgress=watched;
-                    if(episodesButton!=null){
-                        boolean available=host.isEmpty()&&episodes!=null&&episodes.length()>0;
-                        episodesButton.setEnabled(available);
-                        episodesButton.setAlpha(available?1f:.4f);
-                    }
-                });
+                entries=app.catalog.playbackEpisodes(media);
+                watched=readEpisodeProgress();
             }catch(Exception ignored){}
+            var loaded=entries;
+            var progress=watched;
+            runOnUiThread(()->{
+                if(isDestroyed()||leavingPlayer)return;
+                episodeLookupStarted=false;
+                if(loaded!=null){
+                    episodeList=loaded;
+                    episodeProgress=progress;
+                    following=host.isEmpty()?PlaybackEpisodes.next(loaded,season,episode):null;
+                    if(tvEpisodeCaption!=null)for(var item:loaded)if(item.season()==season&&item.number()==episode){
+                        TvPlaybackLayout.updateEpisodeCaption(tvEpisodeCaption,item.title());
+                        break;
+                    }
+                    queueAutoplay();
+                }
+                if(episodeMenuRequested){
+                    episodeMenuRequested=false;
+                    if(activeMenu!=null){
+                        if(loaded!=null)chooseEpisode(season);
+                        else menu("Episodios",java.util.List.of(PlayerControls.Choice.info("No se pudo cargar la lista."),
+                            new PlayerControls.Choice("Reintentar",false,()->chooseEpisode(season))));
+                    }
+                }
+            });
         });
+    }
+
+    private final Runnable autoplayNext=new Runnable(){
+        @Override public void run(){
+            if(!canAutoplay()){autoplaySeconds=-1;return;}
+            if(activeMenu!=null){handler.postDelayed(this,1000);return;}
+            if(autoplaySeconds<=0){playNext();return;}
+            next.setText("Siguiente episodio en "+autoplaySeconds--+" s");
+            handler.postDelayed(this,1000);
+        }
+    };
+
+    private boolean canAutoplay(){
+        return television&&!stopped&&!leavingPlayer&&!providerNotice&&following!=null&&player!=null&&
+            player.getPlaybackState()==Player.STATE_ENDED;
+    }
+
+    private void queueAutoplay(){
+        if(!canAutoplay()||autoplaySeconds>=0)return;
+        autoplaySeconds=8;
+        setControls(true);
+        next.setVisibility(View.VISIBLE);
+        if(activeMenu==null)next.requestFocus();
+        handler.post(autoplayNext);
     }
 
     private void playNext() {
         if(following==null)return;
-        save(true);
-        returnToCatalog(new Intent().putExtra("nextMedia",media.toString()).putExtra("nextSeason",following.optInt("season"))
-            .putExtra("nextEpisode",following.optInt("episode")));
+        openEpisode(following);
+    }
+
+    private void openEpisode(PlaybackEpisodes.Entry destination){
+        returnToCatalog(new Intent().putExtra("nextMedia",media.toString()).putExtra("nextSeason",destination.season())
+            .putExtra("nextEpisode",destination.number()));
     }
 
     @Override public void finish() {returnToCatalog(new Intent());}
 
     private void returnToCatalog(Intent result) {
+        if(leavingPlayer)return;
+        leavingPlayer=true;
+        handler.removeCallbacks(autoplayNext);
+        autoplaySeconds=-1;
         if(host!=null&&!host.isEmpty()){
             String leader=host;
             app.io.execute(()->{
@@ -941,11 +971,17 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }
         if(state==Player.STATE_ENDED&&!providerNotice){
             save(true);
+            if(season>=0&&episodeList==null)findNext();
             if(following!=null){
                 offerNext=true;
                 if(isInPictureInPictureMode())pictureInPicture.refresh();
                 else if(!locked)next.setVisibility(View.VISIBLE);
             }
+            queueAutoplay();
+        }else{
+            handler.removeCallbacks(autoplayNext);
+            autoplaySeconds=-1;
+            if(next!=null)next.setText("Siguiente episodio");
         }
     }
 
@@ -1032,7 +1068,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(first){
             long request=getIntent().getLongExtra("playRequestedAt",-1);
             if(startupDuration<0&&request>=0)startupDuration=SystemClock.elapsedRealtime()-request;
-            if(season>=0&&!episodeLookupStarted){episodeLookupStarted=true;findNext();}
+            if(season>=0&&episodeList==null)findNext();
             playbackFacts=PlayerDiagnostics.readPlaybackFacts(player,selectedSource());
             if(playbackFacts!=null)save(true);
         }
@@ -1043,7 +1079,6 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             +"\nMemoria Java: "+((Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576)+" MiB").apply();
     }
 
-    private boolean episodeLookupStarted;
     private long startupDuration=-1;
 
     @Override public void onPlayerError(PlaybackException error){
@@ -1343,10 +1378,13 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         handler.removeCallbacks(updateTransport);if(controlsVisible)handler.post(updateTransport);
         handler.removeCallbacks(partyTick);if(!host.isEmpty())handler.post(partyTick);
         handler.removeCallbacks(tick);handler.post(tick);
+        queueAutoplay();
     }
     @Override public void onStop(){
         save(true);stopped=true;
         handler.removeCallbacks(hideControls);
+        handler.removeCallbacks(autoplayNext);
+        autoplaySeconds=-1;
         updateTvPauseCard();
         if(tvSeekOverlay!=null){
             tvTransport.clearSeek();
@@ -1406,6 +1444,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         dialog.setOnDismissListener(window->{
             if(activeMenu==dialog){
                 activeMenu=null;
+                episodeMenuRequested=false;
                 if(television){
                     if(previousFocus!=null&&previousFocus.isShown())previousFocus.requestFocus();
                     else playButton.requestFocus();
@@ -1473,10 +1512,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void chooseSeason(){
         if(episodeList==null)return;
         var numbers=new java.util.TreeSet<Integer>();
-        for(int i=0;i<episodeList.length();i++){
-            JSONObject item=episodeList.optJSONObject(i);
-            if(item!=null)numbers.add(item.optInt("season"));
-        }
+        for(var item:episodeList)numbers.add(item.season());
         if(numbers.size()==1){chooseEpisode(numbers.first());return;}
         var choices=new java.util.ArrayList<PlayerControls.Choice>();
         for(int number:numbers)
@@ -1485,26 +1521,39 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void chooseEpisode(int selectedSeason){
-        if(episodeList==null)return;
-        var items=new java.util.ArrayList<JSONObject>();
-        for(int i=0;i<episodeList.length();i++){
-            JSONObject item=episodeList.optJSONObject(i);
-            if(item!=null&&item.optInt("season")==selectedSeason)items.add(item);
+        if(!host.isEmpty())return;
+        if(episodeList==null){
+            menu("Episodios",java.util.List.of(PlayerControls.Choice.info("Cargando episodios…")));
+            episodeMenuRequested=true;
+            findNext();
+            return;
         }
-        items.sort(java.util.Comparator.comparingInt(item->item.optInt("episode")));
+        var items=new java.util.ArrayList<PlaybackEpisodes.Entry>();
+        int selectedIndex=0;
+        for(var item:episodeList)if(item.season()==selectedSeason){
+            if(item.number()==episode&&selectedSeason==season)selectedIndex=items.size();
+            items.add(item);
+        }
+        showEpisodePage(selectedSeason,items,selectedIndex/32*32);
+    }
+
+    private void showEpisodePage(int selectedSeason,java.util.List<PlaybackEpisodes.Entry> items,int start){
         var choices=new java.util.ArrayList<PlayerControls.Choice>();
         String seasonName=selectedSeason==0?"Especiales":"Temporada "+selectedSeason;
-        if(items.size()<episodeList.length())
+        if(items.size()<episodeList.size())
             choices.add(new PlayerControls.Choice(seasonName,"Cambiar temporada",false,this::chooseSeason));
         else choices.add(PlayerControls.Choice.info(seasonName));
-        for(JSONObject item:items){
-            int number=item.optInt("episode");
-            boolean current=season==selectedSeason&&number==episode;
-            choices.add(new PlayerControls.Choice(number+". "+item.optString("title","Episodio "+number),"",current,()->{
-                if(!current)returnToCatalog(new Intent().putExtra("nextMedia",media.toString())
-                    .putExtra("nextSeason",selectedSeason).putExtra("nextEpisode",number));
-            },episodeProgress.getOrDefault((long)selectedSeason*100000+number,0d)));
+        if(items.isEmpty())choices.add(PlayerControls.Choice.info("No hay episodios disponibles."));
+        if(start>0)choices.add(new PlayerControls.Choice("Episodios anteriores",false,()->showEpisodePage(selectedSeason,items,start-32)));
+        int end=Math.min(items.size(),start+32);
+        for(int i=start;i<end;i++){
+            var item=items.get(i);
+            boolean current=season==selectedSeason&&item.number()==episode;
+            choices.add(new PlayerControls.Choice(item.number()+". "+item.title(),"",current,()->{
+                if(!current)openEpisode(item);
+            },episodeProgress.getOrDefault(item.key(),0d)));
         }
+        if(end<items.size())choices.add(new PlayerControls.Choice("Más episodios",false,()->showEpisodePage(selectedSeason,items,end)));
         menu("Episodios",choices);
     }
 

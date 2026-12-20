@@ -105,6 +105,7 @@ export default function Player({
     poll = useRef<ReturnType<typeof setInterval> | null>(null);
   const source = sources[selected];sourceRef.current=source;
   const resumeRef = useRef(resume);
+  const pendingGatewayResume=useRef<number|null>(null);
   function segmentUrl(master:string,seconds:number){
     const url=new URL(master);
     if(["127.0.0.1","localhost","[::1]"].includes(url.hostname))return `/api/playback/manifest?${new URLSearchParams({url:master,start:String(Math.max(0,Math.floor(seconds)))})}`;
@@ -121,6 +122,7 @@ export default function Player({
     });
   function seekTo(seconds:number){
     const v=video.current;if(!v||!Number.isFinite(seconds))return;
+    pendingGatewayResume.current=null;
     const target=Math.max(0,Math.min(Math.max(0,v.duration-.1),seconds));
     for(let i=0;i<v.buffered.length;i++)if(target>=v.buffered.start(i)&&target+1<v.buffered.end(i)){v.currentTime=target;return;}
     if(!gstMaster.current){v.currentTime=target;return;}
@@ -175,7 +177,7 @@ export default function Player({
   }
   function diagnosisText(){
     return [`Luma Web · diagnóstico ${diagnosisId.current}`,`Título: ${media.title} (${playKey})`,
-      navigator.userAgent,...diagnosis.current].join("\n");
+      navigator.userAgent,...(sourceDiagnostics??[]).filter(line=>/PROXY-[A-Z]/.test(line)),...diagnosis.current].join("\n");
   }
   async function copyDiagnosis(){
     try{
@@ -226,7 +228,7 @@ export default function Player({
   const progressCallback = useRef(onProgress);
   progressCallback.current=onProgress;
   async function save() {
-    if(media.live)return;
+    if(media.live||pendingGatewayResume.current!==null)return;
     const v = video.current;
     if (!v || !Number.isFinite(v.duration) || v.duration <= 0 || v.readyState<1) return;
     const parts=playKey.split(":");
@@ -277,6 +279,8 @@ export default function Player({
         host.current.appendChild(element);video.current=element;
         const src=localUrl||source.url;
         const path=new URL(src,location.href).pathname.toLowerCase();
+        const preparingGateway=source.webPlayback==="compat-hls"&&!localUrl;
+        pendingGatewayResume.current=preparingGateway&&resumeRef.current>0?resumeRef.current:null;
         const nativeHls=lumaWeb&&!!element.canPlayType("application/vnd.apple.mpegurl");
         const userAgent=navigator.userAgent;
         const ios=/iPhone|iPad|iPod/.test(userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
@@ -306,6 +310,19 @@ export default function Player({
             id,language:track.language||"",label:track.label||"",enabled:track.enabled,
           })));
         };
+        function resumeGatewayWhenAvailable(){
+          const target=pendingGatewayResume.current;
+          const active=video.current;
+          if(!preparingGateway||target===null||!active)return;
+          for(let i=0;i<active.seekable.length;i++){
+            if(target<active.seekable.start(i)||target>=active.seekable.end(i))continue;
+            pendingGatewayResume.current=null;
+            instance.currentTime(target);
+            recordDiagnosis("PASARELA-REANUDADA");
+            return;
+          }
+        }
+        if(preparingGateway)instance.on(["progress","durationchange","timeupdate"],resumeGatewayWhenAvailable);
         instance.on("loadedmetadata",()=>{
           if(lumaWeb&&!localMkv&&nuveNotice(source,instance.duration())){
             instance.pause();setLoading(false);fallbackRef.current(nuveNoticeMessage);return;
@@ -313,7 +330,8 @@ export default function Player({
           if(!resumeApplied){resumeApplied=true;
             // The local HLS manifest already carries the start position. Seeking
             // again here interrupts its first synchronized audio/video segment.
-            if(path!=="/api/playback/manifest"&&resumeRef.current>0)instance.currentTime(resumeRef.current);
+            if(preparingGateway)resumeGatewayWhenAvailable();
+            else if(path!=="/api/playback/manifest"&&resumeRef.current>0)instance.currentTime(resumeRef.current);
           }
           refresh();
           const subtitleTracks=Array.from(instance.textTracks() as ArrayLike<TextTrack>).filter(track=>["subtitles","captions"].includes(track.kind));
@@ -466,7 +484,6 @@ export default function Player({
         if(cancelled||instance.isDisposed())return;
 
         let adapterError:unknown;
-        const preparingGateway=source.webPlayback==="compat-hls"&&!localUrl;
         if(preparingGateway)nativeOpening.current=true;
         const adapted=!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
           source:localMkv?{...source,filename:localMkv.name,provider:"Archivo local",webPlayback:"matroska"}:source,
@@ -524,7 +541,7 @@ export default function Player({
             instance.src(mediaType?{src:mediaSrc,type:mediaType}:{src:mediaSrc});
           }
         }
-        if(lumaWeb&&playbackPreferences.current.play&&resumeRef.current<=0)instance.play()?.catch(()=>{});
+        if(lumaWeb&&playbackPreferences.current.play&&(resumeRef.current<=0||preparingGateway))instance.play()?.catch(()=>{});
         // With preload disabled VHS applies EXT-X-START before requesting media.
         if(path==="/api/playback/manifest"&&playbackPreferences.current.play)instance.play()?.catch(()=>{setLoading(false);setSwitchNotice("Pulsa reproducir para cargar el tramo elegido.");});
         // Subtitle fetches never block the first frame.
@@ -538,7 +555,7 @@ export default function Player({
     }
     void init();
     return()=>{cancelled=true;nativeOpening.current=false;mediaRequest.abort();if(waitingTimer)clearTimeout(waitingTimer);
-      void save();hlsPlayback.current?.destroy();hlsPlayback.current=undefined;
+      void save();pendingGatewayResume.current=null;hlsPlayback.current?.destroy();hlsPlayback.current=undefined;
       if(instance&&!instance.isDisposed())instance.dispose();player.current=null;video.current=null;};
   },[source?.id,localUrl,restartVersion,localMkv]);
   const {

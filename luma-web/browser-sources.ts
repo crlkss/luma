@@ -261,8 +261,9 @@ export function browserSources(fetcher:typeof fetch) {
         if(signal.aborted)return;
         combined.push(...result.sources);
         if(result.unavailable)errors.push({provider:"Compatibilidad web",message:"Un servidor de video no respondió."});
-      }).catch(()=>{
-        if(!signal.aborted)errors.push({provider:"Compatibilidad web",message:"No se pudo consultar la pasarela."});
+      }).catch(error=>{
+        if(!signal.aborted)errors.push({provider:"Compatibilidad web",message:
+          error instanceof Error&&error.message.startsWith("PROXY-")?error.message:"No se pudo consultar el proxy."});
       }).finally(()=>{
         checkingGateway=false;
         scheduleEarly();

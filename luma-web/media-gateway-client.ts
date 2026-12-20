@@ -95,8 +95,18 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         ...(accessCode?{"X-Luma-Access":accessCode}:{})},
       signal:AbortSignal.any([signal,AbortSignal.timeout(8_500)]),
       body:JSON.stringify({profile:session.profile,key:query.key,id,tmdb,language:query.preferredLanguage}),
+    }).catch(error=>{
+      signal.throwIfAborted();
+      if(error instanceof DOMException&&error.name==="TimeoutError")
+        throw Error("PROXY-TIEMPO · El proxy no respondió a tiempo al buscar las fuentes.");
+      throw Error("PROXY-RED · Este dispositivo no pudo conectar con el proxy por HTTPS. Comprueba la red y el certificado.");
     });
-    if(!response.ok)throw Error("La pasarela no pudo consultar las fuentes de este perfil.");
+    if(!response.ok){
+      const {code}=await response.json().catch(()=>({}));
+      if(code==="PERFIL_REQUERIDO")throw Error("PROXY-PERFIL · Vuelve a abrir tu perfil de Luma.");
+      if(code==="INVITACION_REQUERIDA")throw Error("PROXY-INVITACIÓN · Abre el enlace privado vigente en este dispositivo.");
+      throw Error("PROXY-HTTP-"+response.status+" · El proxy rechazó la consulta.");
+    }
     const body=await response.json();
     const sources=(Array.isArray(body?.sources)?body.sources as ManagedEdition[]:[]).slice(0,10).flatMap(item=>{
       if(!item||typeof item.name!=="string"||typeof item.id!=="string"||typeof item.path!=="string"||
@@ -119,7 +129,9 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     while(!deadline.aborted){
       const response=await fetcher(status,{...options,method:"POST",signal:deadline}).catch(error=>{
         if(deadline.aborted&&!signal.aborted)throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
-        throw error;
+        signal.throwIfAborted();
+        diagnose?.("PASARELA-RED");
+        throw Error("Se perdió la conexión HTTPS con el proxy mientras preparaba el video.",{cause:error});
       });
       if(response.status===200){
         diagnose?.("PASARELA-HLS-LISTO");

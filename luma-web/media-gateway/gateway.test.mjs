@@ -56,6 +56,13 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
     assert.equal(response.status,200);
     assert.equal(response.headers.get("access-control-allow-origin"),webOrigin);
     const {sources:[source]}=await response.json();
+    const retry=await resolveSource(base,"movie:32",webOrigin,token,invitation);
+    assert.equal((await retry.json()).sources[0].id,source.id);
+    const preflight=await fetch(base+"/v1/resolve",{method:"OPTIONS",headers:{
+      Origin:webOrigin,"Access-Control-Request-Private-Network":"true",
+    }});
+    assert.equal(preflight.status,204);
+    assert.equal(preflight.headers.get("access-control-allow-private-network"),"true");
     const manifest=await fetch(base+source.path);
     const text=await manifest.text();
     assert.equal(manifest.status,200);

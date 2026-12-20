@@ -340,6 +340,64 @@ public class DeviceSmokeTest {
             text.contentEquals(label.getText())&&label.isShown()).map(view->(android.widget.TextView)view).findFirst().orElse(null);
     }
 
+    @Test public void televisionOpensEpisodesAndAdvancesAfterPlaybackEnds() throws Exception {
+        var runner=InstrumentationRegistry.getInstrumentation();
+        Context target=runner.getTargetContext();
+        File video=File.createTempFile("luma-tv-next-",".mp4",target.getCacheDir());
+        String imdb="tt987654321";
+        String profile="native-next-fixture";
+        try{
+            copyAsset(runner.getContext(),"validation.mp4",video);
+            var media=new org.json.JSONObject().put("id",888114).put("imdb",imdb).put("type","tv").put("title","Serie de prueba");
+            var clips=new org.json.JSONArray("[{\"season\":2,\"episode\":1,\"name\":\"Segunda temporada\"},{\"season\":1,\"episode\":3,\"name\":\"Tercera noche\"}]");
+            var meta=new org.json.JSONObject().put("id",imdb).put("name","Serie de prueba").put("videos",clips);
+            Services.from(target).store.cache("meta/series/"+imdb,new org.json.JSONObject().put("meta",meta).toString(),60000);
+            var intent=new Intent(target,PlayerActivity.class).putExtra("fixturePath",video.getAbsolutePath())
+                .putExtra("television",true).putExtra("profile",profile).putExtra("season",1).putExtra("episode",3)
+                .putExtra("partyStartsPaused",true).putExtra("media",media.toString()).putExtra("sources","[]");
+            try(var scenario=ActivityScenario.<PlayerActivity>launchActivityForResult(intent)){
+                scenario.onActivity(screen->{
+                    var button=findControl(screen.findViewById(android.R.id.content),"Episodios");
+                    assertNotNull(button);
+                    assertTrue(button.performClick());
+                });
+                var menuField=PlayerActivity.class.getDeclaredField("activeMenu");
+                menuField.setAccessible(true);
+                var menuReady=new java.util.concurrent.atomic.AtomicBoolean();
+                long deadline=SystemClock.elapsedRealtime()+7000;
+                do{
+                    scenario.onActivity(screen->{
+                        try{
+                            var dialog=(android.app.Dialog)menuField.get(screen);
+                            menuReady.set(dialog!=null&&findTextLabel(dialog.getWindow().getDecorView(),"3. Tercera noche")!=null);
+                        }catch(IllegalAccessException error){throw new AssertionError(error);}
+                    });
+                    if(!menuReady.get())SystemClock.sleep(75);
+                }while(!menuReady.get()&&SystemClock.elapsedRealtime()<deadline);
+                assertTrue("El selector debe mostrar el episodio actual",menuReady.get());
+                scenario.onActivity(screen->{
+                    try{((android.app.Dialog)menuField.get(screen)).dismiss();}
+                    catch(IllegalAccessException error){throw new AssertionError(error);}
+                    var player=findPlayer(screen.findViewById(android.R.id.content)).getPlayer();
+                    assertTrue(player.getDuration()>0);
+                    player.seekTo(Math.max(0,player.getDuration()-200));
+                    player.play();
+                });
+                deadline=SystemClock.elapsedRealtime()+15000;
+                while(scenario.getState()!=androidx.lifecycle.Lifecycle.State.DESTROYED&&SystemClock.elapsedRealtime()<deadline)
+                    SystemClock.sleep(100);
+                assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED,scenario.getState());
+                var next=scenario.getResult().getResultData();
+                assertNotNull(next);
+                assertEquals(2,next.getIntExtra("nextSeason",-1));
+                assertEquals(1,next.getIntExtra("nextEpisode",-1));
+            }
+        }finally{
+            Services.from(target).store.put("progress:"+profile,"tv:888114:1:3",null);
+            video.delete();
+        }
+    }
+
     private android.view.View visibleSubtitleLayer(PlayerActivity screen){
         var original=findPlayer(screen.findViewById(android.R.id.content)).getSubtitleView();
         var parent=(android.view.ViewGroup)original.getParent();

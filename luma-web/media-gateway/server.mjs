@@ -219,12 +219,20 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
     return ++bucket.count<=count;
   }
   function createSession(owner,source,policy,preferred){
+    const now=Date.now();
+    for(const existing of sessions.values()){
+      if(existing.owner===owner&&existing.source.url===source.url&&existing.policy===policy&&existing.preferred===preferred&&
+        !existing.error&&now-existing.created<6*3600_000){
+        existing.touched=now;
+        return existing;
+      }
+    }
     while(sessions.size>=180){
       const idle=[...sessions.values()].find(item=>!item.job&&!item.readers);
       if(!idle)throw new MediaError("SERVICIO_OCUPADO",503);
       void discard(idle);
     }
-    const session={id:handle(),owner,source,policy,preferred,touched:Date.now(),created:Date.now(),readers:0,
+    const session={id:handle(),owner,source,policy,preferred,touched:now,created:now,readers:0,
       resources:new Map(),paths:new Map()};
     sessions.set(session.id,session);
     return session;
@@ -316,6 +324,8 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       res.setHeader("Access-Control-Allow-Methods","GET, HEAD, POST, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range, X-Luma-Access");
       res.setHeader("Access-Control-Expose-Headers","Content-Length, Content-Range, Accept-Ranges");
+      if(req.headers["access-control-request-private-network"]==="true")
+        res.setHeader("Access-Control-Allow-Private-Network","true");
     }else if(origin){json(res,403,{code:"ORIGEN_WEB_NO_AUTORIZADO"});return;}
     const client=new AbortController();
     res.on("close",()=>client.abort());

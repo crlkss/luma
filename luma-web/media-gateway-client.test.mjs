@@ -74,3 +74,8 @@ test("a private link must match the approved gateway and invitation",async()=>{
   await intended.managedSources(query,session,signal);
   assert.deepEqual(requests,[app.href+"media-gateway.json",gateway+"/v1/resolve"]);
 });
+
+test("a blocked HTTPS request identifies the proxy connection in the playback diagnosis",async()=>{
+  const client=mediaGatewayClient(async()=>{throw new TypeError("Load failed");},app,gateway);
+  await assert.rejects(client.managedSources(query,session,signal),/PROXY-RED/);
+});

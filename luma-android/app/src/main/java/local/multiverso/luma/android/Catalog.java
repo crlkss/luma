@@ -128,6 +128,13 @@ final class Catalog {
         return details(media,seasonNumber);
     }
 
+    java.util.List<PlaybackEpisodes.Entry> playbackEpisodes(JSONObject media) throws Exception {
+        String imdb=media.optString("imdb");
+        if(!imdb.matches("tt[0-9]{7,10}"))return java.util.Collections.emptyList();
+        JSONObject series=get("meta/series/"+imdb,21600000).optJSONObject("meta");
+        return PlaybackEpisodes.parse(series==null?null:series.optJSONArray("videos"));
+    }
+
     private JSONObject details(JSONObject media,Integer requestedSeason) throws Exception {
         String imdb=media.optString("imdb");
         if(!imdb.matches("tt[0-9]{7,10}")) return media;
