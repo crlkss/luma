@@ -70,6 +70,7 @@ test("a private link must match the approved gateway and invitation",async()=>{
   await wrong.managedSources(query,session,signal);
   assert.deepEqual(requests.splice(0),[app.href+"media-gateway.json"]);
   const intended=mediaGatewayClient(fetcher,app,undefined,()=>({origin:gateway,code}));
+  assert.equal(await intended.connect(signal),gateway);
   await intended.managedSources(query,session,signal);
   assert.deepEqual(requests,[app.href+"media-gateway.json",gateway+"/v1/resolve"]);
 });

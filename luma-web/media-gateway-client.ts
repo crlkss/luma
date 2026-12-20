@@ -136,7 +136,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
   }
 
-  return {managedSources,prepareGatewaySource};
+  return {managedSources,prepareGatewaySource,connect:gatewayEndpoint};
 }
 
 const failures:Record<string,string>={
@@ -151,6 +151,12 @@ const failures:Record<string,string>={
   CONVERSION_FALLIDA:"La pasarela no pudo convertir este archivo a HLS.",
 };
 
-export const {managedSources,prepareGatewaySource}=mediaGatewayClient((...args)=>fetch(...args),
+const webGateway=mediaGatewayClient((...args)=>fetch(...args),
   typeof window==="undefined"?undefined:new URL(import.meta.env.BASE_URL,window.location.href),
   typeof __LUMA_MEDIA_GATEWAY__==="string"?__LUMA_MEDIA_GATEWAY__:undefined);
+export const {managedSources,prepareGatewaySource}=webGateway;
+
+export function activateGatewayInvite(){
+  if(new URLSearchParams(location.hash.slice(1)).has("proxy"))
+    void webGateway.connect(AbortSignal.timeout(3000)).catch(()=>{});
+}
