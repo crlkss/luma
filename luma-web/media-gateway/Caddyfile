@@ -1,0 +1,9 @@
+{$LUMA_MEDIA_HOST} {
+	@media path /health /v1/resolve /v1/media/*
+	handle @media {
+		reverse_proxy gateway:8080
+	}
+	handle {
+		respond 404
+	}
+}

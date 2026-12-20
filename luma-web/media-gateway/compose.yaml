@@ -1,0 +1,41 @@
+services:
+  gateway:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1
+    mem_limit: 1g
+    volumes:
+      - type: bind
+        source: ${LUMA_MEDIA_SOURCES:?Define la ruta a sources.json fuera del repositorio}
+        target: /run/secrets/luma-media-config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - work:/work
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      LUMA_MEDIA_HOST: ${LUMA_MEDIA_HOST:?Define el dominio público de la pasarela}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddyConfig:/config
+volumes:
+  work:
+  certificates:
+  caddyConfig:

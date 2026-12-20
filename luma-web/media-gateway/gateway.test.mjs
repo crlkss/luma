@@ -103,6 +103,30 @@ test("an extensionless MKV without range support plays as H.264 and AAC HLS",asy
   }finally{await rm(workspace,{recursive:true,force:true});}
 });
 
+test("an authorized addon can resolve an episode by TMDB when IMDb has no sources",async()=>{
+  const config=loadConfig({origins:[webOrigin],sources:[{name:"Test addon",profiles:[profile],
+    hosts:["media.example.org"],manifest:"https://media.example.org/installation/manifest.json"}]});
+  const paths=[];
+  function upstream(address){
+    const url=new URL(address);
+    paths.push(url.pathname);
+    const streams=url.pathname.endsWith("/tmdb:45:1:2.json")?[{url:"https://media.example.org/playlist.m3u8"}]:[];
+    return {stream:Readable.from([Buffer.from(JSON.stringify({streams}))]),url,status:200,headers:{}};
+  }
+  await withServer(config,upstream,async base=>{
+    const response=await resolveSource(base,"tv:45:1:2",webOrigin,token,{
+      id:"tt1234567:1:2",tmdb:"tmdb:45:1:2",
+    });
+    assert.equal(response.status,200);
+    const reply=await response.json();
+    assert.equal(reply.sources.length,1);
+    assert.equal(reply.sources[0].prepare,false);
+    assert.deepEqual(paths,[
+      "/installation/stream/series/tt1234567:1:2.json","/installation/stream/series/tmdb:45:1:2.json",
+    ]);
+  });
+});
+
 async function withServer(config,upstream,run){
   const server=mediaGateway(config,{upstream,checkProfile:async (who,secret)=>who===profile&&secret===token});
   server.listen(0,"127.0.0.1");
@@ -111,7 +135,7 @@ async function withServer(config,upstream,run){
   finally{await new Promise(resolve=>server.close(resolve));}
 }
 
-function resolveSource(base,key,origin=webOrigin,secret=token){
+function resolveSource(base,key,origin=webOrigin,secret=token,identifiers){
   return fetch(base+"/v1/resolve",{method:"POST",headers:{Origin:origin,Authorization:"Bearer "+secret,"Content-Type":"application/json"},
-    body:JSON.stringify({key,profile})});
+    body:JSON.stringify({key,profile,...identifiers})});
 }

@@ -4,36 +4,96 @@ declare const __LUMA_MEDIA_GATEWAY__:string;
 export type MediaSession={profile:string;token:string};
 type Query={key:string;imdb?:string;tmdbId?:number;type:"movie"|"tv";season?:number;episode?:number;preferredLanguage?:string};
 type ManagedEdition={id:string;path:string;name:string;quality?:number;prepare?:boolean};
-const pathPattern=/^\/v1\/media\/[a-f0-9]{48}\/index\.m3u8$/;
+const pathPattern=/^\/v1\/media\/([a-f0-9]{48})\/index\.m3u8$/;
 
-function gatewayEndpoint(){
+function httpsOrigin(value:unknown){
+  if(typeof value!=="string"||!value.startsWith("https://")||value.length>300)return;
   try{
-    const url=new URL(__LUMA_MEDIA_GATEWAY__);
-    if(url.protocol==="https:"&&!url.username&&!url.password&&url.href===url.origin+"/")return url.origin;
+    const url=new URL(value);
+    if(url.href===url.origin+"/")return url.origin;
   }catch{}
 }
-const gateway=gatewayEndpoint();
 
-export async function managedSources(query:Query,session:MediaSession,signal:AbortSignal){
-  if(!gateway)return {sources:[] as Source[],unavailable:0};
-  const primary=query.imdb&&/^tt\d{7,12}$/.test(query.imdb)?query.imdb:query.tmdbId?"tmdb:"+query.tmdbId:undefined;
-  const id=primary?(query.type==="movie"?primary:query.season!==undefined&&query.episode!==undefined?
-    primary+`:${query.season}:${query.episode}`:undefined):undefined;
-  const response=await fetch(gateway+"/v1/resolve",{
-    method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json"},
-    signal:AbortSignal.any([signal,AbortSignal.timeout(8_500)]),
-    credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",
-    body:JSON.stringify({profile:session.profile,key:query.key,id,language:query.preferredLanguage}),
-  });
-  if(!response.ok)throw Error("La pasarela no pudo consultar las fuentes de este perfil.");
-  const body=await response.json();
-  const sources=(Array.isArray(body.sources)?body.sources as ManagedEdition[]:[]).slice(0,10).flatMap(item=>{
-    if(!/^[a-f0-9]{48}$/.test(item?.id)||!pathPattern.test(item.path)||typeof item.name!=="string")return [];
-    return [{id:"compat:"+item.id,name:item.name+" · Compatible",url:gateway+item.path,
-      kind:"hls",quality:item.quality,provider:item.name,providerId:"luma-media-gateway",
-      priority:item.prepare?4:6,availability:"direct",webPlayback:item.prepare?"compat-hls":undefined} satisfies Source];
-  });
-  return {sources,unavailable:Number(body.unavailable)||0};
+export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin?:string){
+  let endpoint=httpsOrigin(buildOrigin);
+  let discovery:Promise<string|undefined>|undefined;
+  let retryAfter=0;
+  const options={credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"} as const;
+
+  async function gatewayEndpoint(signal:AbortSignal){
+    signal.throwIfAborted();
+    if(endpoint||appBase?.protocol!=="https:"||retryAfter>Date.now())return endpoint;
+    // This file is published by the same site as the app. User-supplied media
+    // URLs and addon responses never determine where a profile token is sent.
+    discovery??=fetcher(new URL("media-gateway.json",appBase),{
+      ...options,mode:"same-origin",signal:AbortSignal.timeout(2500),
+    }).then(async response=>{
+      if(!response.ok||!response.headers.get("content-type")?.startsWith("application/json"))return;
+      endpoint=httpsOrigin((await response.json())?.origin);
+      return endpoint;
+    }).catch(()=>undefined).finally(()=>{
+      discovery=undefined;
+      retryAfter=Date.now()+30_000;
+    });
+    const origin=await discovery;
+    signal.throwIfAborted();
+    return origin;
+  }
+
+  async function managedSources(query:Query,session:MediaSession,signal:AbortSignal){
+    const gateway=await gatewayEndpoint(signal);
+    if(!gateway)return {sources:[] as Source[],unavailable:0};
+    const suffix=query.type==="movie"?"":query.season!==undefined&&query.episode!==undefined?
+      `:${query.season}:${query.episode}`:undefined;
+    const imdb=query.imdb&&/^tt\d{7,12}$/.test(query.imdb)?query.imdb:undefined;
+    const tmdb=suffix!==undefined&&query.tmdbId?`tmdb:${query.tmdbId}${suffix}`:undefined;
+    const id=imdb&&suffix!==undefined?imdb+suffix:tmdb;
+    const response=await fetcher(gateway+"/v1/resolve",{
+      ...options,method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json"},
+      signal:AbortSignal.any([signal,AbortSignal.timeout(8_500)]),
+      body:JSON.stringify({profile:session.profile,key:query.key,id,tmdb,language:query.preferredLanguage}),
+    });
+    if(!response.ok)throw Error("La pasarela no pudo consultar las fuentes de este perfil.");
+    const body=await response.json();
+    const sources=(Array.isArray(body?.sources)?body.sources as ManagedEdition[]:[]).slice(0,10).flatMap(item=>{
+      if(!item||typeof item.name!=="string"||typeof item.id!=="string"||typeof item.path!=="string"||
+        pathPattern.exec(item.path)?.[1]!==item.id)return [];
+      return [{id:"compat:"+item.id,name:item.name+" · Compatible",url:gateway+item.path,
+        kind:"hls",quality:item.quality,provider:item.name,providerId:"luma-media-gateway",
+        priority:item.prepare?4:6,availability:"direct",webPlayback:item.prepare?"compat-hls":undefined} satisfies Source];
+    });
+    return {sources,unavailable:Number(body?.unavailable)||0};
+  }
+
+  async function prepareGatewaySource(source:Source,signal:AbortSignal,diagnose?:(code:string)=>void){
+    const address=new URL(source.url);
+    const gateway=await gatewayEndpoint(signal);
+    if(!gateway||!pathPattern.test(address.pathname)||address.href!==gateway+address.pathname)
+      throw Error("El enlace de compatibilidad no es válido.");
+    const status=address.href.replace(/index\.m3u8$/,"prepare");
+    const deadline=AbortSignal.any([signal,AbortSignal.timeout(180_000)]);
+    diagnose?.("PASARELA-PREPARANDO");
+    while(!deadline.aborted){
+      const response=await fetcher(status,{...options,method:"POST",signal:deadline}).catch(error=>{
+        if(deadline.aborted&&!signal.aborted)throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
+        throw error;
+      });
+      if(response.status===200){
+        diagnose?.("PASARELA-HLS-LISTO");
+        return {url:address.href,type:"application/x-mpegURL"};
+      }
+      if(response.status!==202){
+        const {code}=await response.json().catch(()=>({}));
+        diagnose?.(typeof code==="string"&&Object.hasOwn(failures,code)?"PASARELA-"+code:"PASARELA-ERROR");
+        throw Error(typeof code==="string"&&Object.hasOwn(failures,code)?failures[code]:"La pasarela no pudo preparar este video.");
+      }
+      await new Promise<void>(resolve=>setTimeout(resolve,1250));
+    }
+    signal.throwIfAborted();
+    throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
+  }
+
+  return {managedSources,prepareGatewaySource};
 }
 
 const failures:Record<string,string>={
@@ -48,30 +108,6 @@ const failures:Record<string,string>={
   CONVERSION_FALLIDA:"La pasarela no pudo convertir este archivo a HLS.",
 };
 
-export async function prepareGatewaySource(source:Source,signal:AbortSignal,diagnose?:(code:string)=>void){
-  const address=new URL(source.url);
-  if(!gateway||address.origin!==gateway||!pathPattern.test(address.pathname)||address.search||address.hash)
-    throw Error("El enlace de compatibilidad no es válido.");
-  const status=address.href.replace(/index\.m3u8$/,"prepare");
-  const deadline=AbortSignal.any([signal,AbortSignal.timeout(180_000)]);
-  diagnose?.("PASARELA-PREPARANDO");
-  while(!deadline.aborted){
-    const response=await fetch(status,{method:"POST",signal:deadline,credentials:"omit",
-      redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"}).catch(error=>{
-      if(deadline.aborted&&!signal.aborted)throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
-      throw error;
-    });
-    if(response.status===200){
-      diagnose?.("PASARELA-HLS-LISTO");
-      return {url:address.href,type:"application/x-mpegURL"};
-    }
-    if(response.status!==202){
-      const {code}=await response.json().catch(()=>({}));
-      diagnose?.(typeof code==="string"&&Object.hasOwn(failures,code)?"PASARELA-"+code:"PASARELA-ERROR");
-      throw Error(typeof code==="string"&&Object.hasOwn(failures,code)?failures[code]:"La pasarela no pudo preparar este video.");
-    }
-    await new Promise<void>(resolve=>setTimeout(resolve,1250));
-  }
-  signal.throwIfAborted();
-  throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
-}
+export const {managedSources,prepareGatewaySource}=mediaGatewayClient((...args)=>fetch(...args),
+  typeof window==="undefined"?undefined:new URL(import.meta.env.BASE_URL,window.location.href),
+  typeof __LUMA_MEDIA_GATEWAY__==="string"?__LUMA_MEDIA_GATEWAY__:undefined);

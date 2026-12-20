@@ -86,20 +86,35 @@ function candidate(item,group){
   }catch{return;}
 }
 
-async function upstreamCandidates(group,key,id,type,signal,upstream){
-  const items=Array.isArray(group.items[key])?group.items[key].slice(0,8):[];
-  if(group.addon&&id){
-    const endpoint=new URL(group.addon.href);
-    endpoint.pathname=endpoint.pathname.slice(0,-"manifest.json".length)+
-      `stream/${type}/${encodeURIComponent(id)}.json`;
-    const reply=await upstream(endpoint.href,group.policy,{headers:group.headers,signal});
-    const received=JSON.parse(await readBounded(reply.stream,playlistLimit));
-    if(Array.isArray(received.streams))items.push(...received.streams.slice(0,20));
-  }
+async function upstreamCandidates(group,key,ids,type,signal,upstream){
   const unique=new Map();
-  for(const entry of items){
-    const source=candidate(entry,group);
-    if(source&&!unique.has(source.url))unique.set(source.url,source);
+  const add=entries=>{
+    for(const entry of entries){
+      const source=candidate(entry,group);
+      if(source&&!unique.has(source.url))unique.set(source.url,source);
+    }
+  };
+  if(Array.isArray(group.items[key]))add(group.items[key].slice(0,8));
+  if(group.addon&&ids.length&&unique.size<5){
+    const endpoint=new URL(group.addon.href);
+    const root=endpoint.pathname.slice(0,-"manifest.json".length);
+    let sawResponse=false,lastError;
+    for(const id of ids){
+      endpoint.pathname=root+`stream/${type}/${id}.json`;
+      try{
+        const attempt=AbortSignal.any([signal,AbortSignal.timeout(ids.length>1?3200:6000)]);
+        const reply=await upstream(endpoint.href,group.policy,{headers:group.headers,signal:attempt});
+        const received=JSON.parse(await readBounded(reply.stream,playlistLimit));
+        sawResponse=true;
+        const count=unique.size;
+        if(Array.isArray(received.streams))add(received.streams.slice(0,20));
+        if(unique.size>count)break;
+      }catch(error){
+        lastError=error;
+        signal.throwIfAborted();
+      }
+    }
+    if(!sawResponse&&!unique.size)throw lastError;
   }
   return [...unique.values()].slice(0,5);
 }
@@ -311,11 +326,11 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
           const signal=AbortSignal.any([client.signal,AbortSignal.timeout(7000)]);
           if(!token||!await checkProfile(profile,token,signal))throw new MediaError("PERFIL_REQUERIDO",401);
           if(!allowed("profile:"+profile,20))throw new MediaError("LIMITE_DE_CONSULTAS",429);
-          const id=typeof query.id==="string"&&stremioPattern.test(query.id)?query.id:undefined;
+          const ids=[...new Set([query.id,query.tmdb].filter(id=>typeof id==="string"&&stremioPattern.test(id)))];
           const type=key.startsWith("tv:")?"series":"movie";
           const preferred=typeof query.language==="string"?query.language.toLowerCase().slice(0,12):"";
           const groups=config.sources.filter(group=>group.allProfiles||group.profiles.has(profile));
-          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,id,type,signal,upstream)));
+          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,ids,type,signal,upstream)));
           client.signal.throwIfAborted();
           const sources=[];
           for(const [index,feed] of feeds.entries()){
