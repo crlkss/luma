@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {test} from "node:test";
 import {mediaGatewayClient} from "./media-gateway-client.ts";
 
@@ -52,4 +53,23 @@ test("an unconfigured app or an insecure gateway never receives a profile token"
     assert.deepEqual(await client.managedSources(query,session,signal),{sources:[],unavailable:0});
     assert.equal(calls,1);
   }
+});
+
+test("a private link must match the approved gateway and invitation",async()=>{
+  const code="c".repeat(48);
+  const inviteHash=createHash("sha256").update(code+"\n"+gateway).digest("hex");
+  const requests=[];
+  const fetcher=async (url,options)=>{
+    requests.push(String(url));
+    if(String(url)===app.href+"media-gateway.json")return Response.json({inviteHash});
+    assert.equal(options.headers["X-Luma-Access"],code);
+    assert.equal(options.headers.Authorization,"Bearer "+session.token);
+    return Response.json({sources:[]});
+  };
+  const wrong=mediaGatewayClient(fetcher,app,undefined,()=>({origin:"https://other.example.org",code}));
+  await wrong.managedSources(query,session,signal);
+  assert.deepEqual(requests.splice(0),[app.href+"media-gateway.json"]);
+  const intended=mediaGatewayClient(fetcher,app,undefined,()=>({origin:gateway,code}));
+  await intended.managedSources(query,session,signal);
+  assert.deepEqual(requests,[app.href+"media-gateway.json",gateway+"/v1/resolve"]);
 });

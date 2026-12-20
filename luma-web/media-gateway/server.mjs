@@ -2,7 +2,7 @@ import {createServer} from "node:http";
 import {createReadStream} from "node:fs";
 import {mkdir,readFile,realpath,rm,stat} from "node:fs/promises";
 import {join,resolve} from "node:path";
-import {randomBytes} from "node:crypto";
+import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {pipeline} from "node:stream/promises";
 import {pathToFileURL} from "node:url";
 import {authorizedHeaders,MediaError,openUpstream,rangeFor,readBounded,sourceUrl} from "./upstream.mjs";
@@ -14,6 +14,7 @@ const fragmentLimit=48*mib;
 const playlistLimit=mib;
 const handle=()=>randomBytes(24).toString("hex");
 const tokenPattern=/^[a-f0-9]{48}$/;
+const hashPattern=/^[a-f0-9]{64}$/;
 const profilePattern=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const keyPattern=/^(?:movie|tv):\d{1,14}(?::\d{1,4}:\d{1,5})?$/;
 const stremioPattern=/^(?:tt\d{7,12}|tmdb:\d{1,12})(?::\d{1,4}:\d{1,5})?$/;
@@ -53,7 +54,10 @@ export function loadConfig(raw){
       headers:authorizedHeaders(group.headers),items:group.items??{}};
   });
   const bytes=Math.max(64,Math.min(4096,Number(raw.maxFileMiB)||2048))*mib;
-  return {origins,sources,workspace:resolve(raw.workspace??"./work"),maxFileBytes:bytes,
+  if(raw.accessHash!==undefined&&(typeof raw.accessHash!=="string"||!hashPattern.test(raw.accessHash)))
+    throw new Error("Código de acceso inválido.");
+  return {origins,sources,accessHash:raw.accessHash?Buffer.from(raw.accessHash,"hex"):undefined,
+    workspace:resolve(raw.workspace??"./work"),maxFileBytes:bytes,
     maxOutputBytes:Math.max(64,Math.min(4096,Number(raw.maxOutputMiB)||2048))*mib,
     threads:2};
 }
@@ -301,7 +305,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       res.setHeader("Access-Control-Allow-Origin",origin);
       res.setHeader("Vary","Origin");
       res.setHeader("Access-Control-Allow-Methods","GET, HEAD, POST, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range");
+      res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range, X-Luma-Access");
       res.setHeader("Access-Control-Expose-Headers","Content-Length, Content-Range, Accept-Ranges");
     }else if(origin){json(res,403,{code:"ORIGEN_WEB_NO_AUTORIZADO"});return;}
     const client=new AbortController();
@@ -311,10 +315,16 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(!req.url?.startsWith("/")||req.url.length>1024)throw new MediaError("RUTA_INVALIDA",400);
       const url=new URL(req.url,"http://local.invalid");
       if(req.method==="OPTIONS"&&origin&&url.pathname.startsWith("/v1/")){
+        if(req.headers["access-control-request-private-network"]==="true")
+          res.setHeader("Access-Control-Allow-Private-Network","true");
         res.writeHead(204);res.end();return;
       }
       if(url.pathname==="/health"&&req.method==="GET"){json(res,200,{ready:true});return;}
       if(url.pathname==="/v1/resolve"&&req.method==="POST"&&origin){
+        const code=req.headers["x-luma-access"];
+        if(config.accessHash&&(typeof code!=="string"||!tokenPattern.test(code)||
+          !timingSafeEqual(config.accessHash,createHash("sha256").update(code).digest())))
+          throw new MediaError("INVITACION_REQUERIDA",403);
         if(lookups>=16||!allowed("connect:"+req.socket.remoteAddress,90))throw new MediaError("SERVICIO_OCUPADO",503);
         lookups++;
         try{

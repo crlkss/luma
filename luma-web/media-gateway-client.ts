@@ -4,7 +4,10 @@ declare const __LUMA_MEDIA_GATEWAY__:string;
 export type MediaSession={profile:string;token:string};
 type Query={key:string;imdb?:string;tmdbId?:number;type:"movie"|"tv";season?:number;episode?:number;preferredLanguage?:string};
 type ManagedEdition={id:string;path:string;name:string;quality?:number;prepare?:boolean};
+type GatewayInvite={origin:string;code:string};
 const pathPattern=/^\/v1\/media\/([a-f0-9]{48})\/index\.m3u8$/;
+const invitePattern=/^[a-f0-9]{48}$/;
+const inviteStorageKey="luma:web:media-invite";
 
 function httpsOrigin(value:unknown){
   if(typeof value!=="string"||!value.startsWith("https://")||value.length>300)return;
@@ -14,8 +17,40 @@ function httpsOrigin(value:unknown){
   }catch{}
 }
 
-export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin?:string){
+function validInvite(origin:unknown,code:unknown):GatewayInvite|undefined{
+  const endpoint=httpsOrigin(origin);
+  if(endpoint&&typeof code==="string"&&invitePattern.test(code))return {origin:endpoint,code};
+}
+
+function browserInvite(){
+  if(typeof window==="undefined")return;
+  const params=new URLSearchParams(location.hash.slice(1));
+  const fromLink=validInvite(params.get("origen"),params.get("proxy"));
+  if(fromLink)return fromLink;
+  try{
+    const saved=JSON.parse(localStorage.getItem(inviteStorageKey)??"null");
+    return validInvite(saved?.origin,saved?.code);
+  }catch{}
+}
+
+function saveBrowserInvite(invite:GatewayInvite){
+  if(typeof window==="undefined")return;
+  try{localStorage.setItem(inviteStorageKey,JSON.stringify(invite));}catch{}
+  if(new URLSearchParams(location.hash.slice(1)).get("proxy")===invite.code)
+    history.replaceState(history.state,"",location.pathname+location.search);
+}
+
+async function matchesInvite(invite:GatewayInvite,hash:unknown){
+  if(typeof hash!=="string"||!/^[a-f0-9]{64}$/.test(hash))return false;
+  const bytes=new TextEncoder().encode(invite.code+"\n"+invite.origin);
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")===hash;
+}
+
+export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin?:string,
+  readInvite=browserInvite,saveInvite=saveBrowserInvite){
   let endpoint=httpsOrigin(buildOrigin);
+  let accessCode:string|undefined;
   let discovery:Promise<string|undefined>|undefined;
   let retryAfter=0;
   const options={credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"strict-origin"} as const;
@@ -29,7 +64,14 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       ...options,mode:"same-origin",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(2500),
     }).then(async response=>{
       if(!response.ok||!response.headers.get("content-type")?.startsWith("application/json"))return;
-      endpoint=httpsOrigin((await response.json())?.origin);
+      const config=await response.json();
+      if(config?.inviteHash){
+        const candidate=readInvite();
+        if(!candidate||!await matchesInvite(candidate,config.inviteHash))return;
+        endpoint=candidate.origin;
+        accessCode=candidate.code;
+        saveInvite(candidate);
+      }else endpoint=httpsOrigin(config?.origin);
       return endpoint;
     }).catch(()=>undefined).finally(()=>{
       discovery=undefined;
@@ -49,7 +91,8 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     const tmdb=suffix!==undefined&&query.tmdbId?`tmdb:${query.tmdbId}${suffix}`:undefined;
     const id=imdb&&suffix!==undefined?imdb+suffix:tmdb;
     const response=await fetcher(gateway+"/v1/resolve",{
-      ...options,method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json"},
+      ...options,method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json",
+        ...(accessCode?{"X-Luma-Access":accessCode}:{})},
       signal:AbortSignal.any([signal,AbortSignal.timeout(8_500)]),
       body:JSON.stringify({profile:session.profile,key:query.key,id,tmdb,language:query.preferredLanguage}),
     });

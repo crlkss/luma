@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -69,6 +70,27 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
     const invalid=await fetch(base+segment,{headers:{Range:"bytes=25-"}});
     assert.equal(invalid.status,416);
     assert.equal(invalid.headers.get("content-range"),"bytes */10");
+  });
+});
+
+test("the local gateway requires an invitation as well as a valid profile",async()=>{
+  const code="b".repeat(48);
+  const config=loadConfig({origins:[webOrigin],accessHash:createHash("sha256").update(code).digest("hex")});
+  await withServer(config,undefined,async base=>{
+    async function resolveWith(code,authorization=token){
+      return fetch(base+"/v1/resolve",{method:"POST",headers:{Origin:webOrigin,Authorization:"Bearer "+authorization,
+        "Content-Type":"application/json",...(code?{"X-Luma-Access":code}:{})},
+        body:JSON.stringify({key:"movie:1",profile})});
+    }
+    const noInvite=await resolveWith();
+    assert.equal(noInvite.status,403);
+    assert.equal((await noInvite.json()).code,"INVITACION_REQUERIDA");
+    assert.equal((await resolveWith(code,"c".repeat(48))).status,401);
+    assert.equal((await resolveWith(code)).status,200);
+    const preflight=await fetch(base+"/v1/resolve",{method:"OPTIONS",headers:{
+      Origin:webOrigin,"Access-Control-Request-Private-Network":"true",
+    }});
+    assert.equal(preflight.headers.get("access-control-allow-private-network"),"true");
   });
 });
 
