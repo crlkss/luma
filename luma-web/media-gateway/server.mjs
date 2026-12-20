@@ -41,7 +41,7 @@ export function loadConfig(raw){
     return value;
   }));
   const sources=(raw.sources??[]).slice(0,32).map(group=>{
-    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp)};
+    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp),upgradeHttp:names(group.upgradeHttp)};
     const addon=group.manifest?sourceUrl(group.manifest,policy):undefined;
     if(addon&&(addon.protocol!=="https:"||!addon.pathname.endsWith("/manifest.json")))
       throw new Error("El complemento debe tener un manifiesto HTTPS.");

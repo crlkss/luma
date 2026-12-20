@@ -33,6 +33,7 @@ test("the installed web app reads the deployment configuration and prepares a co
   assert.equal(requests[0][1].mode,"same-origin");
   assert.equal(requests[0][1].headers,undefined);
   assert.equal(requests[1][1].redirect,"error");
+  assert.equal(requests[1][1].referrerPolicy,"strict-origin");
   assert.equal(requests[1][1].headers.Authorization,"Bearer "+session.token);
   assert.deepEqual(JSON.parse(requests[1][1].body),{
     profile:session.profile,key:query.key,id:"tt1234567:1:2",tmdb:"tmdb:45:1:2",

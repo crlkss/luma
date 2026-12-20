@@ -25,6 +25,8 @@ en el servidor. La app conserva la reproducción directa cuando está disponible
    incluidos los CDN de destino. Usa `publicHttp` solo para servidores con
    archivos públicos sin parámetros ni credenciales. Las fuentes de complementos
    privados requieren una lista explícita de UUID de perfiles autorizados.
+   Si un complemento devuelve enlaces HTTP pero el mismo servidor admite TLS,
+   agrega ese dominio a `hosts` y `upgradeHttp` para solicitarlo por HTTPS.
 2. Monta el archivo de configuración en modo lectura con permisos para el
    usuario del contenedor. Monta un volumen escribible por el UID 1000 en
    `/work` y aplícale una cuota de disco. Dos conversiones pueden ejecutarse

@@ -27,6 +27,10 @@ test("only configured public destinations are eligible",()=>{
   const policy={hosts:new Set(["media.example.org"]),publicHttp:new Set()};
   assert.throws(()=>sourceUrl("https://other.example.org/video.mp4",policy),/ORIGEN_NO_AUTORIZADO/);
   assert.throws(()=>sourceUrl("http://media.example.org/video.mp4",policy),/ORIGEN_REQUIERE_HTTPS/);
+  const upgraded=sourceUrl("http://media.example.org/video.mp4?signature=test",{
+    ...policy,upgradeHttp:new Set(["media.example.org"]),
+  });
+  assert.equal(upgraded.href,"https://media.example.org/video.mp4?signature=test");
   assert.throws(()=>sourceUrl("https://media.example.org:8080/video.mp4",policy),/ORIGEN_NO_AUTORIZADO/);
 });
 

@@ -18,7 +18,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
   let endpoint=httpsOrigin(buildOrigin);
   let discovery:Promise<string|undefined>|undefined;
   let retryAfter=0;
-  const options={credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"} as const;
+  const options={credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"strict-origin"} as const;
 
   async function gatewayEndpoint(signal:AbortSignal){
     signal.throwIfAborted();
@@ -26,7 +26,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     // This file is published by the same site as the app. User-supplied media
     // URLs and addon responses never determine where a profile token is sent.
     discovery??=fetcher(new URL("media-gateway.json",appBase),{
-      ...options,mode:"same-origin",signal:AbortSignal.timeout(2500),
+      ...options,mode:"same-origin",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(2500),
     }).then(async response=>{
       if(!response.ok||!response.headers.get("content-type")?.startsWith("application/json"))return;
       endpoint=httpsOrigin((await response.json())?.origin);
