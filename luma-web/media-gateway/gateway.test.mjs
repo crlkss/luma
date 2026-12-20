@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -28,10 +27,6 @@ test("only configured public destinations are eligible",()=>{
   const policy={hosts:new Set(["media.example.org"]),publicHttp:new Set()};
   assert.throws(()=>sourceUrl("https://other.example.org/video.mp4",policy),/ORIGEN_NO_AUTORIZADO/);
   assert.throws(()=>sourceUrl("http://media.example.org/video.mp4",policy),/ORIGEN_REQUIERE_HTTPS/);
-  const upgraded=sourceUrl("http://media.example.org/video.mp4?signature=test",{
-    ...policy,upgradeHttp:new Set(["media.example.org"]),
-  });
-  assert.equal(upgraded.href,"https://media.example.org/video.mp4?signature=test");
   assert.throws(()=>sourceUrl("https://media.example.org:8080/video.mp4",policy),/ORIGEN_NO_AUTORIZADO/);
 });
 
@@ -73,27 +68,6 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
   });
 });
 
-test("the local gateway requires an invitation as well as a valid profile",async()=>{
-  const code="b".repeat(48);
-  const config=loadConfig({origins:[webOrigin],accessHash:createHash("sha256").update(code).digest("hex")});
-  await withServer(config,undefined,async base=>{
-    async function resolveWith(code,authorization=token){
-      return fetch(base+"/v1/resolve",{method:"POST",headers:{Origin:webOrigin,Authorization:"Bearer "+authorization,
-        "Content-Type":"application/json",...(code?{"X-Luma-Access":code}:{})},
-        body:JSON.stringify({key:"movie:1",profile})});
-    }
-    const noInvite=await resolveWith();
-    assert.equal(noInvite.status,403);
-    assert.equal((await noInvite.json()).code,"INVITACION_REQUERIDA");
-    assert.equal((await resolveWith(code,"c".repeat(48))).status,401);
-    assert.equal((await resolveWith(code)).status,200);
-    const preflight=await fetch(base+"/v1/resolve",{method:"OPTIONS",headers:{
-      Origin:webOrigin,"Access-Control-Request-Private-Network":"true",
-    }});
-    assert.equal(preflight.headers.get("access-control-allow-private-network"),"true");
-  });
-});
-
 test("an extensionless MKV without range support plays as H.264 and AAC HLS",async()=>{
   const workspace=await mkdtemp(join(tmpdir(),"luma-gateway-test-"));
   try{
@@ -129,30 +103,6 @@ test("an extensionless MKV without range support plays as H.264 and AAC HLS",asy
   }finally{await rm(workspace,{recursive:true,force:true});}
 });
 
-test("an authorized addon can resolve an episode by TMDB when IMDb has no sources",async()=>{
-  const config=loadConfig({origins:[webOrigin],sources:[{name:"Test addon",profiles:[profile],
-    hosts:["media.example.org"],manifest:"https://media.example.org/installation/manifest.json"}]});
-  const paths=[];
-  function upstream(address){
-    const url=new URL(address);
-    paths.push(url.pathname);
-    const streams=url.pathname.endsWith("/tmdb:45:1:2.json")?[{url:"https://media.example.org/playlist.m3u8"}]:[];
-    return {stream:Readable.from([Buffer.from(JSON.stringify({streams}))]),url,status:200,headers:{}};
-  }
-  await withServer(config,upstream,async base=>{
-    const response=await resolveSource(base,"tv:45:1:2",webOrigin,token,{
-      id:"tt1234567:1:2",tmdb:"tmdb:45:1:2",
-    });
-    assert.equal(response.status,200);
-    const reply=await response.json();
-    assert.equal(reply.sources.length,1);
-    assert.equal(reply.sources[0].prepare,false);
-    assert.deepEqual(paths,[
-      "/installation/stream/series/tt1234567:1:2.json","/installation/stream/series/tmdb:45:1:2.json",
-    ]);
-  });
-});
-
 async function withServer(config,upstream,run){
   const server=mediaGateway(config,{upstream,checkProfile:async (who,secret)=>who===profile&&secret===token});
   server.listen(0,"127.0.0.1");
@@ -161,7 +111,7 @@ async function withServer(config,upstream,run){
   finally{await new Promise(resolve=>server.close(resolve));}
 }
 
-function resolveSource(base,key,origin=webOrigin,secret=token,identifiers){
+function resolveSource(base,key,origin=webOrigin,secret=token){
   return fetch(base+"/v1/resolve",{method:"POST",headers:{Origin:origin,Authorization:"Bearer "+secret,"Content-Type":"application/json"},
-    body:JSON.stringify({key,profile,...identifiers})});
+    body:JSON.stringify({key,profile})});
 }

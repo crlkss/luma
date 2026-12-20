@@ -46,7 +46,6 @@ export default defineConfig({
     async generateBundle(_options,bundle) {
       const snapshot = await catalogSnapshot();
       this.emitFile({type:"asset",fileName:"catalog-snapshot.json",source:JSON.stringify(snapshot)});
-      this.emitFile({type:"asset",fileName:"media-gateway.json",source:'{"origin":null}\n'});
       for (const file of ["manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png"])
         this.emitFile({type:"asset",fileName:file,source:fs.readFileSync(path.join(root,file))});
       this.emitFile({type:"asset",fileName:".nojekyll",source:""});

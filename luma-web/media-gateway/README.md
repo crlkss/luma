@@ -25,8 +25,6 @@ en el servidor. La app conserva la reproducción directa cuando está disponible
    incluidos los CDN de destino. Usa `publicHttp` solo para servidores con
    archivos públicos sin parámetros ni credenciales. Las fuentes de complementos
    privados requieren una lista explícita de UUID de perfiles autorizados.
-   Si un complemento devuelve enlaces HTTP pero el mismo servidor admite TLS,
-   agrega ese dominio a `hosts` y `upgradeHttp` para solicitarlo por HTTPS.
 2. Monta el archivo de configuración en modo lectura con permisos para el
    usuario del contenedor. Monta un volumen escribible por el UID 1000 en
    `/work` y aplícale una cuota de disco. Dos conversiones pueden ejecutarse
@@ -47,17 +45,8 @@ en el servidor. La app conserva la reproducción directa cuando está disponible
    o afinidad de sesiones, porque la tabla de enlaces temporales vive en memoria.
    Desactiva caché de CDN y registro de rutas de medios, parámetros y cabeceras
    de autorización. Aplica límites de tráfico también en el servidor frontal.
-4. Publica `media-gateway.json` junto a `index.html` en el servidor de la PWA
-   con el siguiente contenido. Una compilación nueva genera este archivo con
-   `origin: null`; conserva tu configuración al publicar nuevas versiones.
-
-   ```json
-   {"origin":"https://media.tu-dominio.example"}
-   ```
-
-   Si prefieres fijar el servidor en la compilación, define
-   `LUMA_WEB_MEDIA_GATEWAY=https://media.tu-dominio.example`. Ese valor tiene
-   prioridad. La configuración contiene solo la dirección pública. Los usuarios
+4. Genera la PWA con `LUMA_WEB_MEDIA_GATEWAY=https://media.tu-dominio.example`.
+   Solo esta dirección pública se incorpora a la compilación. Los usuarios
    deben abrir un perfil sincronizado para consultar las fuentes de la pasarela.
    Guarda las credenciales de los complementos administrados solo en la
    configuración del servidor. Evita instalar esos mismos complementos con
@@ -72,18 +61,10 @@ un vídeo autorizado. Mide el primer fotograma desde iPhone y el uso del disco
 antes de aumentar la concurrencia. Oracle puede recuperar instancias gratuitas
 inactivas. [Límites y condiciones de Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
 
-Apunta el dominio HTTPS a la instancia y habilita sus puertos 80 y 443.
-El despliegue con Caddy obtiene y renueva el certificado de ese dominio y
-mantiene el puerto del contenedor dentro de la red de Docker.
-
-```sh
-LUMA_MEDIA_HOST=media.tu-dominio.example \
-LUMA_MEDIA_SOURCES=/srv/luma/sources.json \
-docker compose -f luma-web/media-gateway/compose.yaml up -d --build
-```
-
-Comprueba `https://media.tu-dominio.example/health` y reproduce un archivo
-autorizado desde Safari antes de habilitar el servicio en la PWA pública.
+El despliegue necesita una instancia accesible para administración y un
+nombre HTTPS público. Configura ese nombre en la PWA una vez validada la
+reproducción en Safari. El puerto interno del contenedor puede permanecer
+en localhost desde el proxy HTTPS.
 
 El servicio espera HLS sin cifrado o archivos HTTP(S) autorizados. Las fuentes
 con DRM, enlaces caducados, orígenes que rechazan al servidor y formatos sin un

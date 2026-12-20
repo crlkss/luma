@@ -2,7 +2,7 @@ import {createServer} from "node:http";
 import {createReadStream} from "node:fs";
 import {mkdir,readFile,realpath,rm,stat} from "node:fs/promises";
 import {join,resolve} from "node:path";
-import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
+import {randomBytes} from "node:crypto";
 import {pipeline} from "node:stream/promises";
 import {pathToFileURL} from "node:url";
 import {authorizedHeaders,MediaError,openUpstream,rangeFor,readBounded,sourceUrl} from "./upstream.mjs";
@@ -14,7 +14,6 @@ const fragmentLimit=48*mib;
 const playlistLimit=mib;
 const handle=()=>randomBytes(24).toString("hex");
 const tokenPattern=/^[a-f0-9]{48}$/;
-const hashPattern=/^[a-f0-9]{64}$/;
 const profilePattern=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const keyPattern=/^(?:movie|tv):\d{1,14}(?::\d{1,4}:\d{1,5})?$/;
 const stremioPattern=/^(?:tt\d{7,12}|tmdb:\d{1,12})(?::\d{1,4}:\d{1,5})?$/;
@@ -42,7 +41,7 @@ export function loadConfig(raw){
     return value;
   }));
   const sources=(raw.sources??[]).slice(0,32).map(group=>{
-    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp),upgradeHttp:names(group.upgradeHttp)};
+    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp)};
     const addon=group.manifest?sourceUrl(group.manifest,policy):undefined;
     if(addon&&(addon.protocol!=="https:"||!addon.pathname.endsWith("/manifest.json")))
       throw new Error("El complemento debe tener un manifiesto HTTPS.");
@@ -54,10 +53,7 @@ export function loadConfig(raw){
       headers:authorizedHeaders(group.headers),items:group.items??{}};
   });
   const bytes=Math.max(64,Math.min(4096,Number(raw.maxFileMiB)||2048))*mib;
-  if(raw.accessHash!==undefined&&(typeof raw.accessHash!=="string"||!hashPattern.test(raw.accessHash)))
-    throw new Error("Código de acceso inválido.");
-  return {origins,sources,accessHash:raw.accessHash?Buffer.from(raw.accessHash,"hex"):undefined,
-    workspace:resolve(raw.workspace??"./work"),maxFileBytes:bytes,
+  return {origins,sources,workspace:resolve(raw.workspace??"./work"),maxFileBytes:bytes,
     maxOutputBytes:Math.max(64,Math.min(4096,Number(raw.maxOutputMiB)||2048))*mib,
     threads:2};
 }
@@ -90,35 +86,20 @@ function candidate(item,group){
   }catch{return;}
 }
 
-async function upstreamCandidates(group,key,ids,type,signal,upstream){
-  const unique=new Map();
-  const add=entries=>{
-    for(const entry of entries){
-      const source=candidate(entry,group);
-      if(source&&!unique.has(source.url))unique.set(source.url,source);
-    }
-  };
-  if(Array.isArray(group.items[key]))add(group.items[key].slice(0,8));
-  if(group.addon&&ids.length&&unique.size<5){
+async function upstreamCandidates(group,key,id,type,signal,upstream){
+  const items=Array.isArray(group.items[key])?group.items[key].slice(0,8):[];
+  if(group.addon&&id){
     const endpoint=new URL(group.addon.href);
-    const root=endpoint.pathname.slice(0,-"manifest.json".length);
-    let sawResponse=false,lastError;
-    for(const id of ids){
-      endpoint.pathname=root+`stream/${type}/${id}.json`;
-      try{
-        const attempt=AbortSignal.any([signal,AbortSignal.timeout(ids.length>1?3200:6000)]);
-        const reply=await upstream(endpoint.href,group.policy,{headers:group.headers,signal:attempt});
-        const received=JSON.parse(await readBounded(reply.stream,playlistLimit));
-        sawResponse=true;
-        const count=unique.size;
-        if(Array.isArray(received.streams))add(received.streams.slice(0,20));
-        if(unique.size>count)break;
-      }catch(error){
-        lastError=error;
-        signal.throwIfAborted();
-      }
-    }
-    if(!sawResponse&&!unique.size)throw lastError;
+    endpoint.pathname=endpoint.pathname.slice(0,-"manifest.json".length)+
+      `stream/${type}/${encodeURIComponent(id)}.json`;
+    const reply=await upstream(endpoint.href,group.policy,{headers:group.headers,signal});
+    const received=JSON.parse(await readBounded(reply.stream,playlistLimit));
+    if(Array.isArray(received.streams))items.push(...received.streams.slice(0,20));
+  }
+  const unique=new Map();
+  for(const entry of items){
+    const source=candidate(entry,group);
+    if(source&&!unique.has(source.url))unique.set(source.url,source);
   }
   return [...unique.values()].slice(0,5);
 }
@@ -305,7 +286,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       res.setHeader("Access-Control-Allow-Origin",origin);
       res.setHeader("Vary","Origin");
       res.setHeader("Access-Control-Allow-Methods","GET, HEAD, POST, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range, X-Luma-Access");
+      res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range");
       res.setHeader("Access-Control-Expose-Headers","Content-Length, Content-Range, Accept-Ranges");
     }else if(origin){json(res,403,{code:"ORIGEN_WEB_NO_AUTORIZADO"});return;}
     const client=new AbortController();
@@ -315,16 +296,10 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(!req.url?.startsWith("/")||req.url.length>1024)throw new MediaError("RUTA_INVALIDA",400);
       const url=new URL(req.url,"http://local.invalid");
       if(req.method==="OPTIONS"&&origin&&url.pathname.startsWith("/v1/")){
-        if(req.headers["access-control-request-private-network"]==="true")
-          res.setHeader("Access-Control-Allow-Private-Network","true");
         res.writeHead(204);res.end();return;
       }
       if(url.pathname==="/health"&&req.method==="GET"){json(res,200,{ready:true});return;}
       if(url.pathname==="/v1/resolve"&&req.method==="POST"&&origin){
-        const code=req.headers["x-luma-access"];
-        if(config.accessHash&&(typeof code!=="string"||!tokenPattern.test(code)||
-          !timingSafeEqual(config.accessHash,createHash("sha256").update(code).digest())))
-          throw new MediaError("INVITACION_REQUERIDA",403);
         if(lookups>=16||!allowed("connect:"+req.socket.remoteAddress,90))throw new MediaError("SERVICIO_OCUPADO",503);
         lookups++;
         try{
@@ -336,11 +311,11 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
           const signal=AbortSignal.any([client.signal,AbortSignal.timeout(7000)]);
           if(!token||!await checkProfile(profile,token,signal))throw new MediaError("PERFIL_REQUERIDO",401);
           if(!allowed("profile:"+profile,20))throw new MediaError("LIMITE_DE_CONSULTAS",429);
-          const ids=[...new Set([query.id,query.tmdb].filter(id=>typeof id==="string"&&stremioPattern.test(id)))];
+          const id=typeof query.id==="string"&&stremioPattern.test(query.id)?query.id:undefined;
           const type=key.startsWith("tv:")?"series":"movie";
           const preferred=typeof query.language==="string"?query.language.toLowerCase().slice(0,12):"";
           const groups=config.sources.filter(group=>group.allProfiles||group.profiles.has(profile));
-          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,ids,type,signal,upstream)));
+          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,id,type,signal,upstream)));
           client.signal.throwIfAborted();
           const sources=[];
           for(const [index,feed] of feeds.entries()){

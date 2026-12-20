@@ -177,7 +177,7 @@ export function browserSources(fetcher:typeof fetch) {
     const skipped=[
       requiresHeaders?requiresHeaders+" con cabeceras que el reproductor web no puede enviar":"",
       insecure?insecure+" sin HTTPS":"",
-      !sources.length&&entries.length&&entries.every((stream:{infoHash?:unknown})=>!!stream?.infoHash)?"El complemento devolvió torrents. La web necesita video por HTTPS.":"",
+      !sources.length&&entries.length&&entries.every(stream=>!!stream?.infoHash)?"El complemento devolvió torrents. La web necesita video por HTTPS.":"",
     ].filter(Boolean);
     const message=skipped.length?skipped.join(" · "):entries.length&&!sources.length?
       "El complemento devolvió enlaces externos o fuentes para un reproductor nativo.":"";
@@ -191,26 +191,21 @@ export function browserSources(fetcher:typeof fetch) {
       (!config.addonResources||config.addonResources.some(resource=>(typeof resource==="string"?resource:resource.name)==="stream")));
     const validTmdbId=(id:unknown):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0&&id<=999999999;
     const tmdbId=validTmdbId(query.tmdbId)?query.tmdbId:validTmdbId(legacyId)?legacyId:undefined;
-    const knownImdb=query.imdb||cinemetaImdb(legacyId)||undefined;
+    const imdb=query.imdb||cinemetaImdb(legacyId)||(tmdbId&&active.length?await browserImdb(type,tmdbId,signal):undefined);
     const suffix=type==="tv"?`:${season}:${episode}`:"";
+    const licenseMatch=library.find(item=>item.type===type&&item.imdb&&item.imdb===imdb);
     const licensedByKey:Record<string,{id:string;name:string;url:string;quality:number;sizeBytes?:number;languages?:string[];subtitles?:Source["subtitles"]}[]>=index.titles;
     const combined:Source[]=[];
-    const enabled=providers.filter(item=>item.enabled);
-    const openLibrary=enabled.find(config=>config.id===libraryProvider.id);
-    function addLicensed(imdb?:string){
-      if(!openLibrary)return;
-      const match=library.find(item=>item.type===type&&item.imdb&&item.imdb===imdb);
-      const licensed=licensedByKey[key]||licensedByKey[`${type}:${match?.id}${suffix}`]||[];
-      for(const item of licensed){
-        const url=httpsUrl(item.url),kind=url&&sourceKind(url);
-        if(url&&kind)combined.push({id:item.id,name:item.name,url:url.href,kind,provider:openLibrary.name,
-          priority:openLibrary.priority+(url.pathname.endsWith(".mp4")?0.1:0),quality:item.quality,sizeBytes:item.sizeBytes,
-          languages:item.languages,subtitles:subtitleList(item.subtitles),availability:"direct"});
-      }
-    }
-    addLicensed(knownImdb);
-    for(const config of enabled){
-      if(config.kind==="direct"&&config.mediaKey===key) {
+    for(const config of providers.filter(item=>item.enabled)){
+      if(config.id===libraryProvider.id) {
+        const licensed = licensedByKey[key]||licensedByKey[`${type}:${licenseMatch?.id}${suffix}`]||[];
+        combined.push(...licensed.flatMap(item=>{
+          const url=httpsUrl(item.url),kind=url&&sourceKind(url);
+          return url&&kind?[{id:item.id,name:item.name,url:url.href,kind,provider:config.name,
+            priority:config.priority+(url.pathname.endsWith(".mp4")?0.1:0),quality:item.quality,sizeBytes:item.sizeBytes,
+            languages:item.languages,subtitles:subtitleList(item.subtitles),availability:"direct"} satisfies Source]:[];
+        }));
+      } else if (config.kind==="direct"&&config.mediaKey===key) {
         const url=httpsUrl(config.url);
         if(url)combined.push({id:config.id,name:config.name,url:url.href,kind:sourceKind(url)||"http",
           provider:config.name,priority:config.priority,subtitles:config.subtitles,
@@ -242,38 +237,24 @@ export function browserSources(fetcher:typeof fetch) {
         if(!signal.aborted)onEarly(ranked());
       },160);
     };
+    const types=type==="tv"?["series","anime"]:["movie"];
+    const ids:string[]=[];
+    if(imdb&&/^tt\d{7,12}$/.test(imdb))ids.push(imdb+suffix);
+    if(tmdbId)ids.push("tmdb:"+tmdbId+suffix);
+    if(!active.some(config=>isPrimer(config,httpsUrl(config.url)))&&providers.some(config=>isPrimer(config))){
+      errors.push({provider:"Primer Latino",message:"No está activo en esta instalación de Luma Web. Revisa Ajustes → Fuentes → Complementos Stremio."});
+    }
     scheduleEarly();
     try{
-      const imdbLookup=!knownImdb&&tmdbId&&(active.length||session)?browserImdb(type,tmdbId,signal):undefined;
-      const managed=session?managedSources({...query,imdb:knownImdb,tmdbId},session,signal).then(result=>{
+      const managed=session?managedSources({...query,imdb,tmdbId},session,signal).then(result=>{
         if(signal.aborted)return;
         combined.push(...result.sources);
         if(result.unavailable)errors.push({provider:"Compatibilidad web",message:"Un servidor de video no respondió."});
         scheduleEarly();
-        return result.sources.length;
       }).catch(()=>{
         if(!signal.aborted)errors.push({provider:"Compatibilidad web",message:"No se pudo consultar la pasarela."});
       }):undefined;
-      const imdb=knownImdb??await imdbLookup;
-      if(imdb&&!knownImdb&&!licensedByKey[key]){
-        addLicensed(imdb);
-        scheduleEarly();
-      }
-      const ids:string[]=[];
-      if(imdb&&/^tt\d{7,12}$/.test(imdb))ids.push(imdb+suffix);
-      if(tmdbId)ids.push("tmdb:"+tmdbId+suffix);
-      const types=type==="tv"?["series","anime"]:["movie"];
-      if(!active.some(config=>isPrimer(config,httpsUrl(config.url)))&&providers.some(config=>isPrimer(config))){
-        errors.push({provider:"Primer Latino",message:"No está activo en esta instalación de Luma Web. Revisa Ajustes → Fuentes → Complementos Stremio."});
-      }
-      await Promise.all([managed?.then(async count=>{
-        if(count!==0||knownImdb||!imdb||!session||signal.aborted)return;
-        const retry=await managedSources({...query,imdb,tmdbId},session,signal).catch(()=>undefined);
-        if(!retry||signal.aborted)return;
-        combined.push(...retry.sources);
-        if(retry.unavailable)errors.push({provider:"Compatibilidad web",message:"Un servidor de video no respondió."});
-        scheduleEarly();
-      }),...active.map(async config=>{
+      await Promise.all([managed,...active.map(async config=>{
         const provider=config.name;
         const routes=ids.flatMap(id=>{
           if(id.startsWith("tmdb:")){

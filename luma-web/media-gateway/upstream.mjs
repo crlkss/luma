@@ -27,7 +27,6 @@ export function sourceUrl(value,policy) {
   try{url=new URL(value);}catch{throw new MediaError("ORIGEN_INVALIDO",403);}
   if(url.username||url.password||url.port||url.hash||isIPv4(url.hostname)||!policy.hosts.has(url.hostname))
     throw new MediaError("ORIGEN_NO_AUTORIZADO",403);
-  if(url.protocol==="http:"&&policy.upgradeHttp?.has(url.hostname))url.protocol="https:";
   if(url.protocol!=="https:"&&!(url.protocol==="http:"&&policy.publicHttp.has(url.hostname)&&!url.search))
     throw new MediaError("ORIGEN_REQUIERE_HTTPS",403);
   return url;
