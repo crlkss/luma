@@ -8,12 +8,12 @@ en el servidor. La app conserva la reproducción directa cuando está disponible
 - HLS abierto se sirve sin recodificar. La pasarela reescribe las variantes,
   segmentos, pistas de audio y subtítulos. Valida cada redirección y puede
   reconstruir rangos acotados cuando un segmento llega con estado 200.
-- Los archivos se descargan a disco con límite de tamaño. FFmpeg publica
-  HLS con fMP4 en cuanto tiene segmentos. Copia H.264 y AAC-LC compatibles,
-  y convierte otras pistas a H.264 de 8 bits o AAC según corresponda. El
-  archivo de entrada debe terminar de descargarse antes de convertirlo.
-  Este camino conserva hasta ocho pistas de audio y el idioma cuando figura
-  en el archivo. La conversión de archivos no publica subtítulos incrustados.
+- FFmpeg inspecciona el inicio del archivo y publica HLS con fMP4 mientras
+  recibe los datos. Solo descarga el archivo completo si su índice exige
+  acceso aleatorio, como puede ocurrir en MP4. Copia H.264 y AAC-LC
+  compatibles. Convierte el resto a H.264 de 8 bits de hasta 1080p o a AAC,
+  según la pista. Conserva hasta ocho idiomas de audio. En archivos
+  convertidos, los subtítulos incrustados no se incorporan al HLS.
 - Safari y los navegadores de iOS con HLS nativo usan el motor del dispositivo.
   Luma usa hls.js con MediaSource en los demás navegadores compatibles.
 
@@ -23,7 +23,9 @@ en el servidor. La app conserva la reproducción directa cuando está disponible
    `sources.json` fuera del repositorio siguiendo `sources.example.json`. En
    `hosts`, lista exactamente los dominios de los servidores autorizados,
    incluidos los CDN de destino. Usa `publicHttp` solo para servidores con
-   archivos públicos sin parámetros ni credenciales. Las fuentes de complementos
+   archivos públicos sin parámetros ni credenciales. Usa `upgradeHttp` solo
+   si comprobaste que un origen acepta en HTTPS la misma ruta que publica
+   como HTTP. Las fuentes de complementos
    privados requieren una lista explícita de UUID de perfiles autorizados.
 2. Monta el archivo de configuración en modo lectura con permisos para el
    usuario del contenedor. Monta un volumen escribible por el UID 1000 en
@@ -45,8 +47,14 @@ en el servidor. La app conserva la reproducción directa cuando está disponible
    o afinidad de sesiones, porque la tabla de enlaces temporales vive en memoria.
    Desactiva caché de CDN y registro de rutas de medios, parámetros y cabeceras
    de autorización. Aplica límites de tráfico también en el servidor frontal.
-4. Genera la PWA con `LUMA_WEB_MEDIA_GATEWAY=https://media.tu-dominio.example`.
-   Solo esta dirección pública se incorpora a la compilación. Los usuarios
+4. Para una instalación privada, el servidor acepta un `accessHash` de
+   64 caracteres hexadecimales (SHA-256 del código de invitación). Publica
+   en el mismo sitio de Luma `media-gateway.json` con `inviteHash`
+   (SHA-256 del código, un salto de línea y el origen HTTPS). El enlace
+   privado lleva el código y el origen en el fragmento, que Luma guarda
+   en el dispositivo tras validarlos. También puedes configurar
+   `LUMA_WEB_MEDIA_GATEWAY=https://media.tu-dominio.example` para una
+   instalación sin invitación. Los usuarios
    deben abrir un perfil sincronizado para consultar las fuentes de la pasarela.
    Guarda las credenciales de los complementos administrados solo en la
    configuración del servidor. Evita instalar esos mismos complementos con

@@ -2,7 +2,7 @@ import {createServer} from "node:http";
 import {createReadStream} from "node:fs";
 import {mkdir,readFile,realpath,rm,stat} from "node:fs/promises";
 import {join,resolve} from "node:path";
-import {randomBytes} from "node:crypto";
+import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {pipeline} from "node:stream/promises";
 import {pathToFileURL} from "node:url";
 import {authorizedHeaders,MediaError,openUpstream,rangeFor,readBounded,sourceUrl} from "./upstream.mjs";
@@ -14,6 +14,7 @@ const fragmentLimit=48*mib;
 const playlistLimit=mib;
 const handle=()=>randomBytes(24).toString("hex");
 const tokenPattern=/^[a-f0-9]{48}$/;
+const hashPattern=/^[a-f0-9]{64}$/;
 const profilePattern=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const keyPattern=/^(?:movie|tv):\d{1,14}(?::\d{1,4}:\d{1,5})?$/;
 const stremioPattern=/^(?:tt\d{7,12}|tmdb:\d{1,12})(?::\d{1,4}:\d{1,5})?$/;
@@ -41,7 +42,7 @@ export function loadConfig(raw){
     return value;
   }));
   const sources=(raw.sources??[]).slice(0,32).map(group=>{
-    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp)};
+    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp),upgradeHttp:names(group.upgradeHttp)};
     const addon=group.manifest?sourceUrl(group.manifest,policy):undefined;
     if(addon&&(addon.protocol!=="https:"||!addon.pathname.endsWith("/manifest.json")))
       throw new Error("El complemento debe tener un manifiesto HTTPS.");
@@ -52,9 +53,12 @@ export function loadConfig(raw){
     return {name:group.name,policy,addon,profiles,allProfiles:!addon&&group.allProfiles===true,
       headers:authorizedHeaders(group.headers),items:group.items??{}};
   });
-  const bytes=Math.max(64,Math.min(4096,Number(raw.maxFileMiB)||2048))*mib;
-  return {origins,sources,workspace:resolve(raw.workspace??"./work"),maxFileBytes:bytes,
-    maxOutputBytes:Math.max(64,Math.min(4096,Number(raw.maxOutputMiB)||2048))*mib,
+  if(raw.accessHash!==undefined&&(typeof raw.accessHash!=="string"||!hashPattern.test(raw.accessHash)))
+    throw new Error("Código de acceso inválido.");
+  return {origins,sources,workspace:resolve(raw.workspace??"./work"),
+    accessHash:raw.accessHash?Buffer.from(raw.accessHash,"hex"):undefined,
+    maxFileBytes:Math.max(64,Math.min(32768,Number(raw.maxFileMiB)||2048))*mib,
+    maxOutputBytes:Math.max(64,Math.min(16384,Number(raw.maxOutputMiB)||2048))*mib,
     threads:2};
 }
 
@@ -74,34 +78,49 @@ function candidate(item,group){
     const url=sourceUrl(item.url,group.policy);
     const mime=String(item.mimeType??item.behaviorHints?.mimeType??"").toLowerCase();
     const filename=String(item.behaviorHints?.filename??"");
+    const description=[item.name,item.description,item.title,filename].filter(value=>typeof value==="string").join(" ");
+    if(/^Primer Latino$/i.test(group.name)&&/\bactualiza tu plan para reproducir\b/i.test(description))return;
     if(/\.mpd$/i.test(url.pathname)||mime.includes("dash+xml"))return;
     if(/\.m3u8?$/i.test(url.pathname)&&!/\.m3u8$/i.test(url.pathname)&&item.mode!=="hls")return;
     const hls=item.mode==="hls"||mime.includes("mpegurl")||/\.m3u8$/i.test(url.pathname)||/\.m3u8$/i.test(filename);
     if(!hls&&/\.(html?|json|xml|zip)$/i.test(url.pathname))return;
-    const definition=Number((String(item.quality??"")+" "+String(item.name??"")+" "+filename)
-      .match(/(?:^|\D)(480|720|1080|1440|2160)(?:p\b|\b)/i)?.[1]);
-    const file=item.mode==="file"||/\.(mkv|mp4|m4v|webm|mov|avi|ts)$/i.test(url.pathname);
-    return {url:url.href,mode:hls?"hls":file?"file":"auto",quality:definition||undefined,
+    const definition=Number((String(item.quality??"")+" "+description)
+      .match(/(?:^|\D)(480|720|1080|1440|2160)(?:p\d{0,2}\b|\b)/i)?.[1])||(/\b(?:4K|UHD)\b/i.test(description)?2160:undefined);
+    const file=item.mode==="file"||/\.(mkv|mp4|m4v|webm|mov|avi|ts|mpg|wmv|flv|mxf|ogv)$/i.test(url.pathname)||
+      /\S+\.(?:mkv|mp4|m4v|webm|mov|avi)(?=\s|$)/i.test(description);
+    const avc=/\b(?:avc|h[ .]?264|x264)\b/i.test(description);
+    return {url:url.href,mode:hls?"hls":file?"file":"auto",quality:definition,provider:group.name,avc,
       headers:authorizedHeaders(item.behaviorHints?.proxyHeaders?.request??item.headers)};
   }catch{return;}
 }
 
-async function upstreamCandidates(group,key,id,type,signal,upstream){
+async function upstreamCandidates(group,key,ids,type,signal,upstream){
   const items=Array.isArray(group.items[key])?group.items[key].slice(0,8):[];
-  if(group.addon&&id){
-    const endpoint=new URL(group.addon.href);
-    endpoint.pathname=endpoint.pathname.slice(0,-"manifest.json".length)+
-      `stream/${type}/${encodeURIComponent(id)}.json`;
-    const reply=await upstream(endpoint.href,group.policy,{headers:group.headers,signal});
-    const received=JSON.parse(await readBounded(reply.stream,playlistLimit));
-    if(Array.isArray(received.streams))items.push(...received.streams.slice(0,20));
-  }
   const unique=new Map();
-  for(const entry of items){
+  const add=entry=>{
     const source=candidate(entry,group);
     if(source&&!unique.has(source.url))unique.set(source.url,source);
+  };
+  items.forEach(add);
+  let lastError;
+  for(const id of group.addon?ids:[]){
+    const endpoint=new URL(group.addon.href);
+    endpoint.pathname=endpoint.pathname.slice(0,-"manifest.json".length)+
+      `stream/${type}/${encodeURIComponent(id).replaceAll("%3A",":")}.json`;
+    try{
+      const reply=await upstream(endpoint.href,group.policy,{headers:group.headers,signal});
+      const received=JSON.parse(await readBounded(reply.stream,playlistLimit));
+      if(Array.isArray(received.streams))received.streams.slice(0,25).forEach(add);
+      if(unique.size)break;
+      lastError=undefined;
+    }catch(error){lastError=error;}
   }
-  return [...unique.values()].slice(0,5);
+  if(!unique.size&&lastError)throw lastError;
+  return [...unique.values()].sort((a,b)=>compatibilityOrder(b)-compatibilityOrder(a)).slice(0,5);
+}
+
+function compatibilityOrder(source){
+  return (source.mode==="hls"?4:0)+(source.avc?2:0)+(source.quality===1080?1:0)-(source.quality>1080?2:0);
 }
 
 function clientRange(req){
@@ -210,13 +229,22 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
     sessions.set(session.id,session);
     return session;
   }
-  function startConversion(session){
+  async function startConversion(session){
     if(session.job)return;
-    if(running>=2||[...sessions.values()].filter(s=>s.folder||s.job).length>=3)throw new MediaError("SERVICIO_OCUPADO",503);
+    if(running>=2)throw new MediaError("SERVICIO_OCUPADO",503);
+    const stored=[...sessions.values()].filter(s=>s.folder||s.job);
+    if(stored.length>=3){
+      const expired=stored.filter(s=>s.ended&&!s.readers&&Date.now()-s.touched>45_000).sort((a,b)=>a.touched-b.touched)[0];
+      if(!expired)throw new MediaError("SERVICIO_OCUPADO",503);
+      await discard(expired);
+      if(session.job)return;
+      if(running>=2||[...sessions.values()].filter(s=>s.folder||s.job).length>=3)
+        throw new MediaError("SERVICIO_OCUPADO",503);
+    }
     if([...sessions.values()].some(s=>s!==session&&s.owner===session.owner&&s.job&&!s.ended))
       throw new MediaError("YA_HAY_UNA_CONVERSION",429);
     session.job=new AbortController();
-    const deadline=setTimeout(()=>session.job.abort(),35*60_000);
+    const deadline=setTimeout(()=>session.job.abort(),3*3600_000);
     running++;
     session.work=(async()=>{
       if(session.source.mode==="auto"){
@@ -286,7 +314,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       res.setHeader("Access-Control-Allow-Origin",origin);
       res.setHeader("Vary","Origin");
       res.setHeader("Access-Control-Allow-Methods","GET, HEAD, POST, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range");
+      res.setHeader("Access-Control-Allow-Headers","Authorization, Content-Type, Range, X-Luma-Access");
       res.setHeader("Access-Control-Expose-Headers","Content-Length, Content-Range, Accept-Ranges");
     }else if(origin){json(res,403,{code:"ORIGEN_WEB_NO_AUTORIZADO"});return;}
     const client=new AbortController();
@@ -300,6 +328,10 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       }
       if(url.pathname==="/health"&&req.method==="GET"){json(res,200,{ready:true});return;}
       if(url.pathname==="/v1/resolve"&&req.method==="POST"&&origin){
+        const code=req.headers["x-luma-access"];
+        if(config.accessHash&&(typeof code!=="string"||!tokenPattern.test(code)||
+          !timingSafeEqual(config.accessHash,createHash("sha256").update(code).digest())))
+          throw new MediaError("INVITACION_REQUERIDA",403);
         if(lookups>=16||!allowed("connect:"+req.socket.remoteAddress,90))throw new MediaError("SERVICIO_OCUPADO",503);
         lookups++;
         try{
@@ -311,22 +343,24 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
           const signal=AbortSignal.any([client.signal,AbortSignal.timeout(7000)]);
           if(!token||!await checkProfile(profile,token,signal))throw new MediaError("PERFIL_REQUERIDO",401);
           if(!allowed("profile:"+profile,20))throw new MediaError("LIMITE_DE_CONSULTAS",429);
-          const id=typeof query.id==="string"&&stremioPattern.test(query.id)?query.id:undefined;
+          const ids=[...new Set([query.id,query.tmdb].filter(id=>typeof id==="string"&&stremioPattern.test(id)))];
           const type=key.startsWith("tv:")?"series":"movie";
           const preferred=typeof query.language==="string"?query.language.toLowerCase().slice(0,12):"";
           const groups=config.sources.filter(group=>group.allProfiles||group.profiles.has(profile));
-          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,id,type,signal,upstream)));
+          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,ids,type,signal,upstream)));
           client.signal.throwIfAborted();
           const sources=[];
+          const candidates=[];
           for(const [index,feed] of feeds.entries()){
             if(feed.status!=="fulfilled")continue;
             const group=groups[index];
-            for(const source of feed.value){
-              if(sources.length>=10)break;
-              const lease=createSession(profile,source,group.policy,preferred);
-              sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
-                quality:source.quality,prepare:source.mode!=="hls"});
-            }
+            for(const source of feed.value)candidates.push({source,group});
+          }
+          candidates.sort((a,b)=>compatibilityOrder(b.source)-compatibilityOrder(a.source));
+          for(const {source,group} of candidates.slice(0,10)){
+            const lease=createSession(profile,source,group.policy,preferred);
+            sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
+              quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls"});
           }
           json(res,200,{sources,unavailable:feeds.filter(feed=>feed.status==="rejected").length});
         }catch(error){
@@ -345,7 +379,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
         session.touched=Date.now();
         if(session.error)throw new MediaError(session.error,415);
         if(session.source.mode==="hls"){json(res,200,{ready:true});return;}
-        startConversion(session);
+        await startConversion(session);
         const ready=session.output&&await stat(join(session.output,"index.m3u8")).then(()=>true,()=>false);
         json(res,ready?200:202,{ready:!!ready});
         return;

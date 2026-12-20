@@ -222,6 +222,9 @@ export function browserSources(fetcher:typeof fetch) {
     function ranked(){
       const compatibility=new Map(combined.map(source=>[source,compatibilityHint(source)]));
       const playable=[...combined].sort((a,b)=>{
+        const managed=Number(b.providerId==="luma-media-gateway")-Number(a.providerId==="luma-media-gateway");
+        if(managed)return managed;
+        if(a.providerId==="luma-media-gateway")return 0;
         const difference=compatibility.get(b)!-compatibility.get(a)!;
         if(difference)return difference;
         if(a.provider===libraryProvider.name&&b.provider===libraryProvider.name&&a.quality===b.quality)
@@ -237,8 +240,9 @@ export function browserSources(fetcher:typeof fetch) {
     }
     const errors:{provider:string;message:string}[]=[];
     let earlyTimer:ReturnType<typeof setTimeout>|undefined;
+    let checkingGateway=!!session;
     const scheduleEarly=()=>{
-      if(!onEarly||earlyTimer||!combined.some(source=>compatibilityHint(source)>=0))return;
+      if(checkingGateway||!onEarly||earlyTimer||!combined.some(source=>compatibilityHint(source)>=0))return;
       earlyTimer=setTimeout(()=>{
         earlyTimer=undefined;
         if(!signal.aborted)onEarly(ranked());
@@ -257,9 +261,11 @@ export function browserSources(fetcher:typeof fetch) {
         if(signal.aborted)return;
         combined.push(...result.sources);
         if(result.unavailable)errors.push({provider:"Compatibilidad web",message:"Un servidor de video no respondió."});
-        scheduleEarly();
       }).catch(()=>{
         if(!signal.aborted)errors.push({provider:"Compatibilidad web",message:"No se pudo consultar la pasarela."});
+      }).finally(()=>{
+        checkingGateway=false;
+        scheduleEarly();
       }):undefined;
       await Promise.all([managed,...active.map(async config=>{
         const provider=config.name;

@@ -1,14 +1,15 @@
 import {execFile,spawn} from "node:child_process";
 import {createWriteStream} from "node:fs";
-import {mkdir,mkdtemp,readdir,stat} from "node:fs/promises";
+import {mkdir,mkdtemp,readdir,rm,stat,writeFile} from "node:fs/promises";
 import {join} from "node:path";
-import {Transform} from "node:stream";
+import {Readable,Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {promisify} from "node:util";
 import {MediaError,openUpstream} from "./upstream.mjs";
 
 const exec=promisify(execFile);
-const inputFormats="mov,matroska,webm,avi,mpegts";
+const inputFormats="mov,matroska,webm,avi,mpegts,mpeg,mxf,flv,ogg,asf";
+const probeBytes=2*1024*1024;
 const shortLanguage=value=>typeof value==="string"&&/^[a-zA-Z0-9-]{2,12}$/.test(value)?value.toLowerCase():"und";
 
 export function sizeLimit(limit) {
@@ -27,18 +28,27 @@ async function probe(input,signal){
   return JSON.parse(stdout);
 }
 
-export async function encode(input,output,signal,{preferred="",threads=2}={}){
-  const info=await probe(input,signal);
-  const video=info.streams.find(stream=>stream.codec_type==="video"&&!stream.disposition?.attached_pic);
+const primaryVideo=info=>info?.streams?.find(stream=>stream.codec_type==="video"&&!stream.disposition?.attached_pic);
+
+async function encode(input,output,signal,{preferred="",threads=2,info,stream,limit,provider}={}){
+  info??=await probe(input,signal);
+  const video=primaryVideo(info);
   if(!video||video.width<1||video.height<1||video.width*video.height>3840*2160||Number(info.format?.duration)>21600)
     throw new MediaError("ARCHIVO_FUERA_DE_PERFIL",415);
   const audio=info.streams.filter(stream=>stream.codec_type==="audio").slice(0,8);
+  const duration=Number(info.format?.duration);
+  if(/^nuve(?:\+| debrid)/i.test(provider??"")&&duration>0&&duration<=25&&
+    (!audio.length||String(info.format?.format_name).split(",").includes("mov")))
+    throw new MediaError("FUENTE_AVISO",415);
   const choose=audio.findIndex(stream=>shortLanguage(stream.tags?.language)===preferred);
   const defaultAudio=choose>=0?choose:Math.max(0,audio.findIndex(stream=>stream.disposition?.default));
-  const copyVideo=video.codec_name==="h264"&&video.pix_fmt==="yuv420p"&&video.level<=51&&
+  const copyVideo=video.codec_name==="h264"&&video.pix_fmt==="yuv420p"&&video.level>0&&video.level<=42&&
+    video.width<=1920&&video.height<=1080&&
     ["Constrained Baseline","Baseline","Main","High"].includes(video.profile);
   const options=["-map",`0:${video.index}`,"-c:v",copyVideo?"copy":"libx264"];
-  if(!copyVideo)options.push("-preset","veryfast","-crf","21","-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-pix_fmt","yuv420p",
+  if(!copyVideo)options.push("-preset","veryfast","-crf","21","-maxrate","6500k","-bufsize","13000k",
+    "-vf","scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    "-pix_fmt","yuv420p","-profile:v","high","-level:v","4.2","-fpsmax","60",
     "-threads",String(threads),"-force_key_frames","expr:gte(t,n_forced*4)");
   for(const [i,stream] of audio.entries()){
     const copy=stream.codec_name==="aac"&&stream.profile==="LC"&&stream.channels<=2;
@@ -50,17 +60,28 @@ export async function encode(input,output,signal,{preferred="",threads=2}={}){
   const inputOptions=String(info.format?.format_name).split(",").includes("mov")?
     ["-enable_drefs","0","-use_absolute_path","0"]:[];
   await mkdir(output,{recursive:true});
-  await new Promise((resolve,reject)=>{
-    const process=spawn("ffmpeg",[
-      "-nostdin","-v","error","-protocol_whitelist","file","-format_whitelist",inputFormats,...inputOptions,
+  const process=spawn("ffmpeg",[
+      "-nostdin","-v","error","-protocol_whitelist",stream?"pipe,file":"file","-format_whitelist",inputFormats,...inputOptions,
       "-threads",String(threads),"-i",input,"-sn","-dn","-map_metadata","-1",...options,
       "-f","hls","-hls_time","4","-hls_playlist_type","event","-hls_segment_type","fmp4",
       "-hls_flags","independent_segments+temp_file","-master_pl_name","index.m3u8",
       "-var_stream_map",variants,"-hls_fmp4_init_filename","init-%v.mp4","-hls_segment_filename","segment-%v-%06d.m4s","track-%v.m3u8",
-    ],{cwd:output,stdio:"ignore",signal,windowsHide:true});
-    process.once("error",reject);
-    process.once("close",code=>code===0?resolve():reject(new MediaError("CONVERSION_FALLIDA",415)));
+    ],{cwd:output,stdio:[stream?"pipe":"ignore","ignore","ignore"],signal,windowsHide:true});
+  const encoding=new Promise((resolve,reject)=>{
+    let failure;
+    process.once("error",error=>{failure=error;});
+    process.once("close",code=>code===0&&!failure?resolve():reject(failure??new MediaError("CONVERSION_FALLIDA",415)));
   });
+  if(!stream){await encoding;return;}
+  const piping=pipeline(stream,sizeLimit(limit),process.stdin,{signal}).catch(error=>{
+    if(error.code!=="EPIPE"&&error.code!=="ERR_STREAM_PREMATURE_CLOSE")throw error;
+  });
+  try{await Promise.all([encoding,piping]);}
+  catch(error){
+    process.kill();
+    await Promise.allSettled([piping,encoding]);
+    throw error;
+  }
 }
 
 export async function prepareFile(session,config,upstream=openUpstream){
@@ -73,8 +94,46 @@ export async function prepareFile(session,config,upstream=openUpstream){
     stream.destroy();
     throw new MediaError("TAMANO_O_RESPUESTA_NO_ADMITIDOS",413);
   }
-  await pipeline(stream,sizeLimit(config.maxFileBytes),createWriteStream(input,{flags:"wx",mode:0o600}),{signal});
-  await encode(input,session.output,signal,{preferred:session.preferred,threads:config.threads});
+  const iterator=stream[Symbol.asyncIterator]();
+  const prefix=[];
+  let buffered=0;
+  let ended=false;
+  try{
+    while(buffered<probeBytes){
+      const next=await iterator.next();
+      if(next.done){ended=true;break;}
+      prefix.push(next.value);
+      buffered+=next.value.length;
+    }
+    if(!buffered||buffered>config.maxFileBytes)throw new MediaError("TAMANO_O_RESPUESTA_NO_ADMITIDOS",413);
+    const options={preferred:session.preferred,threads:config.threads,provider:session.source.provider};
+    await writeFile(input,Buffer.concat(prefix,buffered),{mode:0o600,signal});
+    if(ended){
+      await encode(input,session.output,signal,options);
+      return;
+    }
+    const info=await probe(input,signal).catch(()=>undefined);
+    signal.throwIfAborted();
+    async function* replay(includePrefix){
+      if(includePrefix)yield* prefix;
+      for(let next=await iterator.next();!next.done;next=await iterator.next())yield next.value;
+    }
+    if(primaryVideo(info)?.width>0){
+      // FFmpeg reads the header and the remaining bytes from the same authorized
+      // response. Backpressure keeps the media bounded in memory.
+      await rm(input);
+      await encode("pipe:0",session.output,signal,{...options,info,limit:config.maxFileBytes,
+        stream:Readable.from(replay(true))});
+    }else{
+      // For example, MP4 files whose index sits at the end must stay seekable.
+      await pipeline(Readable.from(replay(false)),sizeLimit(config.maxFileBytes-buffered),
+        createWriteStream(input,{flags:"a",mode:0o600}),{signal});
+      await encode(input,session.output,signal,options);
+    }
+  }finally{
+    stream.destroy();
+    await rm(input,{force:true}).catch(()=>{});
+  }
 }
 
 export async function generatedBytes(folder) {

@@ -7,6 +7,7 @@ import {Readable} from "node:stream";
 import {setTimeout as wait} from "node:timers/promises";
 import {promisify} from "node:util";
 import {once} from "node:events";
+import {createHash} from "node:crypto";
 import {test} from "node:test";
 import {loadConfig,mediaGateway} from "./server.mjs";
 import {publicAddress,sourceUrl} from "./upstream.mjs";
@@ -32,7 +33,9 @@ test("only configured public destinations are eligible",()=>{
 
 test("gateway authorizes media sessions, rewrites HLS and returns honest ranges",async()=>{
   const contents=Buffer.from("0123456789");
-  const config=loadConfig({origins:[webOrigin],sources:[{name:"Test HLS",profiles:[profile],
+  const invitation="b".repeat(48);
+  const accessHash=createHash("sha256").update(invitation).digest("hex");
+  const config=loadConfig({origins:[webOrigin],accessHash,sources:[{name:"Test HLS",profiles:[profile],
     hosts:["media.example.org","cdn.example.org"],items:{"movie:32":[{url:upstreamVideo,headers:{Authorization:"Bearer private-origin"},mode:"hls"}]}}]});
   function upstream(url,_policy,options){
     if(url===upstreamVideo){
@@ -46,9 +49,10 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
       headers:{"content-type":"video/mp2t","content-length":String(contents.length)}};
   }
   await withServer(config,upstream,async base=>{
-    assert.equal((await resolveSource(base,"movie:32",webOrigin,"bad")).status,401);
-    assert.equal((await resolveSource(base,"movie:32","https://unapproved.example",token)).status,403);
-    const response=await resolveSource(base,"movie:32");
+    assert.equal((await resolveSource(base,"movie:32")).status,403);
+    assert.equal((await resolveSource(base,"movie:32",webOrigin,"bad",invitation)).status,401);
+    assert.equal((await resolveSource(base,"movie:32","https://unapproved.example",token,invitation)).status,403);
+    const response=await resolveSource(base,"movie:32",webOrigin,token,invitation);
     assert.equal(response.status,200);
     assert.equal(response.headers.get("access-control-allow-origin"),webOrigin);
     const {sources:[source]}=await response.json();
@@ -66,6 +70,48 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
     assert.equal(invalid.status,416);
     assert.equal(invalid.headers.get("content-range"),"bytes */10");
   });
+});
+
+test("a long MKV starts publishing HLS before the origin finishes sending it",async()=>{
+  const workspace=await mkdtemp(join(tmpdir(),"luma-progressive-test-"));
+  try{
+    const input=join(workspace,"fixture.mkv");
+    await exec("ffmpeg",["-v","error","-f","lavfi","-i","testsrc2=s=320x180:r=25:d=24","-c:v","libx264",
+      "-preset","ultrafast","-g","100","-b:v","4000k","-minrate","4000k","-maxrate","4000k","-bufsize","4000k",
+      "-x264-params","nal-hrd=cbr","-threads","2",input],{timeout:15000,windowsHide:true});
+    const content=await readFile(input);
+    assert.ok(content.length>6*1024*1024);
+    const config=loadConfig({origins:[webOrigin],workspace,sources:[{name:"Test progresivo",profiles:[profile],
+      hosts:["media.example.org"],items:{"movie:34":[{url:upstreamVideo,mode:"file"}]}}]});
+    let release;
+    const tail=new Promise(resolve=>{release=resolve;});
+    function upstream(url){
+      async function* inputBytes(){
+        const first=5*1024*1024;
+        for(let offset=0;offset<first;offset+=65536)yield content.subarray(offset,offset+65536);
+        await tail;
+        yield content.subarray(first);
+      }
+      return {stream:Readable.from(inputBytes()),url:new URL(url),status:200,headers:{"content-length":String(content.length)}};
+    }
+    await withServer(config,upstream,async base=>{
+      try{
+        const {sources:[source]}=await (await resolveSource(base,"movie:34")).json();
+        const status=base+source.path.replace("index.m3u8","prepare");
+        let ready=false;
+        for(let attempt=0;attempt<100;attempt++){
+          const result=await fetch(status,{method:"POST",headers:{Origin:webOrigin}});
+          if(result.status===200){ready=true;break;}
+          assert.equal(result.status,202,await result.text());
+          await wait(75);
+        }
+        assert.ok(ready,"HLS debe quedar disponible mientras el origen aún no ha enviado el final");
+        const playlist=await (await fetch(base+source.path.replace("index.m3u8","track-video.m3u8"))).text();
+        assert.match(playlist,/segment-video-\d+\.m4s/);
+        assert.doesNotMatch(playlist,/EXT-X-ENDLIST/);
+      }finally{release();}
+    });
+  }finally{await rm(workspace,{recursive:true,force:true,maxRetries:5,retryDelay:150});}
 });
 
 test("an extensionless MKV without range support plays as H.264 and AAC HLS",async()=>{
@@ -111,7 +157,8 @@ async function withServer(config,upstream,run){
   finally{await new Promise(resolve=>server.close(resolve));}
 }
 
-function resolveSource(base,key,origin=webOrigin,secret=token){
-  return fetch(base+"/v1/resolve",{method:"POST",headers:{Origin:origin,Authorization:"Bearer "+secret,"Content-Type":"application/json"},
+function resolveSource(base,key,origin=webOrigin,secret=token,access){
+  return fetch(base+"/v1/resolve",{method:"POST",headers:{Origin:origin,Authorization:"Bearer "+secret,"Content-Type":"application/json",
+    ...(access?{"X-Luma-Access":access}:{})},
     body:JSON.stringify({key,profile})});
 }
