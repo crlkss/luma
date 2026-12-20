@@ -134,11 +134,18 @@ export function browserSources(fetcher:typeof fetch) {
     ].join("/")+".json");
     const {data}=await request(url,signal,resource==="stream"?11500:6500);
     if(resource!=="stream")return data;
-    const entries=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
+    const entries:any[]=Array.isArray(data?.streams)?data.streams.slice(0,100):[];
     const nuve=isNuve(config,url);
     const primer=isPrimer(config,url);
-    let requiresHeaders=0, insecure=0;
+    let requiresHeaders=0, insecure=0, planNotices=0;
     const sources=entries.flatMap((stream:any,index:number)=>{
+      const description=[stream?.name,stream?.description||stream?.title].filter(item=>typeof item==="string"&&item.trim())
+        .join(" · ").replace(/\s+/g," ").trim();
+      if(primer&&/\bactualiza tu plan para reproducir\b/i.test(description)){
+        planNotices++;
+        return [];
+      }
+      const name=description.slice(0,180)||config.name;
       const streamUrl=typeof stream?.url==="string"?stream.url:"";
       const upgradedHttp=primer&&/^http:\/\//i.test(streamUrl);
       const address=httpsUrl(stream?.url)||(primer?primerMediaUrl(stream?.url):undefined);
@@ -158,9 +165,8 @@ export function browserSources(fetcher:typeof fetch) {
       const format=/mpegurl/.test(mime)?"hls":mime==="application/dash+xml"?"dash":
         sourceKind(address)||(filename?sourceKind(new URL(encodeURIComponent(filename),"https://example.invalid/")):undefined)||
         (mime==="video/mp4"?"http":undefined);
-      const matroska=/\.(mkv|webm)$/i.test(address.pathname)||/\.(mkv|webm)$/i.test(filename||"");
-      const name=[stream.name,stream.description||stream.title].filter(item=>typeof item==="string"&&item.trim())
-        .join(" · ").replace(/\s+/g," ").trim().slice(0,180)||config.name;
+      const matroska=/\.(mkv|webm)$/i.test(address.pathname)||/\.(mkv|webm)$/i.test(filename||"")||
+        /\S+\.(?:mkv|webm)(?=\s|$)/i.test(description);
       const multiAudio=/\b(?:dual|multi[ -]?audio|multi)\b/i.test(name+" "+(filename||""));
       if(webRequestHeaders&&(format==="hls"||format==="dash")){requiresHeaders++;return [];}
       const knownNative=/\.(mp4|m4v|mov)$/i.test(address.pathname)||/\.(mp4|m4v|mov)$/i.test(filename||"")||mime==="video/mp4";
@@ -175,6 +181,7 @@ export function browserSources(fetcher:typeof fetch) {
         availability:"direct"} satisfies Source];
     });
     const skipped=[
+      planNotices?`Primer Latino requiere otro plan para ${planNotices===1?"una edición":planNotices+" ediciones"}`:"",
       requiresHeaders?requiresHeaders+" con cabeceras que el reproductor web no puede enviar":"",
       insecure?insecure+" sin HTTPS":"",
       !sources.length&&entries.length&&entries.every(stream=>!!stream?.infoHash)?"El complemento devolvió torrents. La web necesita video por HTTPS.":"",

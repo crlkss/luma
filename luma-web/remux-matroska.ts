@@ -72,6 +72,11 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     const duration=metadataDuration??Infinity;
     diagnose?.("VIDEO-CODEC",videoConfig?.codec?.match(/^[\w.-]{1,90}$/)?.[0]||"desconocido");
     if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
+    if(!file&&format===MP4&&source.webPlayback==="matroska"&&!soundTracks.length&&duration>0&&duration<=10&&
+      (source.providerId==="943f5671-9627-433f-87db-1f11b8bb4212"||/^nuve debrid\b/i.test(source.provider||""))){
+      diagnose?.("FUENTE-AVISO");
+      throw Error("Nuve Debrid devolvió un clip sin audio en lugar del título.");
+    }
     if(!file&&!source.webRequestHeaders&&format===MP4&&videoConfig&&soundTracks.length<=1){
       const audioConfig=await soundTracks[0]?.getDecoderConfig();
       const codecs=[videoConfig.codec,audioConfig?.codec].filter(Boolean).join(", ");
@@ -84,6 +89,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     if(!engines.some(Boolean))throw Error("Este navegador no puede preparar el contenedor de esta edición.");
     if(!videoCodec||!videoConfig||!Mse){
       diagnose?.("VIDEO-CODEC-NO-ADMITIDO");
+      if(videoCodec==="av1")throw Error("Este navegador no admite AV1 en esta edición. Prueba una fuente H.264.");
       throw Error(`Este dispositivo no admite el video ${videoConfig?.codec||"de esta edición"}. Elige otra fuente o calidad.`);
     }
 

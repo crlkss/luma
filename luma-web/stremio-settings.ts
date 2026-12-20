@@ -5,7 +5,7 @@ import {libraryProvider,openSubtitles} from "./browser-sources";
 export type AddonResource = string|{name:string;types?:string[];idPrefixes?:string[]};
 export type WebProvider = ProviderConfig & {addonResources?:AddonResource[];addonTypes?:string[];addonPrefixes?:string[]};
 const presetNames = new Set([
-  "Nuve+", "Nuve Deluxe · TV", "Addon LATAM", "PenguPlay · HTTP", "LiteAIO", "YukiStreams · HTTP", "AIOStreams",
+  "Nuve+", "Nuve Debrid", "Nuve Deluxe · TV", "Addon LATAM", "PenguPlay · HTTP", "LiteAIO", "YukiStreams · HTTP", "AIOStreams",
   "Primer Latino", "TorBox · AIOStreams", "LTAN · Anime", "AnimeLatam", "HDHub · HTTP", "AnimES · HTTP", "Torrentio", "MediaFusion",
 ]);
 const knownManifestNotes:Record<string,string>={
