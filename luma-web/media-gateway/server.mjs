@@ -151,7 +151,12 @@ async function relaySegment(req,res,reply,range,signal){
     const mime=String(reply.headers["content-type"]??"").split(";",1)[0].toLowerCase();
     if(/^(?:text\/(?!vtt)|application\/(?:json|xml))/.test(mime))
       throw new MediaError("RESPUESTA_NO_MULTIMEDIA",415);
-    const bytes=Number(reply.headers["content-length"]);
+    let bytes=Number(reply.headers["content-length"]);
+    let materialized;
+    if(reply.status===200&&range&&!Number.isSafeInteger(bytes)){
+      materialized=await readBounded(reply.stream,fragmentLimit);
+      bytes=materialized.length;
+    }
     const headers={"Content-Type":knownTypes.has(mime)?mime:fallbackMime(reply.url.pathname)};
     let status=reply.status,body=reply.stream;
     if(status===416){
@@ -182,7 +187,7 @@ async function relaySegment(req,res,reply,range,signal){
       headers["Content-Range"]=`bytes ${wanted.start}-${wanted.end}/${bytes}`;
       headers["Content-Length"]=length;
       headers["Accept-Ranges"]="bytes";
-      body=sliceBytes(reply.stream,wanted.start,length);
+      body=materialized?[materialized.subarray(wanted.start,wanted.end+1)]:sliceBytes(reply.stream,wanted.start,length);
     }else if(Number.isFinite(bytes)){
       if(bytes>fragmentLimit)throw new MediaError("SEGMENTO_SUPERA_LIMITE",413);
       headers["Content-Length"]=bytes;
@@ -220,10 +225,10 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
     if(!bucket||bucket.until<=now){bucket={until:now+60_000,count:0};quota.set(key,bucket);}
     return ++bucket.count<=count;
   }
-  function createSession(owner,source,policy,preferred){
+  function createSession(owner,source,policy,preferred,viewer){
     const now=Date.now();
     for(const existing of sessions.values()){
-      if(existing.owner===owner&&existing.source.url===source.url&&existing.policy===policy&&existing.preferred===preferred&&
+      if(existing.owner===owner&&existing.viewer===viewer&&existing.source.url===source.url&&existing.policy===policy&&existing.preferred===preferred&&
         !existing.error&&now-existing.created<6*3600_000){
         existing.touched=now;
         return existing;
@@ -234,13 +239,19 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(!idle)throw new MediaError("SERVICIO_OCUPADO",503);
       void discard(idle);
     }
-    const session={id:handle(),owner,source,policy,preferred,touched:now,created:now,readers:0,
+    const session={id:handle(),owner,source,policy,preferred,viewer,touched:now,created:now,readers:0,
       resources:new Map(),paths:new Map()};
     sessions.set(session.id,session);
     return session;
   }
   async function startConversion(session){
     if(session.job)return;
+    if(session.viewer){
+      const previous=[...sessions.values()].filter(s=>s!==session&&s.owner===session.owner&&s.viewer===session.viewer&&s.job);
+      await Promise.all(previous.map(discard));
+      if(!sessions.has(session.id))throw new MediaError("SESION_NO_DISPONIBLE",404);
+      if(session.job)return;
+    }
     if(running>=2)throw new MediaError("SERVICIO_OCUPADO",503);
     const stored=[...sessions.values()].filter(s=>s.folder||s.job);
     if(stored.length>=3){
@@ -251,8 +262,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(running>=2||[...sessions.values()].filter(s=>s.folder||s.job).length>=3)
         throw new MediaError("SERVICIO_OCUPADO",503);
     }
-    if([...sessions.values()].some(s=>s!==session&&s.owner===session.owner&&s.job&&!s.ended))
-      throw new MediaError("YA_HAY_UNA_CONVERSION",429);
+    // The global limit also bounds switches and simultaneous devices on one profile.
     session.job=new AbortController();
     const deadline=setTimeout(()=>session.job.abort(),3*3600_000);
     running++;
@@ -335,15 +345,20 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
           const token=/^Bearer ([a-f0-9]{48})$/.exec(String(req.headers.authorization??""))?.[1]??"";
           const query=JSON.parse(await readBounded(req,4096).catch(()=>{throw new MediaError("SOLICITUD_INVALIDA",400);}));
           const {profile,key}=query??{};
-          if(typeof profile!=="string"||!profilePattern.test(profile)||typeof key!=="string"||!keyPattern.test(key))
+          if(typeof profile!=="string"||!profilePattern.test(profile)||typeof key!=="string"||(!keyPattern.test(key)&&key!=="live:0"))
             throw new MediaError("SOLICITUD_INVALIDA",400);
           const signal=AbortSignal.any([client.signal,AbortSignal.timeout(7000)]);
           if(!token||!await checkProfile(profile,token,signal))throw new MediaError("PERFIL_REQUERIDO",401);
           if(!allowed("profile:"+profile,20))throw new MediaError("LIMITE_DE_CONSULTAS",429);
-          const ids=[...new Set([query.id,query.tmdb].filter(id=>typeof id==="string"&&stremioPattern.test(id)))];
-          const type=key.startsWith("tv:")?"series":"movie";
+          const channel=key==="live:0"?query.channel:undefined;
+          if(key==="live:0"&&(!channel||typeof channel.id!=="string"||!/^[a-z0-9_:-]{1,150}$/i.test(channel.id)||
+             typeof channel.type!=="string"||!/^[a-z0-9_-]{1,24}$/i.test(channel.type)||typeof channel.provider!=="string"))
+            throw new MediaError("SOLICITUD_INVALIDA",400);
+          const ids=channel?[channel.id]:[...new Set([query.id,query.tmdb].filter(id=>typeof id==="string"&&stremioPattern.test(id)))];
+          const type=channel?.type??(key.startsWith("tv:")?"series":"movie");
           const preferred=typeof query.language==="string"?query.language.toLowerCase().slice(0,12):"";
-          const groups=config.sources.filter(group=>group.allProfiles||group.profiles.has(profile));
+          const groups=config.sources.filter(group=>(group.allProfiles||group.profiles.has(profile))&&
+            (!channel||group.name.toLowerCase()===channel.provider.replace(/ · TV$/i,"").toLowerCase()));
           const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,ids,type,signal,upstream)));
           client.signal.throwIfAborted();
           const sources=[];
@@ -362,7 +377,8 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
             represented.add(entry.group);
           }
           for(const {source,group} of [...first,...extra].slice(0,10)){
-            const lease=createSession(profile,source,group.policy,preferred);
+            const viewer=typeof query.viewer==="string"&&profilePattern.test(query.viewer)?query.viewer:undefined;
+            const lease=createSession(profile,source,group.policy,preferred,viewer);
             sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
               quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls"});
           }
@@ -382,9 +398,9 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
         if(req.method!=="POST"||!origin)throw new MediaError("METODO_INVALIDO",405);
         session.touched=Date.now();
         if(session.error)throw new MediaError(session.error,415);
-        if(session.source.mode==="hls"){json(res,200,{ready:true});return;}
+        if(session.relayHls){json(res,200,{ready:true});return;}
         await startConversion(session);
-        const ready=session.output&&await stat(join(session.output,"index.m3u8")).then(()=>true,()=>false);
+        const ready=session.relayHls||session.output&&await stat(join(session.output,"index.m3u8")).then(()=>true,()=>false);
         json(res,ready?200:202,{ready:!!ready});
         return;
       }
@@ -392,7 +408,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(active>=96||session.readers>=12)throw new MediaError("SERVICIO_OCUPADO",503);
       active++;session.readers++;reading=true;session.touched=Date.now();
       const signal=AbortSignal.any([client.signal,AbortSignal.timeout(40_000)]);
-      if(session.source.mode!=="hls"){
+      if(session.source.mode!=="hls"||session.job&&!session.relayHls){
         if(!localAsset.test(name)||!session.output)throw new MediaError("SEGMENTO_NO_DISPONIBLE",404);
         await fileAsset(req,res,join(session.output,name),name,signal);
         return;

@@ -21,6 +21,12 @@ test("the installed web app reads the deployment configuration and prepares a co
       {id,path:mediaPath.replace(id,"c".repeat(48)),name:"Respuesta inválida"},
       {id,path:"https://untrusted.example/test",name:"Respuesta inválida"},
     ]});
+    if(String(address).endsWith("index.m3u8"))return new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvideo.m3u8");
+    if(String(address).endsWith("video.m3u8"))return new Response("#EXTM3U\n#EXTINF:2,\nseg.m4s");
+    if(String(address).endsWith("seg.m4s")){
+      assert.equal(options.headers.Range,"bytes=0-1");
+      return new Response(new Uint8Array(2),{status:206,headers:{"Content-Range":"bytes 0-1/1000"}});
+    }
     return Response.json({ready:true});
   },app);
   const {sources}=await client.managedSources(query,session,signal);
@@ -30,13 +36,16 @@ test("the installed web app reads the deployment configuration and prepares a co
   assert.deepEqual(file,{url:gateway+mediaPath,type:"application/x-mpegURL"});
   assert.deepEqual(requests.map(([url])=>url),[
     app.href+"media-gateway.json",gateway+"/v1/resolve",gateway+mediaPath.replace("index.m3u8","prepare"),
+    gateway+mediaPath,gateway+mediaPath.replace("index.m3u8","video.m3u8"),gateway+mediaPath.replace("index.m3u8","seg.m4s"),
   ]);
   assert.equal(requests[0][1].mode,"same-origin");
   assert.equal(requests[0][1].headers,undefined);
   assert.equal(requests[1][1].redirect,"error");
   assert.equal(requests[1][1].referrerPolicy,"strict-origin");
   assert.equal(requests[1][1].headers.Authorization,"Bearer "+session.token);
-  assert.deepEqual(JSON.parse(requests[1][1].body),{
+  const {viewer,...body}=JSON.parse(requests[1][1].body);
+  assert.match(viewer,/^[0-9a-f-]{36}$/);
+  assert.deepEqual(body,{
     profile:session.profile,key:query.key,id:"tt1234567:1:2",tmdb:"tmdb:45:1:2",
   });
   assert.equal(requests[2][1].headers,undefined);
@@ -50,7 +59,7 @@ test("an unconfigured app or an insecure gateway never receives a profile token"
       assert.equal(options.headers,undefined);
       return Response.json({origin});
     },app);
-    assert.deepEqual(await client.managedSources(query,session,signal),{sources:[],unavailable:0});
+    await assert.rejects(client.managedSources(query,session,signal),/PROXY-CONFIG/);
     assert.equal(calls,1);
   }
 });
@@ -67,7 +76,7 @@ test("a private link must match the approved gateway and invitation",async()=>{
     return Response.json({sources:[]});
   };
   const wrong=mediaGatewayClient(fetcher,app,undefined,()=>({origin:"https://other.example.org",code}));
-  await wrong.managedSources(query,session,signal);
+  await assert.rejects(wrong.managedSources(query,session,signal),/PROXY-CONFIG/);
   assert.deepEqual(requests.splice(0),[app.href+"media-gateway.json"]);
   const intended=mediaGatewayClient(fetcher,app,undefined,()=>({origin:gateway,code}));
   assert.equal(await intended.connect(signal),gateway);

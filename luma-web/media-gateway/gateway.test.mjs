@@ -57,7 +57,7 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
     assert.equal(url,"https://cdn.example.org/path/seg.ts?token=private-cdn");
     assert.equal(options.headers,undefined);
     return {stream:Readable.from([contents]),url:new URL(url),status:200,
-      headers:{"content-type":"video/mp2t","content-length":String(contents.length)}};
+      headers:{"content-type":"video/mp2t"}};
   }
   await withServer(config,upstream,async base=>{
     assert.equal((await resolveSource(base,"movie:32")).status,403);
@@ -180,3 +180,40 @@ function resolveSource(base,key,origin=webOrigin,secret=token,access){
     ...(access?{"X-Luma-Access":access}:{})},
     body:JSON.stringify({key,profile})});
 }
+test("convertir HLS MPEG-2 a H.264/AAC y entregar el rango solicitado de un segmento",async()=>{
+  const workspace=await mkdtemp(join(tmpdir(),"luma-convert-hls-"));
+  try{
+    const segment=join(workspace,"fixture.ts");
+    await exec("ffmpeg",["-v","error","-f","lavfi","-i","testsrc2=s=320x180:r=25",
+      "-f","lavfi","-i","sine","-t","4","-c:v","mpeg2video","-c:a","mp2","-threads","2","-f","mpegts",segment]);
+    const media=await readFile(segment);
+    const root="https://media.example.org/";
+    const config=loadConfig({origins:[webOrigin],workspace,sources:[{name:"HLS",profiles:[profile],
+      hosts:["media.example.org"],items:{"movie:33":[{url:root+"master.m3u8"}]}}]});
+    const upstream=async url=>{
+      const data=url.endsWith("master.m3u8")?Buffer.from('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,CODECS="mp2v,mp4a.40.34"\nvideo.m3u8'):
+        url.endsWith("video.m3u8")?Buffer.from("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST"):media;
+      return {url:new URL(url),headers:{},stream:Readable.from([data]),status:200};
+    };
+    await withServer(config,upstream,async base=>{
+      const {sources:[source]}=await(await resolveSource(base,"movie:33")).json();
+      const dir=base+source.path.replace(/index\.m3u8$/,"");
+      let ready=false;
+      for(let i=0;i<80;i++){
+        const r=await fetch(dir+"prepare",{method:"POST",headers:{Origin:webOrigin}});
+        if(r.status===200){ready=true;break;}
+        assert.equal(r.status,202,await r.text());await wait(100);
+      }
+      assert.ok(ready);
+      const list=await(await fetch(dir+"track-video.m3u8")).text();
+      const file=list.split(/\r?\n/).find(line=>line.endsWith(".m4s"));
+      const partial=await fetch(dir+file,{headers:{Range:"bytes=0-1"}});
+      assert.equal(partial.status,206);
+      assert.match(partial.headers.get("content-range"),/^bytes 0-1\/\d+$/);
+      assert.equal((await partial.arrayBuffer()).byteLength,2);
+      const result=await exec("ffprobe",["-v","error","-show_entries","stream=codec_name","-of","json",dir+"index.m3u8"]);
+      const streams=JSON.parse(result.stdout).streams;
+      assert.ok(streams.some(x=>x.codec_name==="aac")&&streams.some(x=>x.codec_name==="h264"));
+    });
+  }finally{await rm(workspace,{recursive:true,force:true,maxRetries:5,retryDelay:150});}
+});

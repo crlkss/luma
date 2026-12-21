@@ -79,6 +79,8 @@ export default function Player({
   const sourceRef=useRef<Source|undefined>(undefined);
   const playback=useRef({started:false,lastTime:0,lastAdvance:Date.now(),since:Date.now(),lastBytes:0,lastData:Date.now()});
   const nativeOpening=useRef(false);
+  const waitingForTap=useRef(false);
+  const [showPlayButton,setShowPlayButton]=useState(false);
   const fallbackRef=useRef<(reason:string)=>void>(()=>{});
   const host = useRef<HTMLDivElement>(null);
   const [gstAudio,setGstAudio]=useState<any[]>([]),[audioIndex,setAudioIndex]=useState(0),[engineNote,setEngineNote]=useState("");
@@ -202,7 +204,7 @@ export default function Player({
       const stalled=state.started&&v&&!v.paused&&!v.ended&&now-state.lastAdvance>30000;
       const elapsed=now-state.since;
       const alternative=sourcesRef.current.some(candidate=>!attempted.current.has(candidate.id));
-      const startup=!nativeOpening.current&&!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
+      const startup=!waitingForTap.current&&!nativeOpening.current&&!state.started&&!(v&&v.readyState>=3)&&(lumaWeb
         ?elapsed>(source.webPlayback||source.kind==="hls"?(alternative?18000:26000):(alternative?6500:18000))
         :elapsed>90000||(elapsed>45000&&now-state.lastData>20000));
       if(stalled||startup){
@@ -253,6 +255,7 @@ export default function Player({
   useEffect(() => {
     const mediaRequest=new AbortController();
     let cancelled=false,instance:any;let waitingTimer:ReturnType<typeof setTimeout>|undefined;let resumeApplied=false;
+    waitingForTap.current=false;setShowPlayButton(false);
     setError("");setLoading(true);setTracks([]);setText([]);setQuality("auto");setNativeAudio([]);
     setAdaptedAudio([]);setAdaptedAudioId(undefined);setAudioNotice("");
     if(!source)return;
@@ -323,8 +326,14 @@ export default function Player({
           }
         }
         if(preparingGateway)instance.on(["progress","durationchange","timeupdate"],resumeGatewayWhenAvailable);
+        function handlePlayFailure(failure:unknown){
+          if(!cancelled&&lumaWeb&&failure instanceof DOMException&&failure.name==="NotAllowedError"){
+            waitingForTap.current=true;setShowPlayButton(true);setLoading(false);
+            recordDiagnosis("NAVEGADOR-REQUIERE-TOQUE");
+          }
+        }
         instance.on("loadedmetadata",()=>{
-          if(lumaWeb&&!localMkv&&nuveNotice(source,instance.duration())){
+          if(lumaWeb&&!preparingGateway&&!localMkv&&nuveNotice(source,instance.duration())){
             instance.pause();setLoading(false);fallbackRef.current(nuveNoticeMessage);return;
           }
           if(!resumeApplied){resumeApplied=true;
@@ -338,12 +347,9 @@ export default function Player({
           if(subtitleChoice.current==="off")for(const track of subtitleTracks as TextTrack[])track.mode="disabled";
           else applySubtitlePreference(subtitleTracks);
           applyAudioPreference();refreshAudio();
-          if(playbackPreferences.current.play)instance.play()?.catch((failure:unknown)=>{
-            if(!cancelled&&lumaWeb&&failure instanceof DOMException&&failure.name==="NotAllowedError")
-              setSwitchNotice("Pulsa Reproducir para iniciar el video.");
-          });
+          if(playbackPreferences.current.play)instance.play()?.catch(handlePlayFailure);
         });
-        instance.on("loadeddata",()=>setLoading(false));instance.on("playing",()=>{setLoading(false);playback.current.started=true;playback.current.lastAdvance=Date.now();setSwitchNotice("");});instance.on("waiting",()=>{if(waitingTimer)clearTimeout(waitingTimer);waitingTimer=setTimeout(()=>{if(!cancelled&&!instance.isDisposed()&&instance.readyState()<3)setLoading(true);},900);});
+        instance.on("loadeddata",()=>setLoading(false));instance.on("playing",()=>{waitingForTap.current=false;setShowPlayButton(false);setLoading(false);playback.current.started=true;playback.current.lastAdvance=Date.now();setSwitchNotice("");});instance.on("waiting",()=>{if(waitingTimer)clearTimeout(waitingTimer);waitingTimer=setTimeout(()=>{if(!cancelled&&!instance.isDisposed()&&instance.readyState()<3)setLoading(true);},900);});
         instance.on("canplay",()=>{if(waitingTimer)clearTimeout(waitingTimer);setLoading(false);});
         if(lumaWeb&&!localMkv)instance.one("playing",()=>{
           setSourceFailures(previous=>{
@@ -541,7 +547,7 @@ export default function Player({
             instance.src(mediaType?{src:mediaSrc,type:mediaType}:{src:mediaSrc});
           }
         }
-        if(lumaWeb&&playbackPreferences.current.play&&(resumeRef.current<=0||preparingGateway))instance.play()?.catch(()=>{});
+        if(lumaWeb&&playbackPreferences.current.play&&(resumeRef.current<=0||preparingGateway))video.current?.play().catch(handlePlayFailure);
         // With preload disabled VHS applies EXT-X-START before requesting media.
         if(path==="/api/playback/manifest"&&playbackPreferences.current.play)instance.play()?.catch(()=>{setLoading(false);setSwitchNotice("Pulsa reproducir para cargar el tramo elegido.");});
         // Subtitle fetches never block the first frame.
@@ -743,7 +749,9 @@ export default function Player({
     >
       <div className="video-wrap">
         <div ref={host} className="videojs-host"/>
-        {loading&&<PlaybackLoading/>}
+        {loading&&!showPlayButton&&<PlaybackLoading/>}
+        {showPlayButton&&<button className="primary" type="button" style={{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-50%)",zIndex:5}}
+          onClick={()=>void video.current?.play().catch(()=>setSwitchNotice("Vuelve a pulsar Reproducir."))}>Reproducir</button>}
         {error && (
           <div className="player-error">
             <AlertCircle />

@@ -1,3 +1,4 @@
+import {managedSources} from "./media-gateway-client";
 import {mediaKey,type Media,type Profile,type Progress,type WatchNote} from "@/lib/types";
 import {subtitleVtt} from "@/lib/subtitles";
 import {browserCatalog} from "./browser-catalog";
@@ -133,10 +134,15 @@ export function installBrowserApi() {
       store=currentStore();
       switch(action){
         case "family": return Response.json(await family.request(body,store.profiles,signal));
+        case "live-proxy": {
+          const session=family.mediaSession();
+          if(!session)return error("Abre un perfil sincronizado para ver este canal.",401);
+          const {sources}=await managedSources({key:"live:0",type:"movie",channel:body},session,signal);
+          return Response.json({sources});
+        }
         case "resolve": {
-          const library=await catalog.library().catch(()=>[]);
           if(!request.headers.get("accept")?.includes("application/x-ndjson"))
-            return Response.json(await sources.resolve(body,store.providers,library,signal,undefined,family.mediaSession()));
+            return Response.json(await sources.resolve(body,signal,family.mediaSession()));
           const encoder=new TextEncoder();
           let cancelled=false;
           const stream=new ReadableStream({
@@ -144,7 +150,7 @@ export function installBrowserApi() {
               const send=(update:unknown)=>{
                 if(!cancelled&&!signal.aborted)controller.enqueue(encoder.encode(JSON.stringify(update)+"\n"));
               };
-              void sources.resolve(body,store.providers,library,signal,early=>send({sources:early,errors:[],done:false}),family.mediaSession())
+              void sources.resolve(body,signal,family.mediaSession())
                 .then(send).catch(error=>send({error:error.message,done:true})).finally(()=>{if(!cancelled)controller.close();});
             },
             cancel(){cancelled=true;},

@@ -3,9 +3,9 @@
 El servicio recibe un identificador del catálogo de Luma desde un perfil
 sincronizado. Consulta únicamente orígenes configurados y devuelve una sesión
 temporal de reproducción. Las URL del proveedor y sus credenciales se guardan
-en el servidor. La app conserva la reproducción directa cuando está disponible.
+en el servidor. La web solicita al proxy todas las ediciones reproducibles. Cada pestaña mantiene su propia sesión de preparación.
 
-- HLS abierto se sirve sin recodificar. La pasarela reescribe las variantes,
+- HLS compatible se sirve sin recodificar. Para vídeo bajo demanda con otros códecs se procesan los fragmentos en Docker. La pasarela reescribe las variantes,
   segmentos, pistas de audio y subtítulos. Valida cada redirección y puede
   reconstruir rangos acotados cuando un segmento llega con estado 200.
 - FFmpeg inspecciona el inicio del archivo y publica HLS con fMP4 mientras

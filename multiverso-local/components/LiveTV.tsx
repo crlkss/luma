@@ -48,6 +48,13 @@ async function channelsFor(provider:Pick<ProviderConfig,"id"|"name">,signal:Abor
 }
 
 export async function channelSources(channel:LiveChannel,signal:AbortSignal){
+  if(document.documentElement.classList.contains("luma-web")){
+    const reply=await fetch("/api/live-proxy",{method:"POST",headers:{"Content-Type":"application/json"},signal,
+      body:JSON.stringify({id:channel.id,type:channel.type??"tv",provider:channel.provider.name})});
+    const body=await reply.json();
+    if(!reply.ok||!body.sources?.length)throw Error(body.error||"Este canal necesita una fuente configurada en el proxy de Luma.");
+    return body.sources as Source[];
+  }
   if(channel.stream)return [channel.stream];
   const type=channel.type!;
   const direct=await addon<{sources?:Source[]}>(channel.provider.id,{resource:"stream",type,id:channel.id},signal).catch(()=>null);

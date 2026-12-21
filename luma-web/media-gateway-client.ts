@@ -2,7 +2,7 @@ import type {Source} from "@/lib/types";
 
 declare const __LUMA_MEDIA_GATEWAY__:string;
 export type MediaSession={profile:string;token:string};
-type Query={key:string;imdb?:string;tmdbId?:number;type:"movie"|"tv";season?:number;episode?:number;preferredLanguage?:string};
+type Query={key:string;channel?:{id:string;type:string;provider:string};imdb?:string;tmdbId?:number;type:"movie"|"tv";season?:number;episode?:number;preferredLanguage?:string};
 type ManagedEdition={id:string;path:string;name:string;quality?:number;prepare?:boolean};
 type GatewayInvite={origin:string;code:string};
 const pathPattern=/^\/v1\/media\/([a-f0-9]{48})\/index\.m3u8$/;
@@ -49,6 +49,7 @@ async function matchesInvite(invite:GatewayInvite,hash:unknown){
 
 export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin?:string,
   readInvite=browserInvite,saveInvite=saveBrowserInvite){
+  const viewer=globalThis.crypto.randomUUID();
   let endpoint=httpsOrigin(buildOrigin);
   let accessCode:string|undefined;
   let discovery:Promise<string|undefined>|undefined;
@@ -84,7 +85,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
 
   async function managedSources(query:Query,session:MediaSession,signal:AbortSignal){
     const gateway=await gatewayEndpoint(signal);
-    if(!gateway)return {sources:[] as Source[],unavailable:0};
+    if(!gateway)throw Error("PROXY-CONFIG · Abre el enlace privado de Luma en este navegador para conectar tu proxy.");
     const suffix=query.type==="movie"?"":query.season!==undefined&&query.episode!==undefined?
       `:${query.season}:${query.episode}`:undefined;
     const imdb=query.imdb&&/^tt\d{7,12}$/.test(query.imdb)?query.imdb:undefined;
@@ -94,7 +95,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       ...options,method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json",
         ...(accessCode?{"X-Luma-Access":accessCode}:{})},
       signal:AbortSignal.any([signal,AbortSignal.timeout(8_500)]),
-      body:JSON.stringify({profile:session.profile,key:query.key,id,tmdb,language:query.preferredLanguage}),
+      body:JSON.stringify({profile:session.profile,key:query.key,channel:query.channel,viewer,id,tmdb,language:query.preferredLanguage}),
     }).catch(error=>{
       signal.throwIfAborted();
       if(error instanceof DOMException&&error.name==="TimeoutError")
@@ -113,9 +114,33 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         pathPattern.exec(item.path)?.[1]!==item.id)return [];
       return [{id:"compat:"+item.id,name:item.name+" · Compatible",url:gateway+item.path,
         kind:"hls",quality:item.quality,provider:item.name,providerId:"luma-media-gateway",
-        priority:item.prepare?4:6,availability:"direct",webPlayback:item.prepare?"compat-hls":undefined} satisfies Source];
+        priority:item.prepare?4:6,availability:"direct",webPlayback:"compat-hls"} satisfies Source];
     });
     return {sources,unavailable:Number(body?.unavailable)||0};
+  }
+
+  async function verifyVideoRange(root:URL,signal:AbortSignal){
+    const base=new URL(".",root);
+    let current=root;
+    for(let depth=0;depth<4;depth++){
+      const playlist=await fetcher(current,{...options,signal});
+      if(!playlist.ok)throw Error("PROXY-MANIFIESTO · El proxy no pudo entregar la lista de vídeo.");
+      const lines=(await playlist.text()).trim().split(/\r?\n/);
+      if(lines[0]!=="#EXTM3U")throw Error("PROXY-MANIFIESTO · La respuesta no contiene HLS.");
+      const media=lines.some(line=>line.startsWith("#EXTINF:"));
+      const entry=media?lines.find(line=>line&&!line.startsWith("#")):
+        lines[lines.findIndex(line=>line.startsWith("#EXT-X-STREAM-INF:"))+1];
+      if(!entry||entry.startsWith("#"))break;
+      const next=new URL(entry,current);
+      if(next.origin!==base.origin||!next.pathname.startsWith(base.pathname)||next.username||next.password)break;
+      if(!media){current=next;continue;}
+      const response=await fetcher(next,{...options,headers:{Range:"bytes=0-1"},signal});
+      if(response.status===206&&/^bytes 0-1\/\d+$/.test(response.headers.get("Content-Range")??"")&&
+          (await response.arrayBuffer()).byteLength===2)return;
+      await response.body?.cancel().catch(()=>{});
+      throw Error("PROXY-RANGO · El primer segmento no entregó los dos bytes solicitados.");
+    }
+    throw Error("PROXY-MANIFIESTO · El proxy no encontró un segmento de vídeo en esta edición.");
   }
 
   async function prepareGatewaySource(source:Source,signal:AbortSignal,diagnose?:(code:string)=>void){
@@ -135,6 +160,14 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         throw Error("Se perdió la conexión HTTPS con el proxy mientras preparaba el video.",{cause:error});
       });
       if(response.status===200){
+        try{
+          await verifyVideoRange(address,AbortSignal.any([deadline,AbortSignal.timeout(15000)]));
+        }catch(error){
+          signal.throwIfAborted();
+          diagnose?.(error instanceof Error&&error.message.startsWith("PROXY-")?error.message.split(" · ")[0]:"PROXY-LECTURA");
+          throw error;
+        }
+        diagnose?.("PROXY-RANGO-206");
         diagnose?.("PASARELA-HLS-LISTO");
         return {url:address.href,type:"application/x-mpegURL"};
       }

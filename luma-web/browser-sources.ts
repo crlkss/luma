@@ -1,6 +1,4 @@
-import index from "../multiverso-local/media-library/index.json";
 import type {Media, ProviderConfig, Source} from "@/lib/types";
-import {compareSources} from "@/lib/source-ranking";
 import type {AddonResource,WebProvider} from "./stremio-settings";
 import {cinemetaImdb} from "@/lib/cinemeta-format";
 import {browserImdb} from "./browser-catalog";
@@ -31,16 +29,6 @@ function sourceKind(url:URL):Source["kind"]|undefined {
   if (/\.(mp4|m4v|mov|webm)$/i.test(url.pathname)) return "http";
 }
 
-function compatibilityHint(source:Source) {
-  const title=[source.filename,source.name].filter(Boolean).join(" ");
-  const mse=(window as Window&{ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource||window.MediaSource;
-  if(!mse)return source.kind==="hls"?1:0;
-  const unsupported=/\b(?:av01|av1)\b/i.test(title)&&
-    !mse.isTypeSupported('video/mp4; codecs="av01.0.08M.08"') ||
-    /\b(?:hevc|h[ .]?265|x265)\b/i.test(title)&&
-    !mse.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.B0"');
-  return unsupported?-1:0;
-}
 function subtitleList(value:unknown):NonNullable<Source["subtitles"]> {
   if(!Array.isArray(value))return [];
   return value.slice(0,240).flatMap(item=>{
@@ -191,124 +179,22 @@ export function browserSources(fetcher:typeof fetch) {
     return {sources,message,externalOnly:entries.some((entry:any)=>!!entry?.externalUrl)&&!sources.length};
   }
   async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
-    providers:WebProvider[], library:Media[],signal:AbortSignal,onEarly?:(sources:Source[])=>void,session?:MediaSession) {
-    const {key,type,season,episode}=query;
-    const legacyId=Number(key.split(":")[1]);
-    const active=providers.filter(config=>config.enabled&&config.kind==="stremio"&&config.url&&
-      (!config.addonResources||config.addonResources.some(resource=>(typeof resource==="string"?resource:resource.name)==="stream")));
-    const validTmdbId=(id:unknown):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0&&id<=999999999;
-    const tmdbId=validTmdbId(query.tmdbId)?query.tmdbId:validTmdbId(legacyId)?legacyId:undefined;
-    const imdb=query.imdb||cinemetaImdb(legacyId)||(tmdbId&&active.length?await browserImdb(type,tmdbId,signal):undefined);
-    const suffix=type==="tv"?`:${season}:${episode}`:"";
-    const licenseMatch=library.find(item=>item.type===type&&item.imdb&&item.imdb===imdb);
-    const licensedByKey:Record<string,{id:string;name:string;url:string;quality:number;sizeBytes?:number;languages?:string[];subtitles?:Source["subtitles"]}[]>=index.titles;
-    const combined:Source[]=[];
-    for(const config of providers.filter(item=>item.enabled)){
-      if(config.id===libraryProvider.id) {
-        const licensed = licensedByKey[key]||licensedByKey[`${type}:${licenseMatch?.id}${suffix}`]||[];
-        combined.push(...licensed.flatMap(item=>{
-          const url=httpsUrl(item.url),kind=url&&sourceKind(url);
-          return url&&kind?[{id:item.id,name:item.name,url:url.href,kind,provider:config.name,
-            priority:config.priority+(url.pathname.endsWith(".mp4")?0.1:0),quality:item.quality,sizeBytes:item.sizeBytes,
-            languages:item.languages,subtitles:subtitleList(item.subtitles),availability:"direct"} satisfies Source]:[];
-        }));
-      } else if (config.kind==="direct"&&config.mediaKey===key) {
-        const url=httpsUrl(config.url);
-        if(url)combined.push({id:config.id,name:config.name,url:url.href,kind:sourceKind(url)||"http",
-          provider:config.name,priority:config.priority,subtitles:config.subtitles,
-          webPlayback:/\.(mkv|webm)$/i.test(url.pathname)?"matroska":undefined});
-      }
-    }
-    function ranked(){
-      const compatibility=new Map(combined.map(source=>[source,compatibilityHint(source)]));
-      const playable=[...combined].sort((a,b)=>{
-        const managed=Number(b.providerId==="luma-media-gateway")-Number(a.providerId==="luma-media-gateway");
-        if(managed)return managed;
-        if(a.providerId==="luma-media-gateway")return 0;
-        const difference=compatibility.get(b)!-compatibility.get(a)!;
-        if(difference)return difference;
-        if(a.provider===libraryProvider.name&&b.provider===libraryProvider.name&&a.quality===b.quality)
-          return b.priority-a.priority;
-        return compareSources(a,b,type,query.maxQuality,query.preferredLanguage);
-      });
-      const unique=new Map<string,Source>();
-      for(const source of playable){
-        const key=JSON.stringify([source.providerId??source.provider,source.url,source.quality]);
-        if(!unique.has(key))unique.set(key,source);
-      }
-      return [...unique.values()];
-    }
-    const errors:{provider:string;message:string}[]=[];
-    let earlyTimer:ReturnType<typeof setTimeout>|undefined;
-    let checkingGateway=!!session;
-    const scheduleEarly=()=>{
-      if(checkingGateway||!onEarly||earlyTimer||!combined.some(source=>compatibilityHint(source)>=0))return;
-      earlyTimer=setTimeout(()=>{
-        earlyTimer=undefined;
-        if(!signal.aborted)onEarly(ranked());
-      },160);
-    };
-    const types=type==="tv"?["series","anime"]:["movie"];
-    const ids:string[]=[];
-    if(imdb&&/^tt\d{7,12}$/.test(imdb))ids.push(imdb+suffix);
-    if(tmdbId)ids.push("tmdb:"+tmdbId+suffix);
-    if(!active.some(config=>isPrimer(config,httpsUrl(config.url)))&&providers.some(config=>isPrimer(config))){
-      errors.push({provider:"Primer Latino",message:"No está activo en esta instalación de Luma Web. Revisa Ajustes → Fuentes → Complementos Stremio."});
-    }
-    scheduleEarly();
+    signal:AbortSignal,session?:MediaSession) {
+    const empty=(message:string)=>({sources:[] as Source[],errors:[{provider:"Proxy de Luma",message}],done:true});
+    if(!session)return empty("PROXY-PERFIL · Abre un perfil sincronizado para reproducir.");
+    const catalogId=Number(query.key.split(":")[1]);
+    const tmdbId=query.tmdbId??catalogId;
+    const imdb=query.imdb||cinemetaImdb(catalogId)||await browserImdb(query.type,tmdbId,signal);
     try{
-      const managed=session?managedSources({...query,imdb,tmdbId},session,signal).then(result=>{
-        if(signal.aborted)return;
-        combined.push(...result.sources);
-        if(result.unavailable)errors.push({provider:"Compatibilidad web",message:"Un servidor de video no respondió."});
-      }).catch(error=>{
-        if(!signal.aborted)errors.push({provider:"Compatibilidad web",message:
-          error instanceof Error&&error.message.startsWith("PROXY-")?error.message:"No se pudo consultar el proxy."});
-      }).finally(()=>{
-        checkingGateway=false;
-        scheduleEarly();
-      }):undefined;
-      await Promise.all([managed,...active.map(async config=>{
-        const provider=config.name;
-        const routes=ids.flatMap(id=>{
-          if(id.startsWith("tmdb:")){
-            const prefixes=[
-              ...(config.addonPrefixes??[]),
-              ...(config.addonResources??[]).flatMap(resource=>typeof resource!=="string"&&resource.name==="stream"?resource.idPrefixes??[]:[]),
-            ];
-            if(!prefixes.some(prefix=>prefix.startsWith("tmdb")&&id.startsWith(prefix)))return [];
-          }
-          const resourceType=addonType(config,id,types);
-          return resourceType?[{id,resourceType}]:[];
-        });
-        if(!routes.length){
-          errors.push({provider,message:ids.length?"El complemento no anuncia compatibilidad con el identificador de este título.":
-            "No hay un identificador IMDb o TMDB para este título."});
-          return;
-        }
-        let message="";
-        for(const {id,resourceType} of routes){
-          if(signal.aborted)return;
-          try{
-            const result=await addon(config,"stream",resourceType,id,signal);
-            message=result.message||message;
-            if(result.sources.length){
-              combined.push(...result.sources);
-              if(result.message)errors.push({provider,message:result.message});
-              scheduleEarly();
-              return;
-            }
-          }catch(reason){
-            message=reason instanceof Error?reason.message:"No se pudo consultar el complemento.";
-          }
-        }
-        if(!signal.aborted)errors.push({provider,message:message||"No encontró una edición para este título o episodio."});
-      })]);
-      if(signal.aborted)throw signal.reason;
-    }finally{
-      if(earlyTimer)clearTimeout(earlyTimer);
+      const result=await managedSources({...query,imdb,tmdbId},session,signal);
+      if(!result.sources.length)return empty(result.unavailable?
+        "PROXY-ORIGEN · Algún proveedor no respondió. Vuelve a intentar.":
+        "PROXY-SIN-EDICIÓN · Los proveedores autorizados del proxy no devolvieron vídeo para este título o episodio.");
+      return {sources:result.sources,errors:[],done:true};
+    }catch(error){
+      signal.throwIfAborted();
+      return empty(error instanceof Error?error.message:"No se pudo consultar el proxy.");
     }
-    return {sources:ranked(),errors,done:true};
   }
   async function subtitles(imdb:string,season:string|null,episode:string|null,providers:WebProvider[],signal:AbortSignal,
     onTracks?:(items:NonNullable<Source["subtitles"]>)=>void){
