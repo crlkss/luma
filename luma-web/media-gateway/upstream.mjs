@@ -25,7 +25,8 @@ export function sourceUrl(value,policy) {
   if(typeof value!=="string"||value.length>8192)throw new MediaError("ORIGEN_INVALIDO",403);
   let url;
   try{url=new URL(value);}catch{throw new MediaError("ORIGEN_INVALIDO",403);}
-  if(url.username||url.password||url.port||url.hash||isIPv4(url.hostname)||!policy.hosts.has(url.hostname))
+  const torboxNode=policy.torboxMedia&&url.protocol==="https:"&&/^nexus-[0-9]+\.snam\.tb-cdn\.io$/.test(url.hostname);
+  if(url.username||url.password||url.port||url.hash||isIPv4(url.hostname)||!(policy.hosts.has(url.hostname)||torboxNode))
     throw new MediaError("ORIGEN_NO_AUTORIZADO",403);
   if(url.protocol==="http:"&&policy.upgradeHttp?.has(url.hostname))url.protocol="https:";
   if(url.protocol!=="https:"&&!(url.protocol==="http:"&&policy.publicHttp.has(url.hostname)&&!url.search))
@@ -59,6 +60,18 @@ async function connect(url,headers,signal) {
   });
 }
 
+// Cleartext media is opt-in per redirect edge. These targets cannot be
+// submitted as initial sources and credentials are never forwarded across origins.
+export function redirectTarget(location,current,policy) {
+  const next=new URL(location,current);
+  if(next.protocol==="http:"&&policy.httpRedirects?.get(current.hostname)?.has(next.hostname)){
+    if(next.port||next.username||next.password||next.hash||next.search||
+       isIPv4(next.hostname)&&!publicAddress(next.hostname))throw new MediaError("REDIRECCION_NO_AUTORIZADA",403);
+    return next;
+  }
+  return sourceUrl(next.href,policy);
+}
+
 export async function openUpstream(target,policy,{headers,range,signal}={}) {
   let current=sourceUrl(target,policy);
   const credentialOrigin=current.origin;
@@ -71,7 +84,7 @@ export async function openUpstream(target,policy,{headers,range,signal}={}) {
     if([301,302,303,307,308].includes(status)){
       stream.destroy();
       if(!result.location||hop===4)throw new MediaError("REDIRECCION_INVALIDA");
-      try{current=sourceUrl(new URL(result.location,current).href,policy);}
+      try{current=redirectTarget(result.location,current,policy);}
       catch{throw new MediaError("REDIRECCION_NO_AUTORIZADA",403);}
       continue;
     }

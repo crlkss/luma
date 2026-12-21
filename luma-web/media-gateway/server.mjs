@@ -43,6 +43,8 @@ export function loadConfig(raw){
   }));
   const sources=(raw.sources??[]).slice(0,32).map(group=>{
     const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp),upgradeHttp:names(group.upgradeHttp)};
+    policy.httpRedirects=new Map((group.httpRedirects??[]).map(({from,to})=>[from,names(to)]));
+    policy.torboxMedia=group.torboxMedia===true;
     const addon=group.manifest?sourceUrl(group.manifest,policy):undefined;
     if(addon&&(addon.protocol!=="https:"||!addon.pathname.endsWith("/manifest.json")))
       throw new Error("El complemento debe tener un manifiesto HTTPS.");
@@ -255,22 +257,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
     const deadline=setTimeout(()=>session.job.abort(),3*3600_000);
     running++;
     session.work=(async()=>{
-      if(session.source.mode==="auto"){
-        const sample=await upstream(session.source.url,session.policy,{headers:session.source.headers,
-          range:"bytes=0-2047",signal:AbortSignal.any([session.job.signal,AbortSignal.timeout(12_000)])});
-        try{
-          const type=String(sample.headers["content-type"]??"");
-          let prefix="";
-          if(sample.status!==416&&!type.toLowerCase().includes("mpegurl")){
-            for await(const chunk of sample.stream){
-              prefix+=chunk.subarray(0,32-prefix.length).toString("utf8");
-              if(prefix.length>=8)break;
-            }
-          }
-          session.source.mode=type.toLowerCase().includes("mpegurl")||prefix.trimStart().startsWith("#EXTM3U")?"hls":"file";
-        }finally{sample.stream.destroy();}
-      }
-      if(session.source.mode==="file")await prepareFile(session,config,upstream);
+      await prepareFile(session,config,upstream);
     })().catch(error=>{
       session.error??=error instanceof MediaError?error.message:"CONVERSION_FALLIDA";
     }).finally(()=>{clearTimeout(deadline);running--;session.ended=true;});
@@ -367,7 +354,14 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
             for(const source of feed.value)candidates.push({source,group});
           }
           candidates.sort((a,b)=>compatibilityOrder(b.source)-compatibilityOrder(a.source));
-          for(const {source,group} of candidates.slice(0,10)){
+          // Reserve a slot for each provider before filling the remaining quality choices.
+          const represented=new Set();
+          const first=[],extra=[];
+          for(const entry of candidates){
+            (represented.has(entry.group)?extra:first).push(entry);
+            represented.add(entry.group);
+          }
+          for(const {source,group} of [...first,...extra].slice(0,10)){
             const lease=createSession(profile,source,group.policy,preferred);
             sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
               quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls"});

@@ -79,3 +79,11 @@ con DRM, enlaces caducados, orígenes que rechazan al servidor y formatos sin un
 decodificador compatible pueden fallar. El estado 206 se entrega solo para
 rangos comprobados. Los enlaces de reproducción son credenciales temporales:
 conserva sus rutas fuera de registros y analíticas.
+
+En la configuración privada de un proveedor, `httpRedirects` acepta pares
+`{ "from": "distribuidor.example", "to": ["video.example"] }` para saltos
+HTTP aprobados expresamente. Cada salto necesita su propio par. El proxy
+comprueba la dirección pública y descarta las cabeceras de autenticación al
+cambiar de origen. Una ruta enviada por HTTP es visible en ese tramo.
+La opción `torboxMedia` admite los nodos HTTPS numerados de la región SNAM
+para el proveedor que la habilita.

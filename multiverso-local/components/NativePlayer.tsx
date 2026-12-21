@@ -184,6 +184,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    return ()=>clearTimeout(audioNoticeTimer.current);
  },[state.generation]);
  const audioChoiceVersion=useRef(0);
+ const manualAudioGeneration=useRef<number|undefined>(undefined);
  const donorLookup=useRef<AbortController|null>(null);
  useEffect(()=>()=>donorLookup.current?.abort(),[state.generation]);
  const restored=useRef(new Map<string,string>());
@@ -202,6 +203,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
  }
  function chooseTrack(type:"audio"|"subtitle",track?:any){
    if(type==="audio"&&track){
+     manualAudioGeneration.current=state.generation;
      audioChoiceVersion.current++;
      donorLookup.current?.abort();
      void bridge.cancelAlternateAudio?.(state.generation)?.catch(()=>{});
@@ -221,13 +223,13 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
      const key=`${state.generation}:${id}`;
      if(restored.current.get(type)===key)return;
      restored.current.set(type,key);
-     void bridge.command(type,id).catch(()=>{if(restored.current.get(type)===key)restored.current.delete(type);});
+     void bridge.command(type,id,state.generation).catch(()=>{if(restored.current.get(type)===key)restored.current.delete(type);});
    };
    const availableAudio=tracks.filter(track=>track.type==="audio");
    const savedTracks=seriesTracks.externalAudio?availableAudio.filter(track=>track.external):availableAudio;
    const embedded=availableAudio.find(track=>!track.external&&preferredAudio&&trackLanguage(track.lang,track.title)===preferredAudio);
    const audio=seriesTracks.audio?preferredTrack(savedTracks,seriesTracks.audio)??embedded:embedded;
-   if(audio&&!audio.selected)apply("audio",audio.id);
+   if(manualAudioGeneration.current!==state.generation&&audio&&!audio.selected)apply("audio",audio.id);
  },[bridge,seriesTracks,preferredAudio,state.generation,state.phase,tracks]);
  const [panel,setPanel]=useState<'audio'|'subtitles'|'network'|'speed'|'episodes'|null>(null);
  const [subtitleSettings,setSubtitleSettings]=useState(false);

@@ -200,7 +200,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 ? java.util.Collections.emptyList()
                 : MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunneling));
         player=new ExoPlayer.Builder(this,renderers)
-            .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(8000,35000,750,2200).build())
+            .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(8000,35000,500,2200).build())
             .build();
         player.setAudioAttributes(AudioAttributes.DEFAULT,true);
         var preferences=player.getTrackSelectionParameters().buildUpon();

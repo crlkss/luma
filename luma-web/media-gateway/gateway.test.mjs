@@ -10,7 +10,7 @@ import {once} from "node:events";
 import {createHash} from "node:crypto";
 import {test} from "node:test";
 import {loadConfig,mediaGateway} from "./server.mjs";
-import {publicAddress,sourceUrl} from "./upstream.mjs";
+import {publicAddress,redirectTarget,sourceUrl} from "./upstream.mjs";
 
 const exec=promisify(execFile);
 const webOrigin="https://crlkss.github.io";
@@ -26,6 +26,17 @@ test("only configured public destinations are eligible",()=>{
   assert.equal(publicAddress("169.254.169.254"),false);
   assert.equal(publicAddress("8.8.8.8"),true);
   const policy={hosts:new Set(["media.example.org"]),publicHttp:new Set()};
+  const privatePolicy={...policy,httpRedirects:new Map([["media.example.org",new Set(["8.8.8.8","127.0.0.1"])]])};
+  const origin=new URL("https://media.example.org/file");
+  assert.equal(redirectTarget("http://8.8.8.8/a",origin,privatePolicy).hostname,"8.8.8.8");
+  for(const bad of ["http://127.0.0.1/a","http://8.8.8.8:8080/a","http://8.8.8.8/a?secret=1"])
+    assert.throws(()=>redirectTarget(bad,origin,privatePolicy));
+  assert.throws(()=>sourceUrl("http://8.8.8.8/a",privatePolicy));
+  assert.throws(()=>redirectTarget("http://8.8.8.8/a",new URL("https://another.example.org"),privatePolicy));
+  assert.throws(()=>sourceUrl("https://nexus-296.snam.tb-cdn.io/v",policy));
+  const debrid={...policy,torboxMedia:true};
+  assert.equal(sourceUrl("https://nexus-296.snam.tb-cdn.io/v",debrid).hostname,"nexus-296.snam.tb-cdn.io");
+  assert.throws(()=>sourceUrl("https://nexus-296.snam.tb-cdn.io.example.org/v",debrid));
   assert.throws(()=>sourceUrl("https://other.example.org/video.mp4",policy),/ORIGEN_NO_AUTORIZADO/);
   assert.throws(()=>sourceUrl("http://media.example.org/video.mp4",policy),/ORIGEN_REQUIERE_HTTPS/);
   assert.throws(()=>sourceUrl("https://media.example.org:8080/video.mp4",policy),/ORIGEN_NO_AUTORIZADO/);
@@ -130,8 +141,8 @@ test("an extensionless MKV without range support plays as H.264 and AAC HLS",asy
     let fileReads=0;
     function upstream(url,_policy,options){
       assert.equal(url,upstreamVideo);
-      if(options.range)assert.equal(options.range,"bytes=0-2047");
-      else fileReads++;
+      assert.equal(options.range,undefined);
+      fileReads++;
       return {stream:Readable.from([contents]),url:new URL(url),status:200,
         headers:{"content-type":"application/octet-stream","content-length":String(contents.length)}};
     }
@@ -153,7 +164,7 @@ test("an extensionless MKV without range support plays as H.264 and AAC HLS",asy
       assert.ok(streams.some(stream=>stream.codec_name==="h264"&&stream.pix_fmt==="yuv420p"));
       assert.ok(streams.some(stream=>stream.codec_name==="aac"));
     });
-  }finally{await rm(workspace,{recursive:true,force:true});}
+  }finally{await rm(workspace,{recursive:true,force:true,maxRetries:5,retryDelay:150});}
 });
 
 async function withServer(config,upstream,run){

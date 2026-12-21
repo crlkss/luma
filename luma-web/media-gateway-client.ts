@@ -126,6 +126,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     const status=address.href.replace(/index\.m3u8$/,"prepare");
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(180_000)]);
     diagnose?.("PASARELA-PREPARANDO");
+    let pollDelay=250;
     while(!deadline.aborted){
       const response=await fetcher(status,{...options,method:"POST",signal:deadline}).catch(error=>{
         if(deadline.aborted&&!signal.aborted)throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
@@ -142,7 +143,8 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         diagnose?.(typeof code==="string"&&Object.hasOwn(failures,code)?"PASARELA-"+code:"PASARELA-ERROR");
         throw Error(typeof code==="string"&&Object.hasOwn(failures,code)?failures[code]:"La pasarela no pudo preparar este video.");
       }
-      await new Promise<void>(resolve=>setTimeout(resolve,1250));
+      await new Promise<void>(resolve=>setTimeout(resolve,pollDelay));
+      pollDelay=Math.min(1250,pollDelay+250);
     }
     signal.throwIfAborted();
     throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");

@@ -49,7 +49,7 @@ async function encode(input,output,signal,{preferred="",threads=2,info,stream,li
   if(!copyVideo)options.push("-preset","veryfast","-crf","21","-maxrate","6500k","-bufsize","13000k",
     "-vf","scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
     "-pix_fmt","yuv420p","-profile:v","high","-level:v","4.2","-fpsmax","60",
-    "-threads",String(threads),"-force_key_frames","expr:gte(t,n_forced*4)");
+    "-threads",String(threads),"-force_key_frames","expr:gte(t,n_forced*2)");
   for(const [i,stream] of audio.entries()){
     const copy=stream.codec_name==="aac"&&stream.profile==="LC"&&stream.channels<=2;
     options.push("-map",`0:${stream.index}`,`-c:a:${i}`,copy?"copy":"aac");
@@ -63,7 +63,7 @@ async function encode(input,output,signal,{preferred="",threads=2,info,stream,li
   const process=spawn("ffmpeg",[
       "-nostdin","-v","error","-protocol_whitelist",stream?"pipe,file":"file","-format_whitelist",inputFormats,...inputOptions,
       "-threads",String(threads),"-i",input,"-sn","-dn","-map_metadata","-1",...options,
-      "-f","hls","-hls_time","4","-hls_playlist_type","event","-hls_segment_type","fmp4",
+      "-f","hls","-hls_time","2","-hls_playlist_type","event","-hls_segment_type","fmp4",
       "-hls_flags","independent_segments+temp_file","-master_pl_name","index.m3u8",
       "-var_stream_map",variants,"-hls_fmp4_init_filename","init-%v.mp4","-hls_segment_filename","segment-%v-%06d.m4s","track-%v.m3u8",
     ],{cwd:output,stdio:[stream?"pipe":"ignore","ignore","ignore"],signal,windowsHide:true});
@@ -90,6 +90,12 @@ export async function prepareFile(session,config,upstream=openUpstream){
   session.output=join(session.folder,"hls");
   const signal=session.job.signal;
   const {stream,headers,status}=await upstream(session.source.url,session.policy,{headers:session.source.headers,signal});
+  const sniff=session.source.mode==="auto";
+  if(sniff&&status===200&&String(headers["content-type"]).toLowerCase().includes("mpegurl")){
+    session.source.mode="hls";
+    stream.destroy();
+    return;
+  }
   if(status!==200||Number(headers["content-length"])>config.maxFileBytes){
     stream.destroy();
     throw new MediaError("TAMANO_O_RESPUESTA_NO_ADMITIDOS",413);
@@ -104,6 +110,12 @@ export async function prepareFile(session,config,upstream=openUpstream){
       if(next.done){ended=true;break;}
       prefix.push(next.value);
       buffered+=next.value.length;
+      if(sniff&&session.source.mode==="auto"&&buffered>=12){
+        // Keep this response for FFmpeg when the provider returns a file.
+        const header=Buffer.concat(prefix,Math.min(buffered,32)).toString("utf8").trimStart();
+        session.source.mode=header.startsWith("#EXTM3U")?"hls":"file";
+        if(session.source.mode==="hls")return;
+      }
     }
     if(!buffered||buffered>config.maxFileBytes)throw new MediaError("TAMANO_O_RESPUESTA_NO_ADMITIDOS",413);
     const options={preferred:session.preferred,threads:config.threads,provider:session.source.provider};
