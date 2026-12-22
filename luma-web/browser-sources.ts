@@ -76,6 +76,18 @@ function addonType(config:WebProvider,id:string,types:string[],wanted="stream"){
   return types.find(type=>config.addonResources!.some(resource=>allowed(type,resource)));
 }
 
+export function personalMediaProviders(providers:WebProvider[]){
+  const hosts=new Set(["plus.nuvehub.app","debrid.nuvehub.app","deluxe.nuvehub.app","www.primerlatino.com"]);
+  const seen=new Set<string>();
+  return providers.flatMap(provider=>{
+    if(!provider.enabled||provider.kind!=="stremio")return [];
+    const url=httpsUrl(provider.url);
+    if(!url||!hosts.has(url.hostname)||url.port||url.hash||!url.pathname.endsWith("/manifest.json")||seen.has(url.hostname))return [];
+    seen.add(url.hostname);
+    return [{manifest:url.href}];
+  });
+}
+
 export function browserSources(fetcher:typeof fetch) {
   async function request(url:URL,signal:AbortSignal,timeoutMs=6500) {
     const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),timeoutMs);
@@ -179,7 +191,7 @@ export function browserSources(fetcher:typeof fetch) {
     return {sources,message,externalOnly:entries.some((entry:any)=>!!entry?.externalUrl)&&!sources.length};
   }
   async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
-    signal:AbortSignal,session?:MediaSession) {
+    signal:AbortSignal,session?:MediaSession,providers:WebProvider[]=[]) {
     const empty=(message:string)=>{
       if(typeof window!=="undefined"&&/^PROXY-(?:CONFIG|RED|PERFIL|INVITACI)/.test(message))
         window.dispatchEvent(new CustomEvent("luma:connection-error",{detail:message}));
@@ -190,7 +202,7 @@ export function browserSources(fetcher:typeof fetch) {
     const tmdbId=query.tmdbId??catalogId;
     const imdb=query.imdb||cinemetaImdb(catalogId)||await browserImdb(query.type,tmdbId,signal);
     try{
-      const result=await managedSources({...query,imdb,tmdbId},session,signal);
+      const result=await managedSources({...query,imdb,tmdbId,providers:personalMediaProviders(providers)},session,signal);
       if(!result.sources.length)return empty(result.unavailable?
         "PROXY-ORIGEN · Algún proveedor no respondió. Vuelve a intentar.":
         "PROXY-SIN-EDICIÓN · Los proveedores autorizados del proxy no devolvieron vídeo para este título o episodio.");

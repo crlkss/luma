@@ -2,7 +2,7 @@ import {managedSources} from "./media-gateway-client";
 import {mediaKey,type Media,type Profile,type Progress,type WatchNote} from "@/lib/types";
 import {subtitleVtt} from "@/lib/subtitles";
 import {browserCatalog} from "./browser-catalog";
-import {browserSources,httpsUrl,libraryProvider} from "./browser-sources";
+import {browserSources,httpsUrl,libraryProvider,personalMediaProviders} from "./browser-sources";
 import {mergeWebProviders,webProviderDefaults,type WebProvider} from "./stremio-settings";
 import {browserFamily,type DocumentKind} from "./browser-family";
 
@@ -137,12 +137,12 @@ export function installBrowserApi() {
         case "live-proxy": {
           const session=family.mediaSession();
           if(!session)return error("Abre un perfil sincronizado para ver este canal.",401);
-          const {sources}=await managedSources({key:"live:0",type:"movie",channel:body},session,signal);
+          const {sources}=await managedSources({key:"live:0",type:"movie",channel:body,providers:personalMediaProviders(store.providers)},session,signal);
           return Response.json({sources});
         }
         case "resolve": {
           if(!request.headers.get("accept")?.includes("application/x-ndjson"))
-            return Response.json(await sources.resolve(body,signal,family.mediaSession()));
+            return Response.json(await sources.resolve(body,signal,family.mediaSession(),store.providers));
           const encoder=new TextEncoder();
           let cancelled=false;
           const stream=new ReadableStream({
@@ -150,7 +150,7 @@ export function installBrowserApi() {
               const send=(update:unknown)=>{
                 if(!cancelled&&!signal.aborted)controller.enqueue(encoder.encode(JSON.stringify(update)+"\n"));
               };
-              void sources.resolve(body,signal,family.mediaSession())
+              void sources.resolve(body,signal,family.mediaSession(),store.providers)
                 .then(send).catch(error=>send({error:error.message,done:true})).finally(()=>{if(!cancelled)controller.close();});
             },
             cancel(){cancelled=true;},

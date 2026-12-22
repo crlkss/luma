@@ -46,13 +46,15 @@ export function loadConfig(raw){
     policy.httpRedirects=new Map((group.httpRedirects??[]).map(({from,to})=>[from,names(to)]));
     policy.torboxMedia=group.torboxMedia===true;
     const addon=group.manifest?sourceUrl(group.manifest,policy):undefined;
+    const clientHost=group.clientManifestHost;
+    if(clientHost&&(!policy.hosts.has(clientHost)||!["plus.nuvehub.app","debrid.nuvehub.app","deluxe.nuvehub.app","www.primerlatino.com"].includes(clientHost)))throw new Error("Complemento de usuario no permitido.");
     if(addon&&(addon.protocol!=="https:"||!addon.pathname.endsWith("/manifest.json")))
       throw new Error("El complemento debe tener un manifiesto HTTPS.");
     if(!/^[\p{L}\p{N} .+_-]{1,45}$/u.test(group.name??""))
       throw new Error("El proveedor necesita un nombre visible.");
     const profiles=new Set((group.profiles??[]).filter(value=>typeof value==="string"&&profilePattern.test(value)));
-    if((addon||group.allProfiles!==true)&&!profiles.size)throw new Error("Asigna los perfiles autorizados de cada proveedor.");
-    return {name:group.name,policy,addon,profiles,allProfiles:!addon&&group.allProfiles===true,
+    if(!clientHost&&(addon||group.allProfiles!==true)&&!profiles.size)throw new Error("Asigna los perfiles autorizados de cada proveedor.");
+    return {name:group.name,policy,addon,clientHost,profiles,allProfiles:!addon&&group.allProfiles===true,
       headers:authorizedHeaders(group.headers),items:group.items??{}};
   });
   if(raw.accessHash!==undefined&&(typeof raw.accessHash!=="string"||!hashPattern.test(raw.accessHash)))
@@ -345,7 +347,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
         lookups++;
         try{
           const token=/^Bearer ([a-f0-9]{48})$/.exec(String(req.headers.authorization??""))?.[1]??"";
-          const query=JSON.parse(await readBounded(req,4096).catch(()=>{throw new MediaError("SOLICITUD_INVALIDA",400);}));
+          const query=JSON.parse(await readBounded(req,32768).catch(()=>{throw new MediaError("SOLICITUD_INVALIDA",400);}));
           const {profile,key}=query??{};
           lookupKey=typeof key==="string"&&keyPattern.test(key)?key:undefined;
           if(typeof profile!=="string"||!profilePattern.test(profile)||typeof key!=="string"||(!keyPattern.test(key)&&key!=="live:0"))
@@ -360,8 +362,25 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
           const ids=channel?[channel.id]:[...new Set([query.id,query.tmdb].filter(id=>typeof id==="string"&&stremioPattern.test(id)))];
           const type=channel?.type??(key.startsWith("tv:")?"series":"movie");
           const preferred=typeof query.language==="string"?query.language.toLowerCase().slice(0,12):"";
-          const groups=config.sources.filter(group=>(group.allProfiles||group.profiles.has(profile))&&
-            (!channel||group.name.toLowerCase()===channel.provider.replace(/ · TV$/i,"").toLowerCase()));
+          const personal=Array.isArray(query.providers)?query.providers.slice(0,4):[];
+          const groups=config.sources.flatMap(group=>{
+            if(channel&&group.name.toLowerCase()!==channel.provider.replace(/ · TV$/i,"").toLowerCase())return [];
+            if(group.clientHost){
+              const entry=personal.find(item=>{
+                try{
+                  const address=new URL(item?.manifest);
+                  return address.protocol==="https:"&&address.hostname===group.clientHost&&
+                    !address.port&&!address.username&&!address.password&&!address.hash&&
+                    address.pathname.endsWith("/manifest.json")&&!address.pathname.includes("/../");
+                }catch{return false;}
+              });
+              if(!entry)return [];
+              try{
+                return [{...group,addon:sourceUrl(entry.manifest,group.policy)}];
+              }catch{return [];}
+            }
+            return group.allProfiles||group.profiles.has(profile)?[group]:[];
+          });
           const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,ids,type,signal,upstream)));
           client.signal.throwIfAborted();
           const sources=[];

@@ -2,7 +2,8 @@ import type {Source} from "@/lib/types";
 
 declare const __LUMA_MEDIA_GATEWAY__:string;
 export type MediaSession={profile:string;token:string};
-type Query={key:string;channel?:{id:string;type:string;provider:string};imdb?:string;tmdbId?:number;type:"movie"|"tv";season?:number;episode?:number;preferredLanguage?:string};
+export type WebMediaProvider={manifest:string};
+type Query={key:string;providers?:WebMediaProvider[];channel?:{id:string;type:string;provider:string};imdb?:string;tmdbId?:number;type:"movie"|"tv";season?:number;episode?:number;preferredLanguage?:string};
 type ManagedEdition={id:string;path:string;name:string;quality?:number;prepare?:boolean};
 type GatewayInvite={origin:string;code:string};
 const pathPattern=/^\/v1\/media\/([a-f0-9]{48})\/index\.m3u8$/;
@@ -117,7 +118,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       ...options,method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json",
         ...(accessCode?{"X-Luma-Access":accessCode}:{})},
       signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
-      body:JSON.stringify({profile:session.profile,key:query.key,channel:query.channel,viewer,id,tmdb,language:query.preferredLanguage}),
+      body:JSON.stringify({profile:session.profile,key:query.key,channel:query.channel,providers:query.providers,viewer,id,tmdb,language:query.preferredLanguage}),
     }).catch(error=>{
       signal.throwIfAborted();
       if(error instanceof DOMException&&error.name==="TimeoutError")

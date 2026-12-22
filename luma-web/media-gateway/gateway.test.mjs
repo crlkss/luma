@@ -217,3 +217,26 @@ test("convertir HLS MPEG-2 a H.264/AAC y entregar el rango solicitado de un segm
     });
   }finally{await rm(workspace,{recursive:true,force:true,maxRetries:5,retryDelay:150});}
 });
+test("users supply only an approved manifest for their own authenticated request",async()=>{
+  const config=loadConfig({origins:[webOrigin],sources:[{name:"Nuve+",clientManifestHost:"plus.nuvehub.app",
+    hosts:["plus.nuvehub.app","media.example.org"]}]});
+  const requests=[];
+  const upstream=async url=>{
+    requests.push(url);
+    return {url:new URL(url),headers:{},status:200,stream:Readable.from([Buffer.from(JSON.stringify({streams:[{url:upstreamVideo}]}))])};
+  };
+  await withServer(config,upstream,async base=>{
+    const resolve=(providers,secret=token)=>fetch(base+"/v1/resolve",{method:"POST",
+      headers:{Origin:webOrigin,Authorization:"Bearer "+secret,"Content-Type":"application/json"},
+      body:JSON.stringify({profile,key:"movie:33",id:"tt1234567",providers})});
+    assert.equal((await resolve([{manifest:"https://plus.nuvehub.app/my-account/manifest.json"}],"bad")).status,401);
+    assert.equal((await(await resolve([{manifest:"https://evil.example/manifest.json"}])).json()).sources.length,0);
+    assert.equal(requests.length,0);
+    const result=await(await resolve([{manifest:"https://plus.nuvehub.app/my-account/manifest.json"}])).json();
+    assert.equal(result.sources.length,1);
+    assert.equal(requests.length,1);
+    assert.match(requests[0],/^https:\/\/plus\.nuvehub\.app\/my-account\/stream\/movie\/tt1234567\.json$/);
+    assert.doesNotMatch(JSON.stringify(result),/my-account/);
+    assert.equal((await(await resolve([])).json()).sources.length,0);
+  });
+});
