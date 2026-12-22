@@ -87,14 +87,14 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
 
   async function checkConnection(signal:AbortSignal){
     const gateway=await gatewayEndpoint(signal);
-    if(!gateway)throw Error("PROXY-CONFIG · Falta el enlace privado de Luma.");
+    if(!gateway)throw Error("PROXY-CONFIG · El servidor de reproducción aún no está configurado.");
     try{
       const response=await fetcher(gateway+"/health",{...options,signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});
       if(!response.ok||!(await response.json()).ready)throw Error("Sin respuesta");
       return gateway;
     }catch{
       signal.throwIfAborted();
-      throw Error("PROXY-RED · No se pudo conectar al proxy. Comprueba que estás en la misma Wi-Fi y que Safari confía en el certificado.");
+      throw Error("PROXY-RED · No se pudo conectar al proxy. Comprueba tu conexión a Internet e inténtalo de nuevo.");
     }
   }
   async function importInvite(link:string,signal:AbortSignal){
@@ -108,7 +108,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
   }
   async function managedSources(query:Query,session:MediaSession,signal:AbortSignal){
     const gateway=await gatewayEndpoint(signal);
-    if(!gateway)throw Error("PROXY-CONFIG · Abre el enlace privado de Luma en este navegador para conectar tu proxy.");
+    if(!gateway)throw Error("PROXY-CONFIG · El servidor de reproducción aún no está configurado.");
     const suffix=query.type==="movie"?"":query.season!==undefined&&query.episode!==undefined?
       `:${query.season}:${query.episode}`:undefined;
     const imdb=query.imdb&&/^tt\d{7,12}$/.test(query.imdb)?query.imdb:undefined;
@@ -123,7 +123,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       signal.throwIfAborted();
       if(error instanceof DOMException&&error.name==="TimeoutError")
         throw Error("PROXY-TIEMPO · El proxy no respondió a tiempo al buscar las fuentes.");
-      throw Error("PROXY-RED · Este dispositivo no pudo conectar con el proxy por HTTPS. Comprueba la red y el certificado.");
+      throw Error("PROXY-RED · Este dispositivo no pudo conectar con el proxy por HTTPS. Comprueba tu conexión a Internet e inténtalo más tarde.");
     });
     if(!response.ok){
       const {code}=await response.json().catch(()=>({}));
