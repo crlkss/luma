@@ -38,7 +38,10 @@ export default function SettingsModal({close,settingsTab,setSettingsTab,sources,
           <div className="settings-scroll" ref={settingsBody}>
           <section className="settings-section" id="settings-general" hidden={settingsTab!=="general"}>
           {!television && !web && <LumaReleaseSetting release={releaseNotice.release} show={showReleaseNotice} update={lumaUpdate}/>}
-          {web&&<p className="web-capabilities">En iPhone y iPad, abre Compartir en Safari y toca «Añadir a pantalla de inicio».</p>}
+          {web&&<div className="web-connection-setting">
+            <div><strong>Conexión de reproducción</strong><p>Comprueba el proxy o vincula otra vez esta instalación de Luma.</p></div>
+            <button className="secondary" onClick={()=>window.dispatchEvent(new CustomEvent("luma:connection-error",{detail:"Comprueba la conexión de esta instalación."}))}><Link2 size={16}/> Comprobar</button>
+          </div>}
           <h3>Experiencia</h3>
           <section className="prisma-appearance" aria-labelledby="prisma-appearance-heading">
             <div>

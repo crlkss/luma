@@ -54,6 +54,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
   let accessCode:string|undefined;
   let discovery:Promise<string|undefined>|undefined;
   let retryAfter=0;
+  let enteredInvite:GatewayInvite|undefined;
   const options={credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"strict-origin"} as const;
 
   async function gatewayEndpoint(signal:AbortSignal){
@@ -67,7 +68,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       if(!response.ok||!response.headers.get("content-type")?.startsWith("application/json"))return;
       const config=await response.json();
       if(config?.inviteHash){
-        const candidate=readInvite();
+        const candidate=enteredInvite??readInvite();
         if(!candidate||!await matchesInvite(candidate,config.inviteHash))return;
         endpoint=candidate.origin;
         accessCode=candidate.code;
@@ -83,6 +84,27 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     return origin;
   }
 
+  async function checkConnection(signal:AbortSignal){
+    const gateway=await gatewayEndpoint(signal);
+    if(!gateway)throw Error("PROXY-CONFIG · Falta el enlace privado de Luma.");
+    try{
+      const response=await fetcher(gateway+"/health",{...options,signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});
+      if(!response.ok||!(await response.json()).ready)throw Error("Sin respuesta");
+      return gateway;
+    }catch{
+      signal.throwIfAborted();
+      throw Error("PROXY-RED · No se pudo conectar al proxy. Comprueba que estás en la misma Wi-Fi y que Safari confía en el certificado.");
+    }
+  }
+  async function importInvite(link:string,signal:AbortSignal){
+    const url=new URL(link);
+    if(url.origin!==appBase?.origin||url.pathname!==appBase.pathname)throw Error("Usa el enlace privado de esta instalación de Luma.");
+    const params=new URLSearchParams(url.hash.slice(1));
+    const invite=validInvite(params.get("origen"),params.get("proxy"));
+    if(!invite)throw Error("El enlace privado está incompleto.");
+    enteredInvite=invite;endpoint=undefined;accessCode=undefined;retryAfter=0;discovery=undefined;
+    return checkConnection(signal);
+  }
   async function managedSources(query:Query,session:MediaSession,signal:AbortSignal){
     const gateway=await gatewayEndpoint(signal);
     if(!gateway)throw Error("PROXY-CONFIG · Abre el enlace privado de Luma en este navegador para conectar tu proxy.");
@@ -183,7 +205,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
   }
 
-  return {managedSources,prepareGatewaySource,connect:gatewayEndpoint};
+  return {managedSources,prepareGatewaySource,connect:gatewayEndpoint,checkConnection,importInvite};
 }
 
 const failures:Record<string,string>={
@@ -203,7 +225,7 @@ const failures:Record<string,string>={
 const webGateway=mediaGatewayClient((...args)=>fetch(...args),
   typeof window==="undefined"?undefined:new URL(import.meta.env.BASE_URL,window.location.href),
   typeof __LUMA_MEDIA_GATEWAY__==="string"?__LUMA_MEDIA_GATEWAY__:undefined);
-export const {managedSources,prepareGatewaySource}=webGateway;
+export const {managedSources,prepareGatewaySource,checkConnection,importInvite,connect:connectionOrigin}=webGateway;
 
 export function activateGatewayInvite(){
   if(new URLSearchParams(location.hash.slice(1)).has("proxy"))

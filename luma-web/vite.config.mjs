@@ -15,7 +15,7 @@ const base = process.env.LUMA_WEB_BASE || "/luma/";
 export default defineConfig({
   root, base,
   publicDir: path.join(shared, "public"),
-  resolve: {alias: {"@": shared,react:path.join(shared,"node_modules/react"),"react-dom":path.join(shared,"node_modules/react-dom")}, dedupe: ["react", "react-dom"]},
+  resolve: {alias: {"@": shared,react:path.join(shared,"node_modules/react"),"react-dom":path.join(shared,"node_modules/react-dom"),"lucide-react":path.join(shared,"node_modules/lucide-react")}, dedupe: ["react", "react-dom"]},
   esbuild: {jsx: "automatic"},
   css: {postcss: {plugins: []}},
   define: {"process.env.NEXT_PUBLIC_LUMA_GIPHY_KEY": "undefined",

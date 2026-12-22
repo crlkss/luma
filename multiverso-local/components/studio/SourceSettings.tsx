@@ -109,7 +109,7 @@ export default function SourceSettings({web,providers,nuve,sourceFilter,setSourc
           <div className="settings-sources-header"><h3>Conectores</h3>
             <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar conectores" placeholder="Filtrar conectores" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
           </div>
-          {web&&<p className="web-capabilities">Pega el enlace de Stremio de tu proveedor. Luma consulta los complementos activos al buscar fuentes. La reproducción web necesita enlaces directos HTTPS.</p>}
+          {web&&<p className="web-capabilities">Luma Web reproduce mediante los proveedores autorizados en el proxy. Si cambias de instalación, comprueba su conexión en Ajustes.</p>}
           <p className="muted">Ajusta la prioridad de cada fuente. Un número mayor favorece las fuentes comparables con buena respuesta.</p>
           {nuve&&<div className="tv-nuve-setting">
             <div><strong>Nuve+</strong><small>{nuve.enabled&&nuve.url?"Activo":nuve.url?"En pausa":"Sin conectar"}</small></div>

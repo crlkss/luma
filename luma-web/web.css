@@ -227,3 +227,46 @@
 }
 .luma-web .cinema-player .player-error:has(.web-mkv-file){z-index:4}
 .luma-web .web-mkv-file button{pointer-events:auto;margin-top:12px}
+.luma-web .luma-connection-dialog {
+  box-sizing:border-box; position:fixed; width:min(420px,calc(100% - 32px)); max-height:calc(100dvh - var(--luma-safe-top) - var(--luma-safe-bottom) - 24px);
+  margin:auto; padding:24px; border:1px solid #ffffff26; border-radius:24px; color:#f4f4f5; background:#151516; box-shadow:0 24px 80px #0009;
+}
+.luma-web .luma-connection-dialog::backdrop { background:#000b; }
+.luma-connection-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
+.luma-connection-symbol,.luma-connection-top button { display:grid; place-items:center; width:48px; height:48px; border-radius:16px; background:#28282a; color:#f4f4f5; border:0; }
+.luma-connection-top button { width:44px; height:44px; border-radius:50%; background:transparent; }
+.luma-connection-dialog h2 { font-size:clamp(22px,6vw,27px); line-height:1.2; margin:0 0 10px; letter-spacing:-.035em; }
+.luma-connection-dialog p { line-height:1.55; color:#c4c4c7; font-size:14px; overflow-wrap:anywhere; margin:0 0 18px; }
+.luma-connection-dialog label { display:block; font-weight:600; font-size:13px; margin-bottom:8px; }
+.luma-connection-input { display:flex; align-items:center; gap:10px; padding:0 12px; min-height:48px; border:1px solid #ffffff24; border-radius:12px; background:#0e0e0f; }
+.luma-connection-input input { min-width:0; width:100%; font-size:16px; padding:12px 0; background:transparent; color:#fff; border:0; }
+.luma-connection-input:focus-within { border-color:#ccc; }
+.luma-connection-primary { display:flex; justify-content:center; align-items:center; gap:9px; width:100%; min-height:48px; padding:10px; margin:14px 0; border:0; border-radius:12px; background:#eee; color:#141414; font-weight:700; transition:transform .15s ease; }
+.luma-connection-primary:active { transform:scale(.98); }
+.luma-connection-primary:disabled { opacity:.55; }
+.luma-connection-dialog .luma-connection-note { font-size:12px; color:#aaa; margin:0; }
+.luma-connection-dialog a { display:flex; align-items:center; gap:6px; color:#ddd; font-size:13px; min-height:44px; }
+@media(prefers-reduced-motion:no-preference){.luma-connection-dialog[open]{animation:luma-connect-enter .22s ease-out}.luma-connection-spinning{animation:luma-connect-spin 1s linear infinite}}
+@keyframes luma-connect-enter { from{opacity:0;transform:translateY(8px) scale(.98)} to{opacity:1;transform:none} }
+@keyframes luma-connect-spin { to{transform:rotate(360deg)} }
+.luma-web :is(button,a,input,select,textarea):focus-visible { outline:2px solid #d5d5d5; outline-offset:3px; }
+@media(pointer:coarse){
+ .luma-web .prisma-app .home-continue .continue-card .continue-actions>button { min-height:44px; }
+ .luma-web .prisma-app .prisma-nav .touch-nav-links button { transition:scale .13s ease,background-color .16s ease; }
+ .luma-web .prisma-app .prisma-nav .touch-nav-links button:active { scale:.93; }
+}
+@media(prefers-reduced-motion:reduce){
+ .luma-web .luma-connection-dialog,.luma-web .luma-connection-primary,.luma-web .prisma-app .prisma-nav .touch-nav-links button { animation:none;transition:none; }
+}
+.luma-web .web-connection-setting { display:flex; align-items:center; justify-content:space-between; gap:14px; border:1px solid #ffffff18; background:#171719; border-radius:14px; padding:14px; margin:12px 0; }
+.luma-web .web-connection-setting strong { font-size:14px; }
+.luma-web .web-connection-setting p { color:#b9b9be; font-size:12px; line-height:1.45; margin:4px 0 0; }
+.luma-web .web-connection-setting button { flex-shrink:0; min-height:44px; }
+@media(max-width:450px){.luma-web .web-connection-setting{align-items:stretch; flex-direction:column;}.luma-web .web-connection-setting button{justify-content:center;}}
+@media(pointer:coarse),(max-width:700px){
+ .luma-web .prisma-spotlight-actions button { min-height:44px; }
+ .luma-web .prisma-shelf h2 { font-size:clamp(18px,4.8vw,24px); letter-spacing:-.025em; }
+ .luma-web .prisma-shelf h2>button { min-height:40px; text-align:left; }
+ .luma-web .prisma-spotlight-overview { text-wrap:pretty; }
+ .luma-web .profile-picker-initial input,.luma-web dialog.modal input:not([type=range]) { font-size:16px; }
+}

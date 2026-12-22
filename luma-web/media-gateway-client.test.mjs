@@ -88,3 +88,18 @@ test("a blocked HTTPS request identifies the proxy connection in the playback di
   const client=mediaGatewayClient(async()=>{throw new TypeError("Load failed");},app,gateway);
   await assert.rejects(client.managedSources(query,session,signal),/PROXY-RED/);
 });
+test("private invitation can be pasted in the installed app and verified without transmitting credentials",async()=>{
+  const code="c".repeat(48),inviteHash=createHash("sha256").update(code+"\n"+gateway).digest("hex");
+  const calls=[];
+  const client=mediaGatewayClient(async (url,options)=>{
+    calls.push(String(url));
+    assert.equal(options.headers,undefined);
+    if(String(url)===app.href+"media-gateway.json")return Response.json({inviteHash});
+    assert.equal(String(url),gateway+"/health");
+    return Response.json({ready:true});
+  },app,undefined,()=>undefined,()=>{});
+  const link=app.href+"#"+new URLSearchParams({origen:gateway,proxy:code});
+  assert.equal(await client.importInvite(link,signal),gateway);
+  assert.deepEqual(calls,[app.href+"media-gateway.json",gateway+"/health"]);
+  await assert.rejects(client.importInvite("https://wrong.example/#proxy="+code,signal),/enlace privado/);
+});

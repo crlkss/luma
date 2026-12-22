@@ -180,7 +180,11 @@ export function browserSources(fetcher:typeof fetch) {
   }
   async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
     signal:AbortSignal,session?:MediaSession) {
-    const empty=(message:string)=>({sources:[] as Source[],errors:[{provider:"Proxy de Luma",message}],done:true});
+    const empty=(message:string)=>{
+      if(typeof window!=="undefined"&&/^PROXY-(?:CONFIG|RED|PERFIL|INVITACI)/.test(message))
+        window.dispatchEvent(new CustomEvent("luma:connection-error",{detail:message}));
+      return {sources:[] as Source[],errors:[{provider:"Proxy de Luma",message}],done:true};
+    };
     if(!session)return empty("PROXY-PERFIL · Abre un perfil sincronizado para reproducir.");
     const catalogId=Number(query.key.split(":")[1]);
     const tmdbId=query.tmdbId??catalogId;

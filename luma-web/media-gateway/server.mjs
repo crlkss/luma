@@ -315,6 +315,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
     res.setHeader("X-Content-Type-Options","nosniff");
     res.setHeader("Referrer-Policy","no-referrer");
     const origin=req.headers.origin;
+    if(req.url==="/health"||req.method==="OPTIONS")console.info(JSON.stringify({event:"web-connection",route:req.url==="/health"?"health":"preflight",origin:origin&&config.origins.has(origin)?"allowed":origin?"denied":"navigation"}));
     if(origin&&config.origins.has(origin)){
       res.setHeader("Access-Control-Allow-Origin",origin);
       res.setHeader("Vary","Origin");
