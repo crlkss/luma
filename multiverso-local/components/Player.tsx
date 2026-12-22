@@ -282,7 +282,7 @@ export default function Player({
         host.current.appendChild(element);video.current=element;
         const src=localUrl||source.url;
         const path=new URL(src,location.href).pathname.toLowerCase();
-        const preparingGateway=source.webPlayback==="compat-hls"&&!localUrl;
+        const preparingGateway=(source.webPlayback==="compat-hls"||source.webPlayback==="compat-hybrid")&&!localUrl;
         pendingGatewayResume.current=preparingGateway&&resumeRef.current>0?resumeRef.current:null;
         const nativeHls=lumaWeb&&!!element.canPlayType("application/vnd.apple.mpegurl");
         const userAgent=navigator.userAgent;

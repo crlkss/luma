@@ -1,0 +1,52 @@
+{
+  "origins": [
+    "https://crlkss.github.io"
+  ],
+  "workspace": "/work",
+  "maxFileMiB": 16384,
+  "maxOutputMiB": 640,
+  "sources": [
+    {
+      "name": "Nuve+",
+      "clientManifestHost": "plus.nuvehub.app",
+      "hosts": [
+        "plus.nuvehub.app",
+        "cdn2.latinostreams.xyz",
+        "cdn3.latinostreams.xyz"
+      ]
+    },
+    {
+      "name": "Nuve Debrid",
+      "clientManifestHost": "debrid.nuvehub.app",
+      "hosts": [
+        "debrid.nuvehub.app"
+      ],
+      "torboxMedia": true
+    },
+    {
+      "name": "Nuve Deluxe",
+      "clientManifestHost": "deluxe.nuvehub.app",
+      "hosts": [
+        "deluxe.nuvehub.app",
+        "line.nuvepelis.online"
+      ]
+    },
+    {
+      "name": "Primer Latino",
+      "clientManifestHost": "www.primerlatino.com",
+      "hosts": [
+        "www.primerlatino.com",
+        "v1.plcloud.co"
+      ],
+      "upgradeHttp": [
+        "www.primerlatino.com",
+        "v1.plcloud.co"
+      ]
+    }
+  ],
+  "maxSpoolMiB": 256,
+  "maxStored": 1,
+  "maxConversions": 1,
+  "threads": 1,
+  "clientRemux": true
+}

@@ -240,3 +240,22 @@ test("users supply only an approved manifest for their own authenticated request
     assert.equal((await(await resolve([])).json()).sources.length,0);
   });
 });
+test("hybrid proxy relays only a bounded range from an authorized session",async()=>{
+  const config=loadConfig({origins:[webOrigin],clientRemux:true,sources:[{name:"Example",profiles:[profile],
+    hosts:["media.example.org"],items:{"movie:33":[{url:upstreamVideo,mode:"file"}]}}]});
+  const upstream=async(url,policy,options)=>{
+    assert.equal(options.range,"bytes=0-1");
+    return {url:new URL(url),headers:{"content-range":"bytes 0-1/10000000","content-length":"2"},status:206,stream:Readable.from([Buffer.from([1,2])])};
+  };
+  await withServer(config,upstream,async base=>{
+    const {sources:[source]}=await(await resolveSource(base,"movie:33")).json();
+    assert.equal(source.clientRemux,true);
+    const raw=base+source.path.replace("index.m3u8","raw");
+    const r=await fetch(raw,{headers:{Range:"bytes=0-1"}});
+    assert.equal(r.status,206);
+    assert.equal(r.headers.get("content-range"),"bytes 0-1/10000000");
+    assert.deepEqual(new Uint8Array(await r.arrayBuffer()),Uint8Array.from([1,2]));
+    assert.equal((await fetch(raw,{headers:{Range:"bytes=0-9999999"}})).status,416);
+    assert.equal((await fetch(raw)).status,416);
+  });
+});

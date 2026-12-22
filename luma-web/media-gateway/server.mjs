@@ -63,7 +63,11 @@ export function loadConfig(raw){
     accessHash:raw.accessHash?Buffer.from(raw.accessHash,"hex"):undefined,
     maxFileBytes:Math.max(64,Math.min(32768,Number(raw.maxFileMiB)||2048))*mib,
     maxOutputBytes:Math.max(64,Math.min(16384,Number(raw.maxOutputMiB)||2048))*mib,
-    threads:2};
+    threads:Math.max(1,Math.min(2,Number(raw.threads)||2)),
+    maxConversions:Math.max(1,Math.min(2,Number(raw.maxConversions)||2)),
+    maxStored:Math.max(1,Math.min(3,Number(raw.maxStored)||3)),
+    maxSpoolBytes:Math.max(16,Math.min(32768,Number(raw.maxSpoolMiB)||Number(raw.maxFileMiB)||2048))*mib,
+    clientRemux:raw.clientRemux===true};
 }
 
 export async function verifyProfile(profile,token,signal){
@@ -254,14 +258,14 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(!sessions.has(session.id))throw new MediaError("SESION_NO_DISPONIBLE",404);
       if(session.job)return;
     }
-    if(running>=2)throw new MediaError("SERVICIO_OCUPADO",503);
+    if(running>=config.maxConversions)throw new MediaError("SERVICIO_OCUPADO",503);
     const stored=[...sessions.values()].filter(s=>s.folder||s.job);
-    if(stored.length>=3){
+    if(stored.length>=config.maxStored){
       const expired=stored.filter(s=>s.ended&&!s.readers&&Date.now()-s.touched>45_000).sort((a,b)=>a.touched-b.touched)[0];
       if(!expired)throw new MediaError("SERVICIO_OCUPADO",503);
       await discard(expired);
       if(session.job)return;
-      if(running>=2||[...sessions.values()].filter(s=>s.folder||s.job).length>=3)
+      if(running>=config.maxConversions||[...sessions.values()].filter(s=>s.folder||s.job).length>=config.maxStored)
         throw new MediaError("SERVICIO_OCUPADO",503);
     }
     // The global limit also bounds switches and simultaneous devices on one profile.
@@ -402,7 +406,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
             const viewer=typeof query.viewer==="string"&&profilePattern.test(query.viewer)?query.viewer:undefined;
             const lease=createSession(profile,source,group.policy,preferred,viewer);
             sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
-              quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls"});
+              quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls",clientRemux:config.clientRemux&&source.mode!=="hls"});
           }
           console.info(JSON.stringify({event:"resolve",key:lookupKey??"live",ms:Date.now()-started,providers:groups.map((group,index)=>({name:group.name,count:feeds[index].status==="fulfilled"?feeds[index].value.length:null})),count:sources.length}));
           json(res,200,{sources,unavailable:feeds.filter(feed=>feed.status==="rejected").length});
@@ -431,6 +435,16 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(active>=96||session.readers>=12)throw new MediaError("SERVICIO_OCUPADO",503);
       active++;session.readers++;reading=true;session.touched=Date.now();
       const signal=AbortSignal.any([client.signal,AbortSignal.timeout(40_000)]);
+      if(name==="raw"&&config.clientRemux&&session.source.mode!=="hls"){
+        const range=clientRange(req);
+        const match=range&&/^bytes=(\d+)-(\d+)$/.exec(range);
+        if(!match||Number(match[2])-Number(match[1])+1>4*mib||Number(match[2])<Number(match[1]))
+          throw new MediaError("RANGO_INVALIDO",416);
+        const reply=await upstream(session.source.url,session.policy,{headers:session.source.headers,range,signal});
+        if(reply.status!==206){reply.stream.destroy();throw new MediaError("RANGO_SIN_SOPORTE",416);}
+        await relaySegment(req,res,reply,range,signal);
+        return;
+      }
       if(session.source.mode!=="hls"||session.job&&!session.relayHls){
         if(!localAsset.test(name)||!session.output)throw new MediaError("SEGMENTO_NO_DISPONIBLE",404);
         await fileAsset(req,res,join(session.output,name),name,signal);

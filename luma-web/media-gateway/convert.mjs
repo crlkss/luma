@@ -141,7 +141,7 @@ export async function prepareFile(session,config,upstream=openUpstream){
         stream:Readable.from(replay(true))});
     }else{
       // For example, MP4 files whose index sits at the end must stay seekable.
-      await pipeline(Readable.from(replay(false)),sizeLimit(config.maxFileBytes-buffered),
+      await pipeline(Readable.from(replay(false)),sizeLimit(Math.min(config.maxFileBytes,config.maxSpoolBytes)-buffered),
         createWriteStream(input,{flags:"a",mode:0o600}),{signal});
       await encode(input,session.output,signal,options);
     }

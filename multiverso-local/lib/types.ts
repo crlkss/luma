@@ -56,7 +56,7 @@ export type EpisodeNumbering = {
 };
 export type Source = {
   http?: import("./http-source.cjs").HttpSource;
-  webPlayback?: "matroska" | "probe-matroska" | "compat-hls";
+  webPlayback?: "matroska" | "probe-matroska" | "compat-hls"|"compat-hybrid";
   webUrlUpgraded?: boolean;
   webRequestHeaders?: Record<string,string>;
   episodeNumbering?: EpisodeNumbering;

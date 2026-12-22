@@ -4,7 +4,7 @@ declare const __LUMA_MEDIA_GATEWAY__:string;
 export type MediaSession={profile:string;token:string};
 export type WebMediaProvider={manifest:string};
 type Query={key:string;providers?:WebMediaProvider[];channel?:{id:string;type:string;provider:string};imdb?:string;tmdbId?:number;type:"movie"|"tv";season?:number;episode?:number;preferredLanguage?:string};
-type ManagedEdition={id:string;path:string;name:string;quality?:number;prepare?:boolean};
+type ManagedEdition={id:string;path:string;name:string;quality?:number;prepare?:boolean;clientRemux?:boolean};
 type GatewayInvite={origin:string;code:string};
 const pathPattern=/^\/v1\/media\/([a-f0-9]{48})\/index\.m3u8$/;
 const invitePattern=/^[a-f0-9]{48}$/;
@@ -137,7 +137,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         pathPattern.exec(item.path)?.[1]!==item.id)return [];
       return [{id:"compat:"+item.id,name:item.name+" · Compatible",url:gateway+item.path,
         kind:"hls",quality:item.quality,provider:item.name,providerId:"luma-media-gateway",
-        priority:item.prepare?4:6,availability:"direct",webPlayback:"compat-hls"} satisfies Source];
+        priority:item.prepare?4:6,availability:"direct",webPlayback:item.clientRemux?"compat-hybrid":"compat-hls"} satisfies Source];
     });
     return {sources,unavailable:Number(body?.unavailable)||0};
   }
