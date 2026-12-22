@@ -708,7 +708,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         result={sources:candidates,errors:[]};
       }
       if(requestVersion!==resolveVersion.current)return;
-      if ((!web&&pickedEpisode||playing) && !result.sources.length && !candidates.length) throw new Error("No hay fuentes disponibles para este episodio.");
+      if ((!web&&pickedEpisode||playing) && !result.sources.length && !candidates.length) throw new Error(result.errors[0]?.message||"No hay fuentes disponibles para este episodio.");
       if(earlyStarted&&!result.sources.length)result={...result,sources:candidates};
       setPlayKey(key);
       setSourceErrors(
@@ -719,7 +719,8 @@ export default function Studio({web=false}:{web?:boolean}={}) {
           {...prev,sources:mergeDiscoveredSources(prev.sources,result.sources,web),sourcesPending:false}:
           {media:playbackMedia,sources:result.sources,key,restart,startAt});
       else {
-        if(android)notify(result.errors.length?"No se pudo conectar con las fuentes de este título.":"No se encontraron fuentes para reproducir este título.");
+        if(web)notify(result.errors[0]?.message||"El proxy no encontró vídeo para este título.");
+        else if(android)notify(result.errors.length?"No se pudo conectar con las fuentes de este título.":"No se encontraron fuentes para reproducir este título.");
         if (!selected) await open(m);
         setPlayKey(key);
         setSourceErrors(

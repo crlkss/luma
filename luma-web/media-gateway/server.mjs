@@ -326,7 +326,8 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
     }else if(origin){json(res,403,{code:"ORIGEN_WEB_NO_AUTORIZADO"});return;}
     const client=new AbortController();
     res.on("close",()=>client.abort());
-    let session,reading=false;
+    let session,reading=false,lookupKey;
+    const started=Date.now();
     try{
       if(!req.url?.startsWith("/")||req.url.length>1024)throw new MediaError("RUTA_INVALIDA",400);
       const url=new URL(req.url,"http://local.invalid");
@@ -345,9 +346,10 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
           const token=/^Bearer ([a-f0-9]{48})$/.exec(String(req.headers.authorization??""))?.[1]??"";
           const query=JSON.parse(await readBounded(req,4096).catch(()=>{throw new MediaError("SOLICITUD_INVALIDA",400);}));
           const {profile,key}=query??{};
+          lookupKey=typeof key==="string"&&keyPattern.test(key)?key:undefined;
           if(typeof profile!=="string"||!profilePattern.test(profile)||typeof key!=="string"||(!keyPattern.test(key)&&key!=="live:0"))
             throw new MediaError("SOLICITUD_INVALIDA",400);
-          const signal=AbortSignal.any([client.signal,AbortSignal.timeout(7000)]);
+          const signal=AbortSignal.any([client.signal,AbortSignal.timeout(12_000)]);
           if(!token||!await checkProfile(profile,token,signal))throw new MediaError("PERFIL_REQUERIDO",401);
           if(!allowed("profile:"+profile,20))throw new MediaError("LIMITE_DE_CONSULTAS",429);
           const channel=key==="live:0"?query.channel:undefined;
@@ -382,6 +384,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
             sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
               quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls"});
           }
+          console.info(JSON.stringify({event:"resolve",key:lookupKey??"live",ms:Date.now()-started,providers:groups.map((group,index)=>({name:group.name,count:feeds[index].status==="fulfilled"?feeds[index].value.length:null})),count:sources.length}));
           json(res,200,{sources,unavailable:feeds.filter(feed=>feed.status==="rejected").length});
         }catch(error){
           if(error instanceof SyntaxError)throw new MediaError("SOLICITUD_INVALIDA",400);
@@ -426,6 +429,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
         res.end(req.method==="HEAD"?undefined:data);
       }else await relaySegment(req,res,reply,range,signal);
     }catch(error){
+      if(req.url==="/v1/resolve"||req.url?.endsWith("/prepare"))console.info(JSON.stringify({event:req.url==="/v1/resolve"?"resolve-error":"prepare-error",key:lookupKey,provider:session?.source.provider,code:error instanceof MediaError?error.message:"SERVICIO_MULTIMEDIA_NO_DISPONIBLE",ms:Date.now()-started}));
       if(res.headersSent){res.destroy();return;}
       if(!client.signal.aborted)json(res,error instanceof MediaError?error.status:502,
         {code:error instanceof MediaError?error.message:"SERVICIO_MULTIMEDIA_NO_DISPONIBLE"});

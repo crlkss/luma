@@ -76,7 +76,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       return endpoint;
     }).catch(()=>undefined).finally(()=>{
       discovery=undefined;
-      retryAfter=Date.now()+30_000;
+      retryAfter=endpoint?0:Date.now()+1000;
     });
     const origin=await discovery;
     signal.throwIfAborted();
@@ -94,7 +94,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     const response=await fetcher(gateway+"/v1/resolve",{
       ...options,method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json",
         ...(accessCode?{"X-Luma-Access":accessCode}:{})},
-      signal:AbortSignal.any([signal,AbortSignal.timeout(8_500)]),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
       body:JSON.stringify({profile:session.profile,key:query.key,channel:query.channel,viewer,id,tmdb,language:query.preferredLanguage}),
     }).catch(error=>{
       signal.throwIfAborted();
