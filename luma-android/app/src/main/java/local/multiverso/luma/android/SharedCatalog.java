@@ -57,6 +57,11 @@ final class SharedCatalog {
         var filters=new java.util.LinkedHashMap<String,String>();
         filters.put("page",Integer.toString(page));
         filters.put("sort_by","popularity.desc");
+        filters.put(type.equals("tv")?"first_air_date.lte":"primary_release_date.lte",java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString());
+        if(type.equals("tv")){
+            if(!java.util.Set.of("Anime","K-dramas","Telenovela").contains(facet))
+                filters.put("with_origin_country","US|CA|MX|AR|BR|CL|CO|PE|UY|EC|GB|IE|FR|DE|ES|PT|IT|NL|BE|AU|NZ|DK|SE|NO|FI|PL|CZ|GR|IS|CH|AT");
+        }
         if(mexicoOnly){
             filters.put("watch_region",REGION);
             filters.put(type.equals("tv")?"first_air_date.lte":"primary_release_date.lte",
@@ -102,12 +107,12 @@ final class SharedCatalog {
             default -> 0;
         };
         if(genre>0)filters.put("with_genres",Integer.toString(genre));
-        if(facet.equals("Anime"))filters.put("with_original_language","ja");
+        if(facet.equals("Anime")){filters.put("with_original_language","ja");filters.put("vote_count.gte","15");}
         if(facet.equals("K-dramas")){
             filters.put("with_origin_country","KR");
             filters.put("with_original_language","ko");
             filters.put("with_genres","18");
-            filters.put("vote_count.gte","15");
+            filters.put("vote_count.gte","35");
         }
         switch(facet){
             case "Historias reales" -> filters.put("with_keywords","9672");
@@ -125,6 +130,23 @@ final class SharedCatalog {
         if(facet.equals("Mejor valoradas")){
             filters.put("sort_by","vote_average.desc");
             filters.put("vote_count.gte","200");
+        }
+        String company=switch(facet){
+            case "MARVEL" -> "Marvel Studios"; case "PIXAR" -> "Pixar"; case "STAR WARS" -> "Lucasfilm";
+            case "NATIONAL GEOGRAPHIC" -> "National Geographic"; case "Amazon MGM" -> "Amazon MGM Studios";
+            case "HBO" -> "HBO"; case "DC" -> "DC Entertainment"; case "Warner Bros." -> "Warner Bros. Pictures";
+            case "SHOWTIME" -> "Showtime"; case "CBS" -> "CBS Studios"; case "Nickelodeon" -> "Nickelodeon";
+            default -> "";
+        };
+        if(!company.isBlank()){
+            var entries=read("tmdb","search/company",Map.of("query",company),4200,86400000).optJSONArray("results");
+            var ids=new java.util.StringJoiner("|");int count=0;
+            for(int i=0;entries!=null&&i<entries.length()&&count<5;i++){
+                var item=entries.getJSONObject(i);
+                if(item.optString("name").toLowerCase(Locale.ROOT).contains(company.toLowerCase(Locale.ROOT))){ids.add(item.getString("id"));count++;}
+            }
+            if(count==0)return new JSONObject().put("items",new JSONArray()).put("page",page).put("totalPages",1).put("demo",false);
+            filters.put("with_companies",ids.toString());
         }
         JSONObject payload=read("tmdb","discover/"+type,filters,4200,1800000);
         JSONArray data=payload.optJSONArray("results"),items=new JSONArray();

@@ -53,7 +53,7 @@ export function recommendationFamily(media:Media){
 }
 
 function describe(media:Media){
-  const text=normalize((media.overview||"").slice(0,1600));
+  const text=normalize([media.overview||"",...(media.keywords??[])].join(" ").slice(0,2000));
   return {
     family:recommendationFamily(media),
     groups:new Set((media.genres??[]).map(id=>groups[id]??String(id))),
@@ -92,42 +92,46 @@ export function recommendationSignals(progress:Progress[],notes:WatchNote[],watc
   const ratings=new Map(notes.map(note=>[note.key,note.rating]));
   const saved=watchlist.flatMap(media=>titleAliases(media));
   const savedKeys=new Set(saved);
-  const entries=new Map<string,{media:Media;weight:number;negative:number;seen:boolean;episodes:Set<string>}>();
+  const entries=new Map<string,{media:Media;weight:number;negative:number;seen:boolean;episodes:Set<string>;lastActive:number}>();
   const keysByAlias=new Map<string,string>();
   function record(media:Media){
     if(media.id<1||media.live||catalogProgram(media))return;
     const aliases=titleAliases(media);
     const key=aliases.map(alias=>keysByAlias.get(alias)).find(Boolean)??aliases[0];
     let entry=entries.get(key);
-    if(!entry){entry={media,weight:0,negative:0,seen:false,episodes:new Set()};entries.set(key,entry);}
+    if(!entry){entry={media,weight:0,negative:0,seen:false,episodes:new Set(),lastActive:0};entries.set(key,entry);}
     for(const alias of aliases)keysByAlias.set(alias,key);
     if(!entry.media.overview&&media.overview)entry.media=media;
     return entry;
   }
   for(const media of watchlist.slice(0,400)){
     const entry=record(media);
-    if(entry)entry.weight=Math.max(entry.weight,.55);
+    if(entry)entry.weight=Math.max(entry.weight,.24);
   }
   for(const row of [...progress].sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0)).slice(0,650)){
     const entry=record(row.media);
     if(!entry)continue;
     const completion=row.duration>0?Math.max(0,Math.min(1,row.seconds/row.duration)):0;
-    const days=Math.max(0,(now-Date.parse(row.updatedAt))/86_400_000);
-    const freshness=Number.isFinite(days)?.16+.84*Math.exp(-days/45):.3;
+    const timestamp=Date.parse(row.updatedAt);
+    const days=Math.max(0,(now-timestamp)/86_400_000);
+    const freshness=Number.isFinite(days)? .82*Math.exp(-days/8)+.18*Math.exp(-days/42):.03;
     if(row.seconds>=90||completion>=.12)entry.seen=true;
-    if(completion>=.2&&row.seconds>=180){
-      const signal=(.45+1.9*completion+Number(completion>=.8)*.75)*freshness;
+    if(row.seconds>=120&&completion>=.04){
+      if(Number.isFinite(timestamp))entry.lastActive=Math.max(entry.lastActive,timestamp);
+      const signal=(.55+1.6*Math.sqrt(completion)+Number(completion>=.8)*.45)*freshness;
       entry.weight=Math.max(entry.weight,signal);
-      if(days<=60&&row.media.type==="tv"&&completion>=.55)entry.episodes.add(row.key);
+      if(days<=14&&row.media.type==="tv"&&completion>=.55)entry.episodes.add(row.key);
     }
   }
   for(const entry of entries.values()){
-    entry.weight+=Math.min(3,Math.max(0,entry.episodes.size-1))*.12;
+    entry.weight+=Math.min(2,Math.max(0,entry.episodes.size-1))*.12*Math.exp(-Math.max(0,now-entry.lastActive)/86400000/8);
     const rating=titleAliases(entry.media).map(key=>ratings.get(key)).find(value=>typeof value==="number");
     if(typeof rating==="number"&&rating<6){entry.negative=1+(6-rating)*.35;entry.weight=0;}
-    else if(typeof rating==="number"&&rating>=7)entry.weight+=.8+(rating-7)*.52;
+    else if(typeof rating==="number"&&rating>=7)entry.weight+=(.35+(rating-7)*.18)*(.25+.75*Math.exp(-Math.max(0,now-entry.lastActive)/86400000/21));
   }
-  const positive=[...entries.values()].filter(entry=>entry.weight>0).sort((a,b)=>b.weight-a.weight).slice(0,24);
+  const candidates=[...entries.values()].filter(entry=>entry.weight>0).sort((a,b)=>b.weight-a.weight||b.lastActive-a.lastActive);
+  const recent=candidates.filter(entry=>entry.lastActive>now-21*86400000&&entry.weight>=.13);
+  const positive=recent.length?recent.slice(0,10):candidates.slice(0,8);
   const negative=[...entries.values()].filter(entry=>entry.negative>0).sort((a,b)=>b.negative-a.negative).slice(0,14);
   const seen=new Set<string>();
   for(const [alias,key] of keysByAlias){
@@ -213,7 +217,7 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
     const personal=!anchor&&!options.prompt&&positive.length>0;
     const familyWeight=personal?Math.max(0,...positive.filter(seed=>seed.doc.family===doc.family).map(seed=>seed.weight)):0;
     const familyBonus=(doc.family==="kdrama"||doc.family==="anime")?familyWeight*.19:0;
-    if(personal&&!shuffle&&taste<.28&&familyBonus===0)return [];
+    if(personal&&!shuffle&&taste<.21)return [];
     const repeated=recent&&titleAliases(media).some(key=>recent.has(key));
     const score=related*5.1+taste*(shuffle?1.5:query.size?.45:1.4)+familyBonus+queryMatch*2.5+
       (intent.include.length?queryTopics/intent.include.length*2.1:0)+(titleMatch?.46:0)+

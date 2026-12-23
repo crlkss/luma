@@ -281,3 +281,22 @@ test("streaming delivers a fast provider before a slow provider and retains its 
     }finally{release();}
   });
 });
+
+test("catalog relay exposes only public metadata routes to the approved web origin",async()=>{
+  const requests=[];
+  const config=loadConfig({origins:[webOrigin],sources:[]});
+  const server=mediaGateway(config,{catalogFetch:async (url,options)=>{
+    requests.push([String(url),options]);return Response.json({results:[{id:1}],total_pages:8});
+  }});
+  server.listen(0,"127.0.0.1");await once(server,"listening");
+  const base=`http://127.0.0.1:${server.address().port}/v1/catalog`;
+  try{
+    assert.equal((await fetch(base+"?path=discover%2Ftv",{headers:{Origin:"https://evil.example"}})).status,403);
+    assert.equal((await fetch(base+"?path=https%3A%2F%2Fevil.example",{headers:{Origin:webOrigin}})).status,400);
+    assert.equal((await fetch(base+"?path=discover%2Fmovie&token=secret",{headers:{Origin:webOrigin}})).status,400);
+    const response=await fetch(base+"?path=discover%2Ftv&watch_region=MX&page=2",{headers:{Origin:webOrigin}});
+    assert.equal(response.status,200);assert.equal(response.headers.get("access-control-allow-origin"),webOrigin);
+    assert.equal((await response.json()).total_pages,8);assert.equal(requests.length,1);
+    const target=new URL(requests[0][0]);assert.equal(target.hostname,"simmoxdguvnigzulgpbf.supabase.co");assert.equal(target.searchParams.get("source"),"tmdb");assert.equal(target.searchParams.get("page"),"2");assert.equal(requests[0][1].redirect,"error");
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});

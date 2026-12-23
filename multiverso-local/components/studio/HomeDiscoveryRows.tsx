@@ -1,4 +1,6 @@
-import {lazy,Suspense,useMemo,useState} from "react";
+import {lazy,Suspense,useMemo,useState,type ReactNode} from "react";
+import {recommendationSignals} from "@/lib/luma/taste-ranking";
+import {seedFeed} from "@/lib/luma/mexican-recommendations";
 import {homeDiscoveryCategories,type HomeDiscoveryCategory} from "@/lib/home-discovery";
 import {curatedHome} from "@/lib/luma/catalog-programs";
 import {shelfKeys} from "@/lib/luma/shelf-previews";
@@ -8,18 +10,26 @@ import RecommendationShelves from "../RecommendationShelves";
 
 const MexicanDiscovery=lazy(()=>import("../MexicanDiscovery"));
 const tvHighlights=homeDiscoveryCategories.filter(category=>["top-100-movies","top-100-shows","seasonal","true-stories","anime","kdrama"].includes(category.id));
-const tvFeaturedFeeds=new Set(tvHighlights.map(category=>category.type+":"+category.facet));
 type Props={
   television:boolean;ready:boolean;personalized:boolean;
   progress:Progress[];notes:WatchNote[];watchlist:Media[];
   discovery:Record<Media["type"],{items:Media[]}>;continuing:Progress[];
+  leadingRows?:ReactNode;
   onOpen:(media:Media)=>void;
   onBrowse:(category:HomeDiscoveryCategory,shelf:DiscoveryShelf)=>void;
 };
 
-export default function HomeDiscoveryRows({television,ready,personalized,progress,notes,watchlist,discovery,continuing,onOpen,onBrowse}:Props){
+export default function HomeDiscoveryRows({television,ready,personalized,progress,notes,watchlist,discovery,continuing,leadingRows,onOpen,onBrowse}:Props){
   const [recommendations,setRecommendations]=useState<Media[]>([]);
+  const [orderedCategories]=useState(()=>{
+    const preferred=recommendationSignals(progress,notes,watchlist).positive.slice(0,5).map(({media})=>seedFeed(media));
+    const base=television?tvHighlights:homeDiscoveryCategories;
+    const prioritized=preferred.flatMap(feed=>homeDiscoveryCategories.filter(category=>category.type===feed.type&&category.facet===feed.facet));
+    return [...new Map([...prioritized,...base].map(category=>[category.id,category])).values()];
+  });
+  const featuredFeeds=useMemo(()=>new Set(orderedCategories.map(category=>category.type+":"+category.facet)),[orderedCategories]);
   const [collections,setCollections]=useState<Media[]>([]);
+  const [collectionsDone,setCollectionsDone]=useState(false);
   const reserved=useMemo(()=>shelfKeys([
     ...continuing.map(record=>record.media),
     ...discovery.movie.items.filter(curatedHome).slice(0,12),
@@ -30,9 +40,10 @@ export default function HomeDiscoveryRows({television,ready,personalized,progres
   return <>
     {personalized&&<RecommendationShelves progress={progress} notes={notes} watchlist={watchlist}
       excluded={reserved} onPreview={setRecommendations} onOpen={onOpen}/>}
-    {ready&&<DiscoveryShelves categories={television?tvHighlights:undefined} reserved={curated} onPreview={setCollections}
+    {leadingRows}
+    {ready&&<DiscoveryShelves categories={orderedCategories} reserved={curated} onPreview={setCollections} onComplete={setCollectionsDone}
       onOpen={onOpen} onBrowse={onBrowse}/>}
-    {television&&ready&&<Suspense fallback={null}><MexicanDiscovery reserved={tvReserved} featuredFeeds={tvFeaturedFeeds}
+    {ready&&collectionsDone&&<Suspense fallback={null}><MexicanDiscovery reserved={tvReserved} featuredFeeds={featuredFeeds}
       onOpen={onOpen} onBrowse={category=>onBrowse(category,{items:[],page:0,totalPages:1})}/></Suspense>}
   </>;
 }

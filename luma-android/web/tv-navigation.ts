@@ -44,6 +44,17 @@ function candidates(area:ParentNode,include?:(node:HTMLElement)=>boolean):Candid
         (!include||include(node))&&usable(node)?[{node,rect:focusRect(node)}]:[]);
 }
 
+function visibleRailCandidates(rail:HTMLElement):Candidate[] {
+    if(!rail.matches(".prisma-poster-rail")||rail.children.length<24)return candidates(rail);
+    const card=rail.firstElementChild as HTMLElement|null;
+    if(!card)return [];
+    const gap=parseFloat(getComputedStyle(rail).columnGap)||0;
+    const interval=Math.max(1,card.offsetWidth+gap);
+    const first=Math.max(0,Math.floor(rail.scrollLeft/interval)-2);
+    const last=Math.min(rail.children.length,first+Math.ceil(rail.clientWidth/interval)+5);
+    return Array.from({length:last-first},(_,index)=>rail.children[first+index]).flatMap(node=>candidates(node));
+}
+
 function focusRect(node:HTMLElement){
     return (node.matches(railCard)?node.closest("li")??node:node).getBoundingClientRect();
 }
@@ -611,7 +622,7 @@ export function setupTvNavigation() {
                         const candidate={node:remembered,rect:focusRect(remembered)};
                         if(next([candidate],current,direction)){move(remembered);return;}
                     }
-                    const target=next(candidates(rail),current,direction);
+                    const target=next(visibleRailCandidates(rail),current,direction);
                     if(target){move(target);return;}
                 }
             }

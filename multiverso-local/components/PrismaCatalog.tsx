@@ -224,27 +224,25 @@ export function PosterSkeleton({rail=false}:{rail?:boolean}) {
 }
 
 let tvPosterObserver:IntersectionObserver|undefined;
-const tvPosterLoads=new WeakMap<Element,()=>void>();
+const tvPosterLoads=new WeakMap<Element,(visible:boolean)=>void>();
 
 function useTvPoster(television:boolean){
   const ref=useRef<HTMLButtonElement>(null);
   const [ready,setReady]=useState(!television);
   useEffect(()=>{
     const poster=ref.current;
-    if(!television||ready||!poster)return;
+    if(!television||!poster)return;
     if(typeof IntersectionObserver==="undefined"){setReady(true);return;}
     tvPosterObserver??=new IntersectionObserver(entries=>{
       for(const entry of entries){
-        if(!entry.isIntersecting)continue;
-        tvPosterObserver?.unobserve(entry.target);
-        tvPosterLoads.get(entry.target)?.();
-        tvPosterLoads.delete(entry.target);
+        const change=tvPosterLoads.get(entry.target);
+        change?.(entry.isIntersecting||entry.target===document.activeElement);
       }
-    },{rootMargin:"180px 160px"});
-    tvPosterLoads.set(poster,()=>setReady(true));
+    },{rootMargin:"440px 320px"});
+    tvPosterLoads.set(poster,setReady);
     tvPosterObserver.observe(poster);
     return()=>{tvPosterObserver?.unobserve(poster);tvPosterLoads.delete(poster);};
-  },[television,ready]);
+  },[television]);
   return {ref,ready,load:()=>setReady(true)};
 }
 
@@ -275,7 +273,7 @@ function usePosterAction(onOpen:(media:Media)=>void){
 
 type Pagination = {more: boolean; loading: boolean; error?: string; load: () => void};
 
-export function CatalogContinuation({more,loading,error,load,unit="títulos",page,autoTv=false}:Pagination&{unit?:string;page?:number;autoTv?:boolean}){
+export function CatalogContinuation({more,loading,error,load,unit="títulos",page,autoTv=true}:Pagination&{unit?:string;page?:number;autoTv?:boolean}){
   const sentinel=useRef<HTMLDivElement>(null);
   const [manual,setManual]=useState(false);
   const [television,setTelevision]=useState(()=>typeof document!=="undefined"&&document.documentElement.classList.contains("luma-tv"));
@@ -299,7 +297,7 @@ export function CatalogContinuation({more,loading,error,load,unit="títulos",pag
         observer.disconnect();
         next.current();
       }
-    },{rootMargin:television?"0px 0px 180px":"0px 0px 420px"});
+    },{rootMargin:television?"0px 0px 480px":"0px 0px 720px"});
     observer.observe(sentinel.current);
     return()=>observer.disconnect();
   },[more,loading,error,page,television,autoTv]);
@@ -454,10 +452,10 @@ export function CategoryCatalog({category,initial,onOpen,onBack,backLabel="Inici
   </main>;
 }
 
-export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscoveryCategories,reserved=noShelfKeys,onPreview}:{
+export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscoveryCategories,reserved=noShelfKeys,onPreview,onComplete}:{
   onOpen:(media:Media)=>void;onBrowse:(category:HomeDiscoveryCategory,shelf:DiscoveryShelf)=>void;
   provider?:Platform;categories?:readonly HomeDiscoveryCategory[];
-  reserved?:ReadonlySet<string>;onPreview?:(media:Media[])=>void;
+  reserved?:ReadonlySet<string>;onPreview?:(media:Media[])=>void;onComplete?:(finished:boolean)=>void;
 }){
   const [shelves,setShelves]=useState<Record<string,DiscoveryShelf>>({});
   const [offset,setOffset]=useState(0);
@@ -465,6 +463,7 @@ export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscov
   const [error,setError]=useState("");
   const sequence=useRef<AbortController|null>(null);
   const more=offset<categories.length;
+  useEffect(()=>{onComplete?.(!more);},[more,onComplete]);
   useEffect(()=>()=>sequence.current?.abort(),[]);
   const previews=useMemo(()=>{
     const used=new Set(reserved);

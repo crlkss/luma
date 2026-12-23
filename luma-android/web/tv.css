@@ -757,3 +757,7 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
  .luma-tv .prisma-app :is(.prisma-spotlight-actions button,.prisma-nav-tools button,.prisma-providers button):active { transform:scale(.965); }
 }
 @media(max-width:680px){.luma-tv .prisma-app .prisma-nav .prisma-brand img.luma-tv-wordmark{width:74px;}}
+
+/* Preserve focus geometry while offscreen poster artwork is released. */
+.luma-tv .prisma-recommendations > .prisma-shelf {contain-intrinsic-block-size:auto calc(var(--tv-poster) * 1.5 + 76px);}
+.luma-tv .prisma-poster-rail {scroll-snap-type:none;}

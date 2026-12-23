@@ -222,7 +222,7 @@ async function fileAsset(req,res,file,name,signal){
   else await pipeline(createReadStream(file,wanted),res,{signal});
 }
 
-export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUpstream}={}){
+export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUpstream,catalogFetch=fetch}={}){
   const sessions=new Map();
   const quota=new Map();
   let active=0,lookups=0,running=0,resourceCount=0;
@@ -343,6 +343,24 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
         res.writeHead(204);res.end();return;
       }
       if(url.pathname==="/health"&&req.method==="GET"){json(res,200,{ready:true});return;}
+      if(url.pathname==="/v1/catalog"&&req.method==="GET"&&origin){
+        const path=url.searchParams.get("path")||"";
+        if(!/^(?:(?:discover|watch\/providers)\/(?:movie|tv)|search\/company)$/.test(path)||!allowed("catalog:"+req.socket.remoteAddress,120))
+          throw new MediaError("CATALOGO_SOLICITUD_INVALIDA",400);
+        const filters=new Set(["path","language","page","sort_by","watch_region","with_watch_monetization_types","with_watch_providers","with_companies","query","with_genres","without_genres","with_keywords","with_original_language","with_origin_country","vote_count.gte","first_air_date.lte","primary_release_date.lte"]);
+        const upstream=new URL("https://simmoxdguvnigzulgpbf.supabase.co/functions/v1/luma-catalog");
+        upstream.searchParams.set("source","tmdb");
+        for(const [key,value] of url.searchParams){
+          if(!filters.has(key)||value.length>150||upstream.searchParams.has(key))throw new MediaError("CATALOGO_SOLICITUD_INVALIDA",400);
+          upstream.searchParams.set(key,value);
+        }
+        const response=await catalogFetch(upstream,{redirect:"error",signal:AbortSignal.any([client.signal,AbortSignal.timeout(6500)])});
+        if(!response.ok)throw new MediaError("CATALOGO_NO_DISPONIBLE",502);
+        const body=await readBounded(response.body,1024*1024);
+        res.setHeader("Content-Type","application/json; charset=utf-8");
+        res.setHeader("Cache-Control","public, max-age=180");
+        res.end(body);return;
+      }
       if(url.pathname==="/v1/resolve"&&req.method==="POST"&&origin){
         const code=req.headers["x-luma-access"];
         if(config.accessHash&&(typeof code!=="string"||!tokenPattern.test(code)||

@@ -4,7 +4,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {mediaKey,type Media,type Progress,type WatchNote} from "@/lib/types";
 import {retrieveRecommendationPool,seedFeed,type MexicanFeed} from "@/lib/luma/mexican-recommendations";
 import {rankMexicanTitles,recommendationSignals,titleAliases} from "@/lib/luma/taste-ranking";
-import {PosterShelf} from "./PrismaCatalog";
+import {PosterShelf,PosterSkeleton} from "./PrismaCatalog";
 
 const empty:Media[]=[];
 
@@ -13,6 +13,7 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen,e
   excluded:ReadonlySet<string>;onPreview:(media:Media[])=>void;
 }){
   const [near,setNear]=useState(false);
+  const [loading,setLoading]=useState(false);
   const [pool,setPool]=useState<{plan:string;items:Media[]}>({plan:"",items:[]});
   const anchor=useRef<HTMLDivElement>(null);
   const signals=useMemo(()=>recommendationSignals(progress,notes,watchlist),[progress,notes,watchlist]);
@@ -21,7 +22,7 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen,e
     return signals.positive.filter(({media,weight})=>{
       const feed=seedFeed(media);
       const key=feed.type+":"+feed.facet;
-      if(weight<1.2||families.has(key))return false;
+      if(weight<.65||families.has(key))return false;
       families.add(key);
       return true;
     }).slice(0,3);
@@ -38,7 +39,7 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen,e
     if(typeof IntersectionObserver==="undefined"){setNear(true);return;}
     const observer=new IntersectionObserver(entries=>{
       if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();setNear(true);}
-    },{rootMargin:"320px"});
+    },{rootMargin:"720px"});
     observer.observe(node);
     return()=>observer.disconnect();
   },[]);
@@ -46,10 +47,11 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen,e
   useEffect(()=>{
     if(!near)return;
     const run=new AbortController();
+    setLoading(true);
     const feeds=JSON.parse(plan) as MexicanFeed[];
-    void retrieveRecommendationPool(feeds,run.signal).then(items=>{
+    void retrieveRecommendationPool(feeds,run.signal,items=>{if(items.length>=6&&!run.signal.aborted)setPool({plan,items});}).then(items=>{
       if(!run.signal.aborted)setPool({plan,items});
-    }).catch(()=>{});
+    }).catch(()=>{}).finally(()=>{if(!run.signal.aborted)setLoading(false);});
     return()=>run.abort();
   },[near,plan]);
 
@@ -60,13 +62,13 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen,e
       for(const media of items)for(const key of titleAliases(media))used.add(key);
       return items;
     };
+    const main=marked(rankMexicanTitles(pool.items,signals,{excluded:used,limit:12}));
     const more=anchors.flatMap(({media})=>{
       const items=rankMexicanTitles(pool.items,signals,{anchor:media,excluded:used,limit:10});
       if(items.length<4)return [];
       return [{id:mediaKey(media),title:titleAliases(media).some(key=>signals.seen.has(key))?
         `Porque viste ${media.title}`:`Si te gusta ${media.title}`,items:marked(items)}];
     });
-    const main=rankMexicanTitles(pool.items,signals,{excluded:used,limit:10});
     return [
       ...(main.length?[{id:"for-you",title:anchors.length?"Para ti":"Descubre en México",items:main}]:[]),
       ...more,
@@ -74,6 +76,7 @@ export default function RecommendationShelves({progress,notes,watchlist,onOpen,e
   },[pool,plan,signals,anchors,excluded]);
   useEffect(()=>{onPreview(rows.length?rows.flatMap(row=>row.items):empty);},[rows,onPreview]);
   return <div ref={anchor} className="prisma-recommendations">
+    {loading&&!rows.length&&<section className="prisma-shelf"><header><h2>Para ti</h2></header><PosterSkeleton rail/></section>}
     {rows.map(row=><PosterShelf key={row.id} title={row.title} items={row.items} onOpen={onOpen}/>)}
   </div>;
 }

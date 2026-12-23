@@ -49,7 +49,7 @@ export function installBrowserApi() {
     if(signal.aborted)throw signal.reason;
     const [action,part,index]=url.pathname.slice(5).split("/");
     const params=url.searchParams,type=(action==="discovery"||action==="catalog"?params.get("type"):part)==="tv"?"tv":"movie";
-    const page=Math.min(100,Math.max(1,Number(params.get("page"))||1));
+    const page=Math.min(500,Math.max(1,Number(params.get("page"))||1));
     if(["state","family","profile","progress","watchlist","watchnote"].includes(action))await family.ready;
     if(signal.aborted)throw signal.reason;
     let store=currentStore();
@@ -73,7 +73,7 @@ export function installBrowserApi() {
             return Response.json({...result,items:result.items.map(media=>({media,originalTitle:media.originalTitle,checked:false,services:[]}))});
           }
           case "discovery": return Response.json(await catalog.discovery(type,page,params.get("facet")||"",signal,params.get("region")==="MX"));
-          case "catalog": return Response.json(await catalog.platform(params.get("platform")||"",type,page,params.get("facet")||"",params.get("q")||""));
+          case "catalog": return Response.json(await catalog.platform(params.get("platform")||"",type,page,params.get("facet")||"",params.get("q")||"",signal));
           case "detail": {
             const local=store.library.find(item=>item.id===Number(index)&&item.type===type);
             return Response.json(local||await catalog.detail(type,Number(index),params,signal));

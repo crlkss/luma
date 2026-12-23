@@ -4,6 +4,8 @@ import {catalogProgram,curatedTv,hasReleased} from "@/lib/luma/catalog-programs"
 import {canonicalTitle,fuzzyTitleScore,genreSearchCategories,titleSearchProbes} from "@/lib/luma/catalog-search";
 import {readTitleIndex} from "@/lib/luma/title-index";
 import {gatewayRead,gatewayStatus} from "@/lib/catalog-gateway";
+import {normalize as normalizeTmdb,discoveryFilters,catalogCompanies} from "@/lib/luma/catalog-discovery";
+import {westernTvCountries,wantsWesternTv,isWesternLanguage} from "@/lib/luma/catalog-programs";
 
 type Snapshot = {library:Media[];platforms:Record<string,Media[]>;regional?:Record<string,Media[]>;festival?:Media[]};
 const endpoint = "https://v3-cinemeta.strem.io/";
@@ -29,6 +31,44 @@ export async function browserImdb(type:Media["type"],id:number,signal:AbortSigna
 
 export function browserCatalog(fetcher:typeof fetch) {
   let snapshot:Promise<Snapshot>|undefined;
+  let catalogOrigin:Promise<string|undefined>|undefined;
+  const livePages=new Map<string,{until:number;value:{items:Media[];totalPages:number;demo:boolean}}>();
+  async function liveCatalog(path:string,params:URLSearchParams,signal:AbortSignal){
+    catalogOrigin??=fetcher(import.meta.env.BASE_URL+"media-gateway.json").then(response=>response.json()).then(data=>{
+      const url=new URL(data.origin);return url.protocol==="https:"&&!url.username&&!url.password&&url.pathname==="/"?url.origin:undefined;
+    }).catch(()=>undefined);
+    const origin=await catalogOrigin;
+    const url=origin?new URL("/v1/catalog",origin):undefined;
+    if(url){url.search=new URLSearchParams(params).toString();url.searchParams.set("path",path);}
+    const response=url?await fetcher(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(4900)])}):await gatewayRead("tmdb",path,params,4900);
+    if(!response.ok)throw Error("Catálogo no disponible");
+    return response.json();
+  }
+  async function liveDiscovery(type:Media["type"],page:number,facet:string,signal:AbortSignal,platform?:string){
+    const key=[type,facet,page,platform??""].join(":");const cached=livePages.get(key);
+    if(cached&&cached.until>Date.now())return cached.value;
+    const params=new URLSearchParams({language:"es-MX",page:String(page),sort_by:"popularity.desc",watch_region:"MX",
+      with_watch_monetization_types:platform?"flatrate|ads":"flatrate|free|ads|rent|buy",
+      [type==="tv"?"first_air_date.lte":"primary_release_date.lte"]:new Date().toISOString().slice(0,10),...discoveryFilters(type,facet)});
+    if(type==="tv"&&wantsWesternTv(facet)&&facet!=="Telenovela")params.set("with_origin_country",westernTvCountries);
+    if(platform){
+      const names:Record<string,RegExp>={netflix:/^Netflix(?: Standard with Ads)?$/i,disney:/^Disney(?: Plus|\+)(?: Standard with Ads)?$/i,prime:/^Amazon Prime Video(?: with Ads)?$/i,hbo:/^(?:HBO Max|Max)(?: (?:Basic|Standard) with Ads)?$/i,paramount:/^Paramount(?: Plus|\+)(?: Basic with Ads)?$/i};
+      const providers=await liveCatalog("watch/providers/"+type,new URLSearchParams({watch_region:"MX"}),signal);
+      const ids=(providers.results??[]).filter((provider:any)=>names[platform]?.test(provider.provider_name)).map((provider:any)=>provider.provider_id);
+      if(!ids.length)throw Error("Plataforma no disponible");params.set("with_watch_providers",ids.join("|"));
+    }
+    const company=catalogCompanies[facet];
+    if(company){
+      const found=await liveCatalog("search/company",new URLSearchParams({query:company}),signal);
+      const ids=(found.results??[]).filter((item:any)=>String(item.name).toLowerCase().includes(company.toLowerCase())).slice(0,5).map((item:any)=>item.id);
+      if(!ids.length)return {items:[],totalPages:1,demo:false};params.set("with_companies",ids.join("|"));
+    }
+    const data=await liveCatalog("discover/"+type,params,signal);
+    const items=(data.results??[]).filter((item:any)=>!item.adult).map((item:any)=>normalizeTmdb(item,type,platform as Media["platform"]))
+      .filter((item:Media)=>item.poster&&hasReleased(item)&&curatedTv(item,facet)&&(type!=="movie"||facet==="Anime"||isWesternLanguage(item)));
+    const result={items,totalPages:Math.min(500,Math.max(1,Number(data.total_pages)||1)),demo:false};
+    if(livePages.size>=70)livePages.delete(livePages.keys().next().value!);livePages.set(key,{until:Date.now()+180000,value:result});return result;
+  }
   async function readSnapshot() {
     return snapshot ??= fetcher(import.meta.env.BASE_URL+"catalog-snapshot.json")
       .then(response=>{if(!response.ok)throw Error("Biblioteca no disponible.");return response.json() as Promise<Snapshot>;})
@@ -72,6 +112,7 @@ export function browserCatalog(fetcher:typeof fetch) {
   async function discovery(type:Media["type"],page:number,facet:string,signal:AbortSignal,mexicoOnly=false){
     if(facet==="Palma de Oro")return {items:page===1&&type==="movie"?(await readSnapshot()).festival??[]:[],totalPages:1,demo:false};
     if(mexicoOnly){
+      try{return await liveDiscovery(type,page,facet,signal);}catch(error){if(signal.aborted)throw error;}
       const snapshot=await readSnapshot();
       const special=["Anime","K-dramas","Mejor valoradas","Historias reales","De temporada","Giros inesperados","Realidades extrañas"].includes(facet);
       const genre=genreSearchCategories(facet).find(row=>row.type===type)?.facet;
@@ -100,9 +141,10 @@ export function browserCatalog(fetcher:typeof fetch) {
   }
   return {
     async library(){return (await readSnapshot()).library;},
-    clear(){cached.clear();snapshot=undefined;},
+    clear(){cached.clear();livePages.clear();snapshot=undefined;},
     discovery,
-    async platform(platform:string,type:Media["type"],page:number,facet:string,query:string){
+    async platform(platform:string,type:Media["type"],page:number,facet:string,query:string,signal:AbortSignal){
+      if(!query)try{return await liveDiscovery(type,page,facet,signal,platform);}catch(error){if(signal.aborted)throw error;}
       const sort=facet==="Mejor valoradas"?"vote_average.desc":"popularity.desc";
       const supported=["","Inicio","Mejor valoradas","Popular","Novedades populares","Series","Películas","Todas","Todos"];
       const {platforms}=await readSnapshot();

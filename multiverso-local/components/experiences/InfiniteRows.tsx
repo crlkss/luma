@@ -55,13 +55,15 @@ function InfiniteRows({p,variant}:{p:ViewProps;variant:string}){
   const abort=new AbortController();controller.current=abort;
   const jobs=queue.current.splice(0,3);
   try{
-   const results=await Promise.all(jobs.map(async job=>{
+   const results=await Promise.allSettled(jobs.map(async job=>{
     const query=new URLSearchParams({platform:p.platform!,type:job.type,facet:job.facet,page:String(job.page)});
     const r=await fetch(`/api/catalog?${query}`,{signal:abort.signal});const data=await r.json();if(!r.ok)throw new Error(data.error||"No se pudo cargar el catálogo");return {job,data};
    }));
    if(abort.signal.aborted)return;
    const added:Row[]=[];
-   for(const {job,data} of results){
+   for(const [index,result] of results.entries()){
+    if(result.status==="rejected"){queue.current.push(jobs[index]);continue;}
+    const {job,data}=result.value;
     const group=`${job.facet}:${job.type}`;const used=seen.current.get(group)||new Set<string>();
     const items=(data.items as Media[]).filter(m=>{const key=mediaKey(m);if(used.has(key))return false;used.add(key);return true;});seen.current.set(group,used);
     if(items.length){
@@ -72,6 +74,7 @@ function InfiniteRows({p,variant}:{p:ViewProps;variant:string}){
     if(job.page<Math.min(data.totalPages||0,500))queue.current.push({...job,page:job.page+1});
    }
    setRows(prev=>[...prev,...added]);setEnded(!queue.current.length);
+   if(results.every(result=>result.status==="rejected"))setError("No se pudieron cargar más títulos.");
   }catch(e){if(!abort.signal.aborted){queue.current.unshift(...jobs);setError((e as Error).message);}}
   finally{if(!abort.signal.aborted){locked.current=false;setLoading(false);}}
  }

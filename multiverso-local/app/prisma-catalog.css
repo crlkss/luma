@@ -624,3 +624,8 @@ html:has(.prisma-app) { scrollbar-width: none; }
 
 .tvdb-credit { display: block; color: #b9b9c2; margin: 4px 0 10px; font-size: .75rem; }
 .tvdb-credit a { color: inherit; text-underline-offset: .18em; text-decoration: underline; }
+
+/* Keep the next shelf ready without decoding the entire home screen. */
+.prisma-recommendations > .prisma-shelf {content-visibility:auto;contain-intrinsic-block-size:auto 350px;}
+.prisma-poster-rail {scroll-snap-type:x proximity;scroll-behavior:auto;}
+@media (pointer:coarse){.prisma-poster-rail{scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;}}

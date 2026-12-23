@@ -65,3 +65,12 @@ test("a focused K-drama request looks beyond the first regional page",async()=>{
     assert.deepEqual(pool,[investigation,romance]);
   }finally{globalThis.fetch=original;}
 });
+
+test("a recent partially watched drama replaces an old binge and an old watchlist",()=>{
+  const episodes=Array.from({length:80},(_,index)=>watched(police,"2026-10-01",index+1));
+  const latest={...watched(beauty,"2026-12-19T11:40:00Z"),seconds:300,duration:3600};
+  const taste=recommendationSignals([...episodes,latest],[],[police],clock);
+  assert.equal(taste.positive[0].media.id,beauty.id);
+  assert(!taste.positive.some(seed=>seed.media.id===police.id));
+  assert.equal(rankMexicanTitles([similarPolice,investigation,romance],taste)[0]?.id,romance.id);
+});

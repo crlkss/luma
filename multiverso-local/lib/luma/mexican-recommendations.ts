@@ -11,15 +11,34 @@ export const varietyFeeds:MexicanFeed[]=[
   {type:"tv",facet:"Crimen"},{type:"movie",facet:"Comedia"},
   {type:"tv",facet:"Ciencia ficción"},{type:"movie",facet:"Drama"},
   {type:"movie",facet:"Aventura"},{type:"tv",facet:"Drama"},
+  {type:"tv",facet:"Anime"},{type:"tv",facet:"K-dramas"},{type:"movie",facet:"Romance"},{type:"movie",facet:"Terror"},
+  {type:"movie",facet:"Historias reales"},{type:"tv",facet:"Animación"},{type:"movie",facet:"Fantasía"},
 ];
 type Page={items:Media[];totalPages:number};
-const pages=new Map<string,{page:Page;expires:number}>();
+type CachedPage={page:Page;expires:number};
+const pages=new Map<string,CachedPage>();
+const diskCacheKey="luma:regional-recommendations:v2";
+let diskPages:Record<string,CachedPage>|undefined;
+let diskWrite:ReturnType<typeof setTimeout>|undefined;
+function cachedRegional():Record<string,CachedPage>{
+  if(diskPages)return diskPages;
+  try{return diskPages=JSON.parse(localStorage.getItem(diskCacheKey)||"{}");}catch{return diskPages={};}
+}
+function persistRegional(key:string,value:CachedPage){
+  if(typeof localStorage==="undefined")return;
+  cachedRegional()[key]=value;
+  if(diskWrite)return;
+  diskWrite=setTimeout(()=>{diskWrite=undefined;
+    try{const recent=Object.entries(cachedRegional()).filter(([,entry])=>entry.expires>Date.now()).sort((a,b)=>b[1].expires-a[1].expires).slice(0,12);
+      diskPages=Object.fromEntries(recent);localStorage.setItem(diskCacheKey,JSON.stringify(diskPages));}catch{}
+  },750);
+}
 
 export async function mexicanPage(feed:MexicanFeed,page:number,signal:AbortSignal):Promise<Page>{
   if(signal.aborted)throw signal.reason;
   const query=new URLSearchParams({region:"MX",type:feed.type,facet:feed.facet,page:String(page)});
   const key=query.toString();
-  const hit=pages.get(key);
+  const hit=pages.get(key)??(page<=2?cachedRegional()[key]:undefined);
   if(hit&&hit.expires>Date.now())return hit.page;
   const response=await fetch("/api/discovery?"+key,{signal});
   if(!response.ok)throw Error("No se pudo consultar el catálogo de México.");
@@ -27,7 +46,8 @@ export async function mexicanPage(feed:MexicanFeed,page:number,signal:AbortSigna
   const items=(data.items??[]).filter(item=>item.id>0&&item.poster&&!item.live&&hasReleased(item)&&curatedTv(item,feed.facet));
   const result={items,totalPages:Math.min(500,Math.max(0,Number(data.totalPages)||0))};
   if(result.items.length&&pages.size>=48)pages.delete(pages.keys().next().value!);
-  if(result.items.length)pages.set(key,{page:result,expires:Date.now()+240_000});
+  if(result.items.length){const value={page:result,expires:Date.now()+240_000};pages.set(key,value);
+    if(page<=2)persistRegional(key,{...value,expires:Date.now()+30*60_000});}
   return result;
 }
 
@@ -118,11 +138,14 @@ export async function retrieveMexicanTitles(feeds:MexicanFeed[],page:number,sign
   return [...unique.values()];
 }
 
-export async function retrieveRecommendationPool(feeds:MexicanFeed[],signal:AbortSignal){
-  const tasks=feeds.map(feed=>retrieveMexicanTitles([feed],1,signal));
+export async function retrieveRecommendationPool(feeds:MexicanFeed[],signal:AbortSignal,onPartial?:(items:Media[])=>void){
+  const collected:Media[]=[];
+  const capture=(items:Media[])=>{collected.push(...items);if(!signal.aborted)onPartial?.([...collected]);return items;};
+  const tasks=feeds.map(feed=>retrieveMexicanTitles([feed],1,signal).then(capture));
   for(const feed of feeds.slice(0,Math.min(2,6-feeds.length))){
-    if(feed.facet)tasks.push(mexicanPage(feed,2,signal).then(page=>page.items));
+    if(feed.facet)tasks.push(mexicanPage(feed,2,signal).then(page=>page.items).then(capture));
   }
+  if(onPartial&&feeds[0]?.facet)tasks.push(mexicanPage(feeds[0],3,signal).then(page=>page.items).then(capture));
   const rows=await Promise.allSettled(tasks);
   signal.throwIfAborted();
   if(rows.length&&rows.every(row=>row.status==="rejected"))throw Error("No se pudo consultar el catálogo de México.");

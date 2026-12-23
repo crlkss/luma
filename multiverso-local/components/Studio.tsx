@@ -1225,16 +1225,16 @@ function StudioContent({web=false}:{web?:boolean}={}) {
                 </button>
               </section>}
               <ProvidersRow onOpen={enter}/>
-              {(["movie","tv"] as const).map(type=><PosterShelf key={type}
-                title={discovery[type].demo?`${catalogTypeLabels[type]} para explorar`:`${catalogTypeLabels[type]} populares`}
-                items={discovery[type].items.filter(media=>discovery[type].demo||curatedHome(media))} onOpen={open} onMore={()=>changeHomeTab(type)}
-                pagination={{more:discovery[type].page>0&&discovery[type].page<discovery[type].totalPages,
-                  loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
-              {discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={retryDiscovery}>Reintentar</button></p>}
               <HomeDiscoveryRows key={profile} television={television} ready={discoveryReady}
                 personalized={profileReady&&(!television||socialReady)}
                 progress={progress} notes={watchnotes?.profile===profile?watchnotes.entries:[]} watchlist={watchlist}
                 discovery={discovery} continuing={continueWatching} onOpen={open}
+                leadingRows={<>{(["movie","tv"] as const).map(type=><PosterShelf key={type}
+                title={discovery[type].demo?`${catalogTypeLabels[type]} para explorar`:`${catalogTypeLabels[type]} populares`}
+                items={discovery[type].items.filter(media=>discovery[type].demo||curatedHome(media))} onOpen={open} onMore={()=>changeHomeTab(type)}
+                pagination={{more:discovery[type].page>0&&discovery[type].page<discovery[type].totalPages,
+                  loading:!!discoveryBusy[type],error:discoveryMoreError[type],load:()=>void moreDiscovery(type)}}/>)}
+              {discoveryError&&<p className="prisma-catalog-status" role="status">{discoveryError} <button onClick={retryDiscovery}>Reintentar</button></p>}</>}
                 onBrowse={(category,shelf)=>{
                   setHomeCategory({category,shelf,mexicoOnly:category.facet!=="Palma de Oro"});
                   window.scrollTo({top:0,behavior:"instant"});
