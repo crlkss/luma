@@ -111,7 +111,7 @@ export function installBrowserApi() {
         if(action==="progress"){
           const key=params.get("key"),series=Number(params.get("series"));
           for(const [storedKey,item] of Object.entries(records(store,id).progress))
-            if(series?item.media.type==="tv"&&item.media.id===series:storedKey===`${params.get("scope")||"library"}:${key}`)
+            if(series?item.media.type==="tv"&&item.media.id===series:item.key===key)
               change(store,id,"progress",storedKey,null);
         } else if(action==="profile"){
           if(family.isCloud(part))return error("Puedes editar el perfil sincronizado desde tu grupo.");
@@ -176,7 +176,7 @@ export function installBrowserApi() {
         case "progress": {
           const {profile,...entry}=body;
           if(Number.isFinite(entry.seconds)&&entry.duration>0){
-            const key=`${entry.platform||entry.media.platform||"library"}:${entry.key}`;
+            const key=entry.key;
             change(store,profile,"progress",key,entry);
           }
           return ok();

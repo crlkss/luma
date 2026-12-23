@@ -169,7 +169,7 @@ final class MobileApi {
                     for(int i=0;i<records.length();i++) {
                         JSONObject item=records.getJSONObject(i);
                         String key=item.optString("key");
-                        if(key.startsWith("tv:"+series+":"))app.store.put(bucket,item.optString("platform","library")+":"+key,null,isCloud(id));
+                        if(key.startsWith("tv:"+series+":")){app.store.put(bucket,key,null,isCloud(id));app.store.put(bucket,item.optString("platform","library")+":"+key,null,isCloud(id));}
                     }
                 }
             }

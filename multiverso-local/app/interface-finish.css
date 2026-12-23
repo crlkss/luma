@@ -619,3 +619,9 @@
 @media (prefers-reduced-motion: reduce) {
   .profile-picker .profile-enter .profile-avatar { transition: none; transform: none; }
 }
+
+.luma-launch-intro{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;pointer-events:none;background:#080808;animation:luma-intro-out 950ms both;}
+.luma-launch-intro img{width:clamp(150px,22vw,250px);height:auto;animation:luma-intro-mark 800ms cubic-bezier(.17,.85,.32,1) both;}
+@keyframes luma-intro-mark{0%{opacity:0;transform:scale(.86) translateY(5px)}45%,75%{opacity:1;transform:scale(1) translateY(0)}100%{opacity:1;transform:scale(1.035)}}
+@keyframes luma-intro-out{0%,65%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.luma-launch-intro{animation-duration:230ms}.luma-launch-intro img{animation:none}}

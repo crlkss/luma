@@ -329,6 +329,7 @@ async function handle(req: NextRequest) {
             platform: platform.optional(),
             seconds: z.number().min(0).finite(),
             duration: z.number().positive().finite(),
+            updatedAt: z.string().datetime({offset:true}).optional(),
             media,
             playback: z.object({
               transport:z.enum(["http","hls","dash","torrent"]),
@@ -352,7 +353,7 @@ async function handle(req: NextRequest) {
           platform: v.platform || v.media.platform,
           season: v.key.split(":")[2] ? Number(v.key.split(":")[2]) : undefined,
           episode: v.key.split(":")[3] ? Number(v.key.split(":")[3]) : undefined,
-          updatedAt: new Date().toISOString(),
+          updatedAt: v.updatedAt ?? new Date().toISOString(),
         });
         return { ok: true };
       }

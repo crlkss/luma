@@ -42,8 +42,9 @@ export default function PrismaSounds({quietStart=false}:{quietStart?:boolean}={}
       const audio=getContext();
       if(!audio||audio.state!=="running")return false;
       startupPlayed=true;
-      tone(392,.115,.0065);
-      tone(523.25,.14,.0055,.075);
+      tone(261.63,.32,.013);
+      tone(392,.30,.009,.075);
+      tone(523.25,.37,.012,.145);
       return true;
     };
 
@@ -69,15 +70,15 @@ export default function PrismaSounds({quietStart=false}:{quietStart?:boolean}={}
       const startupDue=!quietStart&&!startupPlayed&&performance.now()-mountedAt<9000;
       const playControl=()=>{
         if(startupDue){startup();return;}
-        if(isTab){tone(370,.045,.008);tone(555,.052,.005,.022);}
-        else tone(432,.040,.008);
+        if(isTab){tone(523,.065,.006);tone(659,.075,.004,.028);}
+        else {tone(330,.05,.006);tone(660,.065,.003,.008);}
       };
       const audio=getContext();
       if(!audio)return;
       if(audio.state==="running"){playControl();return;}
       void audio.resume().then(playControl).catch(()=>{});
     };
-    const cues:Record<ChatSound,number[]>={message:[587,740],invite:[440,554,740],send:[494],reaction:[622,831],depart:[494,370],join:[392,523]};
+    const cues:Record<ChatSound,number[]>={message:[659,880],invite:[392,523,659],send:[587],reaction:[784,1047],depart:[392,293],join:[523,659]};
     const onChat=(event:Event)=>{
       const sound=(event as CustomEvent<ChatSound>).detail;
       if(!enabled()||!cues[sound])return;

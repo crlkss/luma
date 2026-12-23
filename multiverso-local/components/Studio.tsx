@@ -61,7 +61,7 @@ import {PlaybackPending} from "./PlaybackLoading";
 import {useLumaDiscord} from "./LumaDiscord";
 import PrismaSounds from "./PrismaSounds";
 import {mergeDiscoveredSources,useSourceSearch} from "./studio/useSourceSearch";
-import {isFinished,latestByTitle} from "@/lib/watch-progress";
+import {isFinished,latestByTitle,progressTimestamp} from "@/lib/watch-progress";
 import {findNextEpisode} from "./next-episode";
 import {episodeHasAired,watchEpisodeUpdates} from "./episode-refresh";
 import {compareSources} from "@/lib/source-ranking";
@@ -86,7 +86,13 @@ const experiences = {
   hbo: lazy(()=>import("./experiences/Hbo")),
   paramount: lazy(()=>import("./experiences/Paramount")),
 };
-export default function Studio({web=false}:{web?:boolean}={}) {
+export default function Studio(props:{web?:boolean}={}) {
+  const [intro,setIntro]=useState(true);
+  useEffect(()=>{if(!props.web)return;const timer=window.setTimeout(()=>void loadVideoJS().catch(()=>{}),100);return()=>clearTimeout(timer);},[props.web]);
+  useEffect(()=>{const timeout=setTimeout(()=>setIntro(false),950);return()=>clearTimeout(timeout);},[]);
+  return <><PrismaSounds/><StudioContent {...props}/>{intro&&<div className="luma-launch-intro" aria-hidden="true"><img src="/luma-wide.svg" alt=""/></div>}</>;
+}
+function StudioContent({web=false}:{web?:boolean}={}) {
   const [settingsTab,setSettingsTab]=useState<SettingsTab>("general");
   const [sourceFilter,setSourceFilter]=useState("");
   const setupPending=useRef(false);
@@ -271,6 +277,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
   useEffect(()=>()=>resolveSearch.current?.abort(),[]);
   const notify = (s: string) => setToast(s);
   async function loadState() {
+    const startedAt=Date.now();
     const version=++stateVersion.current;
     const rosterOnly=television&&!profileChosen;
     const initialTvLoad=television&&!profileReady&&!rosterOnly;
@@ -306,9 +313,12 @@ export default function Studio({web=false}:{web?:boolean}={}) {
         .filter((item:Progress)=>item&&typeof item.key==="string"&&item.key.length>0&&item.media&&
           Number.isFinite(item.media.id)&&["movie","tv"].includes(item.media.type)&&typeof item.media.title==="string"&&
           Number.isFinite(item.seconds)&&item.seconds>=0&&Number.isFinite(item.duration)&&item.duration>=0)
-        .sort((a:Progress,b:Progress)=>String(a.updatedAt||"").localeCompare(String(b.updatedAt||"")));
-      setProgress([...new Map<string,Progress>(savedProgress.map((p:Progress)=>[p.key,p])).values()]
-        .sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||""))));
+        .sort((a:Progress,b:Progress)=>progressTimestamp(a)-progressTimestamp(b));
+      setProgress(previous=>{
+        const records=new Map<string,Progress>(savedProgress.map((p:Progress)=>[p.key,p]));
+        for(const record of previous){if(progressTimestamp(record)>=startedAt&&progressTimestamp(record)>(records.has(record.key)?progressTimestamp(records.get(record.key)!):0))records.set(record.key,record);}
+        return [...records.values()].sort((a,b)=>progressTimestamp(b)-progressTimestamp(a));
+      });
     } catch (e) {
       if(version===stateVersion.current){
         setProfilesLoaded(true);
@@ -1054,7 +1064,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       notify("Caché invalidada. Se actualizará al abrir una experiencia.");
     } catch(e){notify((e as Error).message);}
   }
-  if(!profileChosen&&profilesLoaded)return <><PrismaSounds quietStart/><WindowControls standalone/><ProfilePicker initial profiles={profiles} active={profile}
+  if(!profileChosen&&profilesLoaded)return <><WindowControls standalone/><ProfilePicker initial profiles={profiles} active={profile}
     onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
     {television&&<button className="tv-profile-diagnostic" onClick={()=>tvDiagnostic("show")}>Diagnóstico de TV</button>}</>;
   if(!profilesLoaded&&!toast)return <main className="startup-loading"><WindowControls standalone/><span role="status" aria-label="Cargando"/></main>;
@@ -1062,7 +1072,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
     <>
       <div className="prisma-app" data-view={globalSearch?"search":platform?"platform":homeCategory?"category":homeTab}
         data-tv-view={television?JSON.stringify([profile,globalSearch?"search":homeCategory?.category.id||platform||homeTab]):undefined}>
-      <PrismaSounds quietStart={television||compactWeb}/>
+      
       {releaseNotice.open && releaseNotice.release && <LumaReleaseNotice release={releaseNotice.release} close={()=>releaseNotice.setOpen(false)}/>}
       <LumaUpdatePrompt update={lumaUpdate} visible={!releaseNotice.open && !setupGuide && !panel && !playing && !openingPlayback && !selected}/>
 

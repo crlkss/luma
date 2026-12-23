@@ -42,6 +42,10 @@ export function browserFamily(fetcher:typeof fetch) {
   })();
   const pending=new Map<string,Map<string,Change>>();
   const requestKey=(row:Pick<Change,"kind"|"id">)=>row.kind+":"+row.id;
+  const outboxKey=(id:string)=>"luma:web:outbox:"+id;
+  function persistOutbox(id:string){
+    try{localStorage.setItem(outboxKey(id),JSON.stringify([...pending.get(id)?.values()||[]]));}catch{}
+  }
 
   async function rpc(values:object,signal?:AbortSignal,service?:"luma_profile"|"luma_community"|"luma_cast") {
     const controller=new AbortController();
@@ -102,6 +106,13 @@ export function browserFamily(fetcher:typeof fetch) {
     profileLinks.set(values.selected,code);
     active={...values,code};
     revision=0;lastSync=0;data=newDocuments();familyVersion++;
+    try{
+      const saved:Change[]=JSON.parse(localStorage.getItem(outboxKey(values.selected))||"[]");
+      const outbox=pending.get(values.selected)||new Map<string,Change>();
+      for(const row of saved){if(!keys.includes(row.kind)||outbox.has(requestKey(row)))continue;outbox.set(requestKey(row),row);}
+      for(const row of outbox.values()){if(row.data!==null)Object.assign(data[row.kind],{[row.id]:JSON.parse(row.data)});}
+      pending.set(values.selected,outbox);
+    }catch{}
   }
   const authorized=(account:Account,values:object,action:string,signal?:AbortSignal)=>
     rpc({...values,action,code:account.code,profileId:account.selected,token:account.token},signal);
@@ -121,6 +132,7 @@ export function browserFamily(fetcher:typeof fetch) {
         const reply=await authorized(account,{cursor:revision,changes:sent},"sync",signal);
         if(account!==active)return;
         for(const change of sent)if(outbox?.get(requestKey(change))===change)outbox.delete(requestKey(change));
+        persistOutbox(account.selected);
         const received:RemoteChange[]=Array.isArray(reply.changes)?reply.changes:[];
         for(const row of received){
           if(!keys.includes(row.kind)||outbox?.has(requestKey(row)))continue;
@@ -155,6 +167,7 @@ export function browserFamily(fetcher:typeof fetch) {
       let outbox=pending.get(id);
       if(!outbox)pending.set(id,outbox=new Map());
       outbox.set(requestKey(row),row);
+      persistOutbox(id);
       scheduleSync();
     },
     async edit(profile:Profile,signal?:AbortSignal) {

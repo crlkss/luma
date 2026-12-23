@@ -207,9 +207,14 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         preferences.setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN);
         String[] audioLanguages=getIntent().getStringArrayExtra("audioLanguages");
         String[] subtitleLanguages=getIntent().getStringArrayExtra("subtitleLanguages");
-        if(audioLanguages!=null&&audioLanguages.length>0)preferences.setPreferredAudioLanguages(audioLanguages);
+        String rememberedAudio=seriesLanguage(C.TRACK_TYPE_AUDIO);
+        String rememberedText=seriesLanguage(C.TRACK_TYPE_TEXT);
+        if(!rememberedAudio.isBlank())preferences.setPreferredAudioLanguages(rememberedAudio);
+        else if(audioLanguages!=null&&audioLanguages.length>0)preferences.setPreferredAudioLanguages(audioLanguages);
         preferences.setPreferredTextLanguages(subtitleLanguages==null?
             new String[]{"es-419","es","es-ES"}:subtitleLanguages);
+        if("off".equals(rememberedText))preferences.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true);
+        else if(!rememberedText.isBlank())preferences.setPreferredTextLanguages(rememberedText);
         player.setTrackSelectionParameters(preferences.build());
         surface.setPlayer(player);player.addListener(this);
         pictureInPicture.register();
@@ -1012,7 +1017,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(!stopped&&activeProfile!=null&&activeProfile.equals(host))handler.post(this::party);
     }
 
-    @Override public void onIsPlayingChanged(boolean playing){scheduleHide();}
+    @Override public void onIsPlayingChanged(boolean playing){if(!playing)save(true);scheduleHide();}
 
     private void monitorBuffer(){
         boolean waiting=rendered&&player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING;
@@ -1030,6 +1035,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     @Override public void onPositionDiscontinuity(Player.PositionInfo before,Player.PositionInfo after,int reason){
         if(reason!=Player.DISCONTINUITY_REASON_SEEK)return;
+        save(true);
         stalledAt=0;stalls=0;
         ignoreStallsUntil=SystemClock.elapsedRealtime()+3800;
         handler.removeCallbacks(bufferTimeout);
@@ -1344,9 +1350,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void save(boolean force){
         if(media!=null&&media.optBoolean("live"))return;
         if(providerNotice)return;
-        if(player==null||media.optLong("id")<=0||player.getDuration()<=0)return;
+        if(player==null||!rendered||media.optLong("id")<=0||player.getDuration()<=0)return;
         long now=SystemClock.elapsedRealtime();
-        if(!force&&(stopped||now-lastSaved<9000))return;
+        if(!force&&(stopped||now-lastSaved<3000))return;
         lastSaved=now;
         try{
             String platform=media.optString("platform","library");
@@ -1367,6 +1373,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                         if(previous!=null)saved.put("playback",previous.optJSONObject("playback"));
                     }
                     app.store.put(bucket,id,saved,cloud);
+                    if(force&&cloud)app.syncPlayback();
                 }catch(org.json.JSONException ignored){}
             });
         }catch(Exception ignored){}
@@ -1680,6 +1687,11 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         });
     }
 
+    private String seriesTrackKey(int type){return activeProfile+":"+media.optString("type")+":"+media.optLong("id")+":"+type;}
+    private String seriesLanguage(int type){return getSharedPreferences("series-tracks",MODE_PRIVATE).getString(seriesTrackKey(type),"");}
+    private void rememberSeriesLanguage(int type,String language){
+        if(type==C.TRACK_TYPE_AUDIO||type==C.TRACK_TYPE_TEXT)getSharedPreferences("series-tracks",MODE_PRIVATE).edit().putString(seriesTrackKey(type),language).apply();
+    }
     private void showTracks(int type,java.util.List<TrackOption> available,JSONArray languages){
         boolean text=type==C.TRACK_TYPE_TEXT;
         boolean video=type==C.TRACK_TYPE_VIDEO;
@@ -1688,6 +1700,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         boolean disabled=selection.disabledTrackTypes.contains(type);
         boolean overridden=selection.overrides.values().stream().anyMatch(option->option.getType()==type);
         choices.add(new PlayerControls.Choice(text?"Automáticos":"Automático",!disabled&&!overridden&&(!text||subtitleOriginal==null),()->{
+            rememberSeriesLanguage(type,"");
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                 .clearOverridesOfType(type).setTrackTypeDisabled(type,false).build());
             if(text&&subtitleOriginal!=null){
@@ -1695,8 +1708,10 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 load(player.getCurrentPosition(),player.getPlayWhenReady());
             }
         }));
-        if(text)choices.add(new PlayerControls.Choice("Desactivados",disabled,()->player.setTrackSelectionParameters(
-            player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(type,true).build())));
+        if(text)choices.add(new PlayerControls.Choice("Desactivados",disabled,()->{
+            rememberSeriesLanguage(type,"off");
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(type,true).build());
+        }));
         var counts=new java.util.HashMap<String,Integer>();
         for(int i=0;i<available.size();i++)counts.merge(languages.optString(i,"und"),1,Integer::sum);
         var ordinals=new java.util.HashMap<String,Integer>();
@@ -1714,9 +1729,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 if(!text)hints.add(mimeLabel(format).toUpperCase(java.util.Locale.ROOT));
                 if(!video&&!text&&format.channelCount>0)hints.add(format.channelCount+" canales");
                 choices.add(new PlayerControls.Choice(display,String.join(" · ",hints),overridden&&!disabled&&group.isTrackSelected(track),
-                    ()->player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                        .setTrackTypeDisabled(type,false)
-                        .setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(),track)).build())));
+                    ()->{
+                        rememberSeriesLanguage(type,"und".equals(code)?(format.language==null?"":format.language):code);
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                            .setTrackTypeDisabled(type,false)
+                            .setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(),track)).build());
+                    }));
         }
         if(text){
             JSONObject currentSource=selectedSource();
@@ -1909,6 +1927,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private void selectSubtitle(Uri target,String language){
         subtitleOriginal=target;subtitle=target;externalSubtitleLanguage=language;skipExternalSubtitles=false;
+        if(language!=null&&!language.isBlank())rememberSeriesLanguage(C.TRACK_TYPE_TEXT,language);
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build());
         load(player.getCurrentPosition(),player.getPlayWhenReady());

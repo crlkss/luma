@@ -231,7 +231,7 @@ export default function Player({
   const progressCallback = useRef(onProgress);
   progressCallback.current=onProgress;
   async function save() {
-    if(media.live||pendingGatewayResume.current!==null)return;
+    if(media.live||pendingGatewayResume.current!==null||!playback.current.started)return;
     const v = video.current;
     if (!v || !Number.isFinite(v.duration) || v.duration <= 0 || v.readyState<1) return;
     const parts=playKey.split(":");
@@ -247,11 +247,12 @@ export default function Player({
     await saveQueue.current;
   }
   useEffect(()=>{
+    const timer=window.setInterval(()=>{if(video.current&&!video.current.paused)void save();},3000);
     const hidden=()=>{if(document.visibilityState==="hidden")void save();};
     const leaving=()=>{void save();};
     document.addEventListener("visibilitychange",hidden);
     window.addEventListener("pagehide",leaving);
-    return()=>{document.removeEventListener("visibilitychange",hidden);window.removeEventListener("pagehide",leaving);};
+    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",hidden);window.removeEventListener("pagehide",leaving);};
   },[]);
   useEffect(() => {
     const mediaRequest=new AbortController();

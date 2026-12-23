@@ -7,14 +7,14 @@ export function isFinished(record:Pick<Progress,"duration"|"seconds">,type:"movi
  return duration-seconds<=tolerance;
 }
 
-const timestamp=(record:Progress)=>typeof record.updatedAt==="string"?record.updatedAt:"";
+export const progressTimestamp=(record:Progress)=>Date.parse(record.updatedAt||"")||0;
 
 export function latestByTitle(records:Progress[]){
  const latest=new Map<string,Progress>();
  for(const record of records){
    const key=mediaKey(record.media);
    const prior=latest.get(key);
-   if(!prior||timestamp(record)>timestamp(prior))latest.set(key,record);
+   if(!prior||progressTimestamp(record)>progressTimestamp(prior))latest.set(key,record);
  }
- return [...latest.values()].sort((a,b)=>timestamp(b).localeCompare(timestamp(a)));
+ return [...latest.values()].sort((a,b)=>progressTimestamp(b)-progressTimestamp(a));
 }

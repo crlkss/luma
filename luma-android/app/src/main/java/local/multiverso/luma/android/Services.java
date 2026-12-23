@@ -44,8 +44,11 @@ final class Services {
     synchronized void syncIfDue() {
         long now=android.os.SystemClock.elapsedRealtime();
         if(!together.connected()||now<nextSync)return;
-        nextSync=now+20000;
+        nextSync=now+8000;
         io.execute(()->{try{together.refresh();}catch(Exception ignored){}});
+    }
+    void syncPlayback(){
+        io.execute(()->{try{if(together.connected())together.refresh();}catch(Exception ignored){}});
     }
     private Services(Context context) {
         this.context=context;
