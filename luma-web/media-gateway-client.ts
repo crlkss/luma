@@ -106,7 +106,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     enteredInvite=invite;endpoint=undefined;accessCode=undefined;retryAfter=0;discovery=undefined;
     return checkConnection(signal);
   }
-  async function managedSources(query:Query,session:MediaSession,signal:AbortSignal){
+  async function managedSources(query:Query,session:MediaSession,signal:AbortSignal,onEarly?:(sources:Source[])=>void){
     const gateway=await gatewayEndpoint(signal);
     if(!gateway)throw Error("PROXY-CONFIG · El servidor de reproducción aún no está configurado.");
     const suffix=query.type==="movie"?"":query.season!==undefined&&query.episode!==undefined?
@@ -116,7 +116,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     const id=imdb&&suffix!==undefined?imdb+suffix:tmdb;
     const response=await fetcher(gateway+"/v1/resolve",{
       ...options,method:"POST",headers:{Authorization:"Bearer "+session.token,"Content-Type":"application/json",
-        ...(accessCode?{"X-Luma-Access":accessCode}:{})},
+        ...(accessCode?{"X-Luma-Access":accessCode}:{}),...(onEarly?{Accept:"application/x-ndjson"}:{})},
       signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
       body:JSON.stringify({profile:session.profile,key:query.key,channel:query.channel,providers:query.providers,viewer,id,tmdb,language:query.preferredLanguage}),
     }).catch(error=>{
@@ -131,7 +131,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       if(code==="INVITACION_REQUERIDA")throw Error("PROXY-INVITACIÓN · Abre el enlace privado vigente en este dispositivo.");
       throw Error("PROXY-HTTP-"+response.status+" · El proxy rechazó la consulta.");
     }
-    const body=await response.json();
+    const parse=(body:any)=>{
     const sources=(Array.isArray(body?.sources)?body.sources as ManagedEdition[]:[]).slice(0,10).flatMap(item=>{
       if(!item||typeof item.name!=="string"||typeof item.id!=="string"||typeof item.path!=="string"||
         pathPattern.exec(item.path)?.[1]!==item.id)return [];
@@ -140,6 +140,19 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         priority:item.prepare?4:6,availability:"direct",webPlayback:item.clientRemux?"compat-hybrid":"compat-hls"} satisfies Source];
     });
     return {sources,unavailable:Number(body?.unavailable)||0};
+    };
+    if(onEarly&&response.headers.get("content-type")?.includes("application/x-ndjson")&&response.body){
+      const reader=response.body.getReader(),decoder=new TextDecoder();let pending="",result={sources:[] as Source[],unavailable:0};
+      try{
+        while(true){
+          const {done,value}=await reader.read();pending+=decoder.decode(value,{stream:!done});
+          const lines=pending.split("\n");pending=lines.pop()??"";
+          for(const line of lines){if(!line.trim())continue;result=parse(JSON.parse(line));if(result.sources.length)onEarly(result.sources);}
+          if(done)return result;
+        }
+      }finally{await reader.cancel().catch(()=>{});}
+    }
+    return parse(await response.json());
   }
 
   async function verifyVideoRange(root:URL,signal:AbortSignal){
@@ -184,7 +197,13 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
       });
       if(response.status===200){
         try{
-          await verifyVideoRange(address,AbortSignal.any([deadline,AbortSignal.timeout(15000)]));
+          const checkSignal=AbortSignal.any([deadline,AbortSignal.timeout(15000)]);
+          const ready=await response.json().catch(()=>({}));
+          if(typeof ready.rangePath==="string"&&/^segment-video-\d{6,8}\.m4s$/.test(ready.rangePath)){
+            const part=await fetcher(new URL(ready.rangePath,address),{...options,headers:{Range:"bytes=0-1"},signal:checkSignal});
+            if(part.status!==206||!/^bytes 0-1\/\d+$/.test(part.headers.get("Content-Range")??"")||(await part.arrayBuffer()).byteLength!==2)
+              throw Error("PROXY-RANGO · El primer segmento no entregó los dos bytes solicitados.");
+          }else await verifyVideoRange(address,checkSignal);
         }catch(error){
           signal.throwIfAborted();
           diagnose?.(error instanceof Error&&error.message.startsWith("PROXY-")?error.message.split(" · ")[0]:"PROXY-LECTURA");

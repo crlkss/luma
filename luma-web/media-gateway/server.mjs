@@ -97,7 +97,8 @@ function candidate(item,group){
     const file=item.mode==="file"||/\.(mkv|mp4|m4v|webm|mov|avi|ts|mpg|wmv|flv|mxf|ogv)$/i.test(url.pathname)||
       /\S+\.(?:mkv|mp4|m4v|webm|mov|avi)(?=\s|$)/i.test(description);
     const avc=/\b(?:avc|h[ .]?264|x264)\b/i.test(description);
-    return {url:url.href,mode:hls?"hls":file?"file":"auto",quality:definition,provider:group.name,avc,
+    const needsTranscode=/\b(?:av01|av1|vp9|vp09|mpeg[ -]?2)\b/i.test(description);
+    return {url:url.href,mode:hls?"hls":file?"file":"auto",quality:definition,provider:group.name,avc,needsTranscode,
       headers:authorizedHeaders(item.behaviorHints?.proxyHeaders?.request??item.headers)};
   }catch{return;}
 }
@@ -385,31 +386,37 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
             }
             return group.allProfiles||group.profiles.has(profile)?[group]:[];
           });
-          const feeds=await Promise.allSettled(groups.map(group=>upstreamCandidates(group,key,ids,type,signal,upstream)));
+          const streamUpdates=req.headers.accept?.includes("application/x-ndjson");
+          const candidates=[],leases=new Map();
+          const viewer=typeof query.viewer==="string"&&profilePattern.test(query.viewer)?query.viewer:undefined;
+          const rank=()=>{
+            const ordered=[...candidates].sort((a,b)=>compatibilityOrder(b.source)-compatibilityOrder(a.source));
+            const represented=new Set(),first=[],extra=[];
+            for(const entry of ordered){
+              (represented.has(entry.group)?extra:first).push(entry);
+              represented.add(entry.group);
+            }
+            return [...first,...extra].slice(0,10).map(({source,group})=>{
+              const key=group.name+"\n"+source.url;
+              if(leases.has(key))return leases.get(key);
+              const lease=createSession(profile,source,group.policy,preferred,viewer);
+              const result={id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
+                quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls",clientRemux:config.clientRemux&&source.mode!=="hls"&&!source.needsTranscode};
+              leases.set(key,result);return result;
+            });
+          };
+          if(streamUpdates)res.writeHead(200,{"Content-Type":"application/x-ndjson; charset=utf-8","X-Accel-Buffering":"no"});
+          const feeds=await Promise.allSettled(groups.map(async group=>{
+            const found=await upstreamCandidates(group,key,ids,type,signal,upstream);
+            for(const source of found)candidates.push({source,group});
+            if(streamUpdates&&found.length&&!client.signal.aborted)res.write(JSON.stringify({sources:rank(),done:false})+"\n");
+            return found;
+          }));
           client.signal.throwIfAborted();
-          const sources=[];
-          const candidates=[];
-          for(const [index,feed] of feeds.entries()){
-            if(feed.status!=="fulfilled")continue;
-            const group=groups[index];
-            for(const source of feed.value)candidates.push({source,group});
-          }
-          candidates.sort((a,b)=>compatibilityOrder(b.source)-compatibilityOrder(a.source));
-          // Reserve a slot for each provider before filling the remaining quality choices.
-          const represented=new Set();
-          const first=[],extra=[];
-          for(const entry of candidates){
-            (represented.has(entry.group)?extra:first).push(entry);
-            represented.add(entry.group);
-          }
-          for(const {source,group} of [...first,...extra].slice(0,10)){
-            const viewer=typeof query.viewer==="string"&&profilePattern.test(query.viewer)?query.viewer:undefined;
-            const lease=createSession(profile,source,group.policy,preferred,viewer);
-            sources.push({id:lease.id,path:`/v1/media/${lease.id}/index.m3u8`,name:group.name,
-              quality:source.quality?Math.min(source.quality,1080):undefined,prepare:source.mode!=="hls",clientRemux:config.clientRemux&&source.mode!=="hls"});
-          }
+          const sources=rank();
           console.info(JSON.stringify({event:"resolve",key:lookupKey??"live",ms:Date.now()-started,providers:groups.map((group,index)=>({name:group.name,count:feeds[index].status==="fulfilled"?feeds[index].value.length:null})),count:sources.length}));
-          json(res,200,{sources,unavailable:feeds.filter(feed=>feed.status==="rejected").length});
+          const result={sources,unavailable:feeds.filter(feed=>feed.status==="rejected").length};
+          if(streamUpdates)res.end(JSON.stringify({...result,done:true})+"\n");else json(res,200,result);
         }catch(error){
           if(error instanceof SyntaxError)throw new MediaError("SOLICITUD_INVALIDA",400);
           throw error;
@@ -428,7 +435,13 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
         if(session.relayHls){json(res,200,{ready:true});return;}
         await startConversion(session);
         const ready=session.relayHls||session.output&&await stat(join(session.output,"index.m3u8")).then(()=>true,()=>false);
-        json(res,ready?200:202,{ready:!!ready});
+        let rangePath;
+        if(ready&&!session.relayHls){
+          const list=await readFile(join(session.output,"track-video.m3u8"),"utf8").catch(()=>"");
+          const segment=list.split(/\r?\n/).find(line=>/^segment-video-\d{6,8}\.m4s$/.test(line));
+          if(segment)rangePath=segment;
+        }
+        json(res,ready?200:202,{ready:!!ready,rangePath});
         return;
       }
       if(req.method!=="GET"&&req.method!=="HEAD")throw new MediaError("METODO_INVALIDO",405);

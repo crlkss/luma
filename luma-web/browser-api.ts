@@ -150,7 +150,7 @@ export function installBrowserApi() {
               const send=(update:unknown)=>{
                 if(!cancelled&&!signal.aborted)controller.enqueue(encoder.encode(JSON.stringify(update)+"\n"));
               };
-              void sources.resolve(body,signal,family.mediaSession(),store.providers)
+              void sources.resolve(body,signal,family.mediaSession(),store.providers,early=>send({sources:early,errors:[],done:false}))
                 .then(send).catch(error=>send({error:error.message,done:true})).finally(()=>{if(!cancelled)controller.close();});
             },
             cancel(){cancelled=true;},

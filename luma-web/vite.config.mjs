@@ -38,7 +38,7 @@ export default defineConfig({
         return code.replaceAll(".luma-android", ".luma-web");
       if (base === "/" || !id.replaceAll("\\","/").includes("/components/")) return;
       // Shared Android assets use paths rooted at the app. Scope them to the PWA on Pages.
-      return code.replace(/(["`])\/(?=references\/|home-logos\/|prisma-mark\.svg)/g, "$1"+base);
+      return code.replace(/(["`])\/(?=references\/|home-logos\/|prisma-mark\.svg|luma-wide\.svg)/g, "$1"+base);
     },
   },{
     name: "luma-installable-shell",

@@ -270,3 +270,11 @@
  .luma-web .prisma-spotlight-overview { text-wrap:pretty; }
  .luma-web .profile-picker-initial input,.luma-web dialog.modal input:not([type=range]) { font-size:16px; }
 }
+.luma-web .web-play-gesture { position:absolute; inset:0; display:grid; place-items:center; z-index:5; border:0; background:transparent; color:white; }
+.luma-web .web-play-gesture span { width:66px; height:66px; display:grid; place-items:center; border-radius:50%; background:#ffffff21; border:1px solid #ffffff40; font-size:25px; padding-left:3px; }
+.luma-web .player-error .web-error-close { position:absolute; right:max(14px,env(safe-area-inset-right)); top:max(14px,env(safe-area-inset-top)); display:grid; place-items:center; border-radius:50%; min-width:44px; min-height:44px; color:#fff; background:#ffffff16; border:0; font-size:28px; line-height:1; cursor:pointer; }
+.luma-web .cinema-chrome .cinema-bottom p[role=status] button { border:none; background:#ffffff1b; border-radius:50%; color:#fff; width:32px; height:32px; margin-left:8px; }
+.luma-web .cinema-player .player-error { pointer-events:auto; inset:auto; top:50%; left:50%; transform:translate(-50%,-50%); width:min(420px,calc(100% - 32px - var(--luma-safe-left) - var(--luma-safe-right))); max-height:calc(100dvh - var(--luma-safe-top) - var(--luma-safe-bottom) - 48px); overflow:auto; z-index:8; padding:52px 22px 22px; background:#161617f5; border:1px solid #ffffff23; border-radius:20px; }
+.luma-web .player-error .web-error-close { pointer-events:auto; top:6px; right:6px; }
+.luma-web .player-error p { overflow-wrap:anywhere; }
+.luma-web .player-error textarea { width:100%; max-height:110px; font-size:12px; }

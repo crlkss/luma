@@ -744,3 +744,16 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
     transition: background-color 140ms ease, box-shadow 140ms ease;
   }
 }
+/* A compact horizontal signature and low-cost remote feedback. */
+.luma-tv .prisma-app .prisma-nav .prisma-brand img.luma-tv-wordmark {
+ width:clamp(88px,10vw,146px); height:auto; flex:none;
+}
+.luma-tv .prisma-app .prisma-nav .prisma-brand { padding-inline:4px; }
+.luma-tv .prisma-app :is(.prisma-poster,.continue-card,.prisma-providers button,.prisma-spotlight-actions button):focus-visible {
+ outline:2px solid #f6f6f7; outline-offset:3px;
+}
+@media(prefers-reduced-motion:no-preference){
+ .luma-tv .prisma-app :is(.prisma-poster,.continue-card){transition:transform 165ms cubic-bezier(.2,.8,.2,1),border-color 130ms ease;}
+ .luma-tv .prisma-app :is(.prisma-spotlight-actions button,.prisma-nav-tools button,.prisma-providers button):active { transform:scale(.965); }
+}
+@media(max-width:680px){.luma-tv .prisma-app .prisma-nav .prisma-brand img.luma-tv-wordmark{width:74px;}}

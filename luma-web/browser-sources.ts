@@ -191,7 +191,7 @@ export function browserSources(fetcher:typeof fetch) {
     return {sources,message,externalOnly:entries.some((entry:any)=>!!entry?.externalUrl)&&!sources.length};
   }
   async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
-    signal:AbortSignal,session?:MediaSession,providers:WebProvider[]=[]) {
+    signal:AbortSignal,session?:MediaSession,providers:WebProvider[]=[],onEarly?:(sources:Source[])=>void) {
     const empty=(message:string)=>{
       if(typeof window!=="undefined"&&/^PROXY-(?:CONFIG|RED|PERFIL|INVITACI)/.test(message))
         window.dispatchEvent(new CustomEvent("luma:connection-error",{detail:message}));
@@ -202,7 +202,7 @@ export function browserSources(fetcher:typeof fetch) {
     const tmdbId=query.tmdbId??catalogId;
     const imdb=query.imdb||cinemetaImdb(catalogId)||await browserImdb(query.type,tmdbId,signal);
     try{
-      const result=await managedSources({...query,imdb,tmdbId,providers:personalMediaProviders(providers)},session,signal);
+      const result=await managedSources({...query,imdb,tmdbId,providers:personalMediaProviders(providers)},session,signal,onEarly);
       if(!result.sources.length)return empty(result.unavailable?
         "PROXY-ORIGEN · Algún proveedor no respondió. Vuelve a intentar.":
         "PROXY-SIN-EDICIÓN · Los proveedores autorizados del proxy no devolvieron vídeo para este título o episodio.");

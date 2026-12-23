@@ -81,6 +81,7 @@ export default function Player({
   const nativeOpening=useRef(false);
   const waitingForTap=useRef(false);
   const [showPlayButton,setShowPlayButton]=useState(false);
+  const autoplayMuted=useRef(false);
   const fallbackRef=useRef<(reason:string)=>void>(()=>{});
   const host = useRef<HTMLDivElement>(null);
   const [gstAudio,setGstAudio]=useState<any[]>([]),[audioIndex,setAudioIndex]=useState(0),[engineNote,setEngineNote]=useState("");
@@ -255,7 +256,7 @@ export default function Player({
   useEffect(() => {
     const mediaRequest=new AbortController();
     let cancelled=false,instance:any;let waitingTimer:ReturnType<typeof setTimeout>|undefined;let resumeApplied=false;
-    waitingForTap.current=false;setShowPlayButton(false);
+    waitingForTap.current=false;autoplayMuted.current=false;setShowPlayButton(false);
     setError("");setLoading(true);setTracks([]);setText([]);setQuality("auto");setNativeAudio([]);
     setAdaptedAudio([]);setAdaptedAudioId(undefined);setAudioNotice("");
     if(!source)return;
@@ -327,10 +328,19 @@ export default function Player({
         }
         if(preparingGateway)instance.on(["progress","durationchange","timeupdate"],resumeGatewayWhenAvailable);
         function handlePlayFailure(failure:unknown){
-          if(!cancelled&&lumaWeb&&failure instanceof DOMException&&failure.name==="NotAllowedError"){
-            waitingForTap.current=true;setShowPlayButton(true);setLoading(false);
-            recordDiagnosis("NAVEGADOR-REQUIERE-TOQUE");
+          if(cancelled||!lumaWeb||!(failure instanceof DOMException)||failure.name!=="NotAllowedError")return;
+          const element=video.current;
+          if(!element)return;
+          // Safari permits muted inline autoplay even when the asynchronous
+          // source lookup has outlived the original user activation.
+          if(!element.muted){
+            autoplayMuted.current=true;
+            element.muted=true;
+            void element.play().catch(handlePlayFailure);
+            return;
           }
+          waitingForTap.current=true;setShowPlayButton(true);setLoading(false);
+          recordDiagnosis("NAVEGADOR-REQUIERE-TOQUE");
         }
         instance.on("loadedmetadata",()=>{
           if(lumaWeb&&!preparingGateway&&!localMkv&&nuveNotice(source,instance.duration())){
@@ -747,13 +757,19 @@ export default function Player({
       aria-modal="true"
       aria-label={`Reproducir ${media.title}`}
     >
-      <div className="video-wrap">
+      <div className="video-wrap" onPointerDownCapture={event=>{
+        if(!lumaWeb||!autoplayMuted.current||event.target instanceof Element&&event.target.closest("button,a,input,textarea,select"))return;
+        if(video.current){video.current.muted=false;autoplayMuted.current=false;}
+      }}>
         <div ref={host} className="videojs-host"/>
         {loading&&!showPlayButton&&<PlaybackLoading/>}
-        {showPlayButton&&<button className="primary" type="button" style={{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-50%)",zIndex:5}}
-          onClick={()=>void video.current?.play().catch(()=>setSwitchNotice("Vuelve a pulsar Reproducir."))}>Reproducir</button>}
+        {showPlayButton&&<button className="web-play-gesture" type="button" aria-label="Iniciar reproducción" onClick={()=>{
+          const element=video.current;if(!element)return;element.muted=playbackPreferences.current.muted;autoplayMuted.current=false;
+          void element.play().catch(()=>setSwitchNotice("Toca la pantalla para iniciar el vídeo."));
+        }}><span aria-hidden="true">▶</span></button>}
         {error && (
           <div className="player-error">
+            {lumaWeb&&<button className="web-error-close" type="button" aria-label="Cerrar reproductor" onClick={onClose}>×</button>}
             <AlertCircle />
             <p>{error}</p>
             {lumaWeb&&<div className="web-mkv-file">
@@ -774,7 +790,7 @@ export default function Player({
         )}
       </div>
       {!loading&&switchNotice&&<div className="switch-notice" role="status">{switchNotice}</div>}
-      <PlayerChrome onCast={onCast?()=>onCast(()=>video.current?.currentTime??resume,()=>{video.current?.pause();void save().then(onClose);}):undefined} webPanels={webPanels} playKey={playKey} media={media} loading={loading} episodePanel={onSelectEpisode&&playKey.split(":")[3]?<EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={async episode=>{void save();await onSelectEpisode(episode);}}/>:undefined} onNextEpisode={nextEpisode?async()=>{void save();await nextEpisode.play();}:undefined} onSeek={seekTo} player={activePlayer} title={media.title} overview={media.overview} episodeDetails={media.playbackEpisode} episodePosition={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]} · Episodio ${playKey.split(":")[3]}`:undefined} seasonLabel={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]}`:undefined} onClose={()=>{if(loading)onClose();else void save().then(onClose);}}>
+      <PlayerChrome onSurfaceTap={()=>{if(autoplayMuted.current&&video.current){video.current.muted=false;autoplayMuted.current=false;}}} onCast={onCast?()=>onCast(()=>video.current?.currentTime??resume,()=>{video.current?.pause();void save().then(onClose);}):undefined} webPanels={webPanels} playKey={playKey} media={media} loading={loading} episodePanel={onSelectEpisode&&playKey.split(":")[3]?<EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={async episode=>{void save();await onSelectEpisode(episode);}}/>:undefined} onNextEpisode={nextEpisode?async()=>{void save();await nextEpisode.play();}:undefined} onSeek={seekTo} player={activePlayer} title={media.title} overview={media.overview} episodeDetails={media.playbackEpisode} episodePosition={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]} · Episodio ${playKey.split(":")[3]}`:undefined} seasonLabel={playKey.split(":")[3]?`Temporada ${playKey.split(":")[2]}`:undefined} onClose={()=>{if(loading)onClose();else void save().then(onClose);}}>
       <div className="player-controls">
         <button className="resync-button" onClick={resynchronize}>Resincronizar audio y vídeo</button>
         <p>Recarga desde la posición actual si aparece un desfase tras adelantar o cambiar el audio.</p>

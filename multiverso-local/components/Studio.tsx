@@ -1067,7 +1067,7 @@ export default function Studio({web=false}:{web?:boolean}={}) {
       <LumaUpdatePrompt update={lumaUpdate} visible={!releaseNotice.open && !setupGuide && !panel && !playing && !openingPlayback && !selected}/>
 
       <header className="prisma-nav">
-        {television?<div className="prisma-brand" aria-label="Luma"><img src="/prisma-mark.svg" width={27} height={27} alt=""/><span>luma.</span></div>:
+        {television?<div className="prisma-brand" aria-label="Luma"><img className="luma-tv-wordmark" src="/luma-wide.svg" width={140} height={40} alt="Luma"/></div>:
         <button className="prisma-brand" aria-label="Volver al inicio de Luma" onClick={()=>navigateHome("home")}>
           <img src="/prisma-mark.svg" width={27} height={27} alt=""/><span>luma.</span>
         </button>}
