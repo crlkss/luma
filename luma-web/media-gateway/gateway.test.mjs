@@ -259,3 +259,25 @@ test("hybrid proxy relays only a bounded range from an authorized session",async
     assert.equal((await fetch(raw)).status,416);
   });
 });
+
+test("streaming delivers a fast provider before a slow provider and retains its lease",async()=>{
+  const config=loadConfig({origins:[webOrigin],sources:[
+    {name:"Fast",profiles:[profile],hosts:["media.example.org"],items:{"movie:33":[{url:upstreamVideo}]}},
+    {name:"Slow",clientManifestHost:"plus.nuvehub.app",hosts:["plus.nuvehub.app","media.example.org"]}
+  ]});
+  let release;const blocked=new Promise(resolve=>{release=resolve;});
+  const upstream=async url=>{
+    await blocked;
+    return {url:new URL(url),headers:{},status:200,stream:Readable.from([Buffer.from(JSON.stringify({streams:[{url:"https://media.example.org/other.mp4"}]}))])};
+  };
+  await withServer(config,upstream,async base=>{
+    try{
+      const response=await fetch(base+"/v1/resolve",{method:"POST",headers:{Origin:webOrigin,Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/x-ndjson"},body:JSON.stringify({profile,key:"movie:33",id:"tt1234567",providers:[{manifest:"https://plus.nuvehub.app/my-account/manifest.json"}]})});
+      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+      const first=await reader.read();const early=JSON.parse(first.value.trim());
+      assert.equal(early.done,false);assert.equal(early.sources[0].name,"Fast");
+      release();let tail="";while(true){const part=await reader.read();if(part.done)break;tail+=part.value;}
+      const final=JSON.parse(tail.trim().split("\n").at(-1));assert.equal(final.done,true);assert.equal(final.sources.length,2);assert.equal(final.sources.find(source=>source.name==="Fast").id,early.sources[0].id);
+    }finally{release();}
+  });
+});
