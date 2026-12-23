@@ -1,5 +1,5 @@
-const shellCache = "luma-web-shell-" + "5ac10e7e051c4631";
-const shellFiles = ["./","prisma-mark.svg","assets/index-DoMfhJBJ.css","assets/index-D_M8gg7V.js"].map(path => new URL(path, self.registration.scope).href);
+const shellCache = "luma-web-shell-" + "b5adc0e06259e26a";
+const shellFiles = ["./","prisma-mark.svg","assets/index-CHX_2KKA.css","assets/index-DNgtkIWK.js"].map(path => new URL(path, self.registration.scope).href);
 const shellSet = new Set(shellFiles);
 const home = self.registration.scope;
 
