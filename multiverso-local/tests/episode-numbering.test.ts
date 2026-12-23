@@ -111,3 +111,18 @@ test("Wano resolves an alternate addon ID and requires proof of the returned epi
     ],{episodeNumbering:end,fileIdx:0},{mediaId:37854,season:21,episode:1088})?.index,1);
   }finally{globalThis.fetch=originalFetch;}
 });
+
+import {latestByTitle} from "../lib/watch-progress";
+import type {Progress} from "../lib/types";
+
+test("cross-platform resume follows actual playback time including Android fractional timestamps",()=>{
+  const media={id:42,type:"tv" as const,title:"Series",overview:"",poster:"",backdrop:"",year:"2020",rating:8};
+  const records:Progress[]=[
+    {key:"tv:42:1:4",media,seconds:192.42,duration:3600,updatedAt:"2026-12-23T12:00:00.999Z"},
+    {key:"tv:42:1:5",media,seconds:21.725,duration:3600,updatedAt:"2026-12-23T12:00:01Z"},
+    {key:"tv:42:1:3",media,seconds:3599,duration:3600,updatedAt:"2026-12-23T12:00:00.990001Z"},
+  ];
+  const [latest]=latestByTitle(records);
+  assert.equal(latest.key,"tv:42:1:5");
+  assert.equal(latest.seconds,21.725);
+});
