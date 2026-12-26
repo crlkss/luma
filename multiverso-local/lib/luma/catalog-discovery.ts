@@ -21,6 +21,7 @@ export function normalize(
     releaseDate:x.release_date||x.first_air_date||undefined,
     rating: x.vote_average || 0,
     voteCount: x.vote_count,
+    popularity:x.popularity,
     keywords: (x.keywords?.keywords??x.keywords?.results)?.map((item:any)=>item.name),
     alternateTitles:(x.alternative_titles?.titles??x.alternative_titles?.results)?.map((item:any)=>item.title),
     platform,

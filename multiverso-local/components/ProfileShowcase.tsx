@@ -1,7 +1,7 @@
 "use client";
 
-import {useEffect,useState} from "react";
-import {ArrowLeft,ImagePlus,Play,Trash2} from "lucide-react";
+import {useEffect,useRef,useState} from "react";
+import {ArrowLeft,ImagePlus,Play,Trash2,X} from "lucide-react";
 import {familyRequest} from "@/lib/luma/family-client";
 import {imageData} from "@/lib/luma/profile-avatars";
 import type {Profile,ProfileBanner,ProfileCard,ProfileContact} from "@/lib/types";
@@ -29,6 +29,8 @@ export default function ProfileShowcase({active,profiles,onBack,bannerOnly=false
   const [saving,setSaving]=useState(false);
   const [message,setMessage]=useState("");
   const [editingBanner,setEditingBanner]=useState(false);
+  const bannerDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(editingBanner&&!bannerDialog.current?.open)bannerDialog.current?.showModal();},[editingBanner,bannerOnly]);
   const [poster,setPoster]=useState("");
   const [motion,setMotion]=useState("");
   const [playing,setPlaying]=useState(false);
@@ -70,7 +72,7 @@ export default function ProfileShowcase({active,profiles,onBack,bannerOnly=false
   async function attachImage(file:File){
     setSaving(true);setMessage("");
     try{
-      const value=file.type==="image/gif"?(file.size<=525_000?await fileData(file):undefined):await imageData(file,960,360);
+      const value=file.type==="image/gif"?(file.size<=525_000?await fileData(file):undefined):await imageData(file,1440,540);
       if(!value||value.length>720_000)throw Error("Elige un GIF de hasta 525 KB o una foto fija.");
       setPoster(value);
       if(file.type==="image/gif")setMotion("");
@@ -113,7 +115,9 @@ export default function ProfileShowcase({active,profiles,onBack,bannerOnly=false
     {message&&<p role="alert" className="profile-auth-error">{message}</p>}
     {!bannerOnly&&busy&&<p role="status">Cargando perfil…</p>}
     {!bannerOnly&&!canShare&&<p>Sincroniza tu perfil para compartir opiniones con tu grupo.</p>}
-    {owner&&editingBanner&&shown&&<form className="profile-showcase-form" onSubmit={event=>{
+    {owner&&editingBanner&&shown&&<dialog ref={bannerDialog} className="luma-banner-editor" onCancel={()=>setEditingBanner(false)} aria-labelledby="luma-banner-editor-title">
+    <header><h2 id="luma-banner-editor-title">Personaliza tu banner</h2><button type="button" aria-label="Cerrar" onClick={()=>setEditingBanner(false)}><X size={20}/></button></header>
+    <form className="profile-showcase-form" onSubmit={event=>{
       event.preventDefault();const banner:ProfileBanner|null=poster?{image:poster,...(motion?{motion}:{})}:null;
       void update("profile-card-banner",{banner},()=>setEditingBanner(false));
     }}>
@@ -129,7 +133,7 @@ export default function ProfileShowcase({active,profiles,onBack,bannerOnly=false
         {motion&&<button type="button" disabled={saving} onClick={()=>setMotion("")}>Quitar video</button>}
         {shown.banner&&<button type="button" disabled={saving} onClick={()=>void update("profile-card-banner",{banner:null},()=>setEditingBanner(false))}>Quitar banner</button>}
       </div>
-    </form>}
+    </form></dialog>}
     {!bannerOnly&&shown&&<section className="profile-opinions">
       <header><h3>Opiniones</h3>{owner&&<button type="button" onClick={()=>setComposing(current=>!current)}>Escribir opinión</button>}</header>
       {composing&&owner&&<form className="profile-showcase-form" onSubmit={event=>{

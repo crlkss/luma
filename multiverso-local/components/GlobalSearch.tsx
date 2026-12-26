@@ -23,6 +23,8 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
   const [error,setError]=useState("");
   const [retry,setRetry]=useState(0);
   const input=useRef<HTMLInputElement>(null);
+  const moreRef=useRef<HTMLButtonElement>(null);
+  const emptyPages=useRef(0);
   useEffect(()=>{if(!compact||cinema)input.current?.focus();},[compact,!!cinema]);
   useEffect(()=>{
     const term=query.trim();
@@ -34,14 +36,21 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
       try{
         const result=await findTitles(term,page,abort.signal);
         if(abort.signal.aborted)return;
-        setPages(result.totalPages);
+        if(page>1&&!result.items.length)emptyPages.current++;else emptyPages.current=0;
+        setPages(emptyPages.current>=2?page:result.totalPages);
         setItems(previous=>page===1?result.items:rankCatalogHits(term,[...previous,...result.items]));
       }catch(e){if(!abort.signal.aborted)setError((e as Error).message);}
       finally{if(!abort.signal.aborted)setLoading(false);}
     },page===1?280:0);
     return()=>{clearTimeout(timer);abort.abort();};
   },[query,page,retry]);
+  useEffect(()=>{
+    if(loading||error||page>=pages||!moreRef.current||typeof IntersectionObserver==="undefined")return;
+    const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();setPage(value=>value+1);}}, {rootMargin:"220px"});
+    observer.observe(moreRef.current);return()=>observer.disconnect();
+  },[page,pages,loading,error]);
   function changeQuery(value:string){
+    emptyPages.current=0;
     setQuery(value);
     setItems([]);
     setPage(1);
@@ -64,7 +73,7 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
         else if(!compact||cinema)close();
         return;
       }
-      if(event.key==="Enter"&&!loading&&items[0]){
+      if(event.key==="Enter"&&!loading&&items[0]&&!genres.length){
         event.preventDefault();
         open(searchMedia(items[0]));
       }
@@ -75,7 +84,7 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(value=>value+1)}>Reintentar</button></p>}
     {!loading&&!error&&query.trim().length>=2&&!items.length&&<p>No se encontraron títulos en esta página.</p>}
     {cinema&&genres.length>0&&items.length>0?<section className="prisma-shelf" aria-label="Resultados de búsqueda">
-      <h2>Resultados</h2>
+      <h2>{[...new Set(genres.map(genre=>genre.facet))].join(" · ")}</h2>
       <PosterGrid items={items.map(searchMedia)} onOpen={open}/>
     </section>:cinema?lead&&<>
       <PrismaSpotlight media={lead} label="Reproducir" onPlay={()=>cinema.play(lead)}
@@ -107,6 +116,6 @@ export default function GlobalSearch({open,close,compact=false,cinema,explore}:{
         </article>;
       })}
     </div>}
-    {page<pages&&<button className="secondary" disabled={loading||!!error} onClick={()=>setPage(n=>n+1)}>Más resultados</button>}
+    {page<pages&&<button ref={moreRef} className="secondary" disabled={loading||!!error} onClick={()=>setPage(n=>n+1)}>Más resultados</button>}
   </section>;
 }

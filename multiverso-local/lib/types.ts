@@ -19,6 +19,7 @@ export type Media = {
   keywords?: string[];
   synopsisTerms?: string;
   voteCount?: number;
+  popularity?: number;
   cast?: string[];
   directors?: string[];
   runtime?: number;

@@ -27,7 +27,7 @@ function media(row,type,platform) {
     originalLanguage:row.original_language,overview:row.overview||"",
     poster:image(row.poster_path,"w342"),backdrop:image(row.backdrop_path,"w1280"),
     year:(row.release_date||row.first_air_date||"").slice(0,4),releaseDate:row.release_date||row.first_air_date||undefined,
-    rating:row.vote_average||0,voteCount:row.vote_count,
+    rating:row.vote_average||0,voteCount:row.vote_count,popularity:row.popularity,
     runtime:row.runtime||undefined,genres:row.genre_ids||row.genres?.map(genre=>genre.id),
     seasons:row.seasons?.map(({season_number,episode_count,name})=>({season_number,episode_count,name}))};
 }

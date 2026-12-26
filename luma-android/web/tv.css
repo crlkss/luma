@@ -746,7 +746,7 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
 }
 /* A compact horizontal signature and low-cost remote feedback. */
 .luma-tv .prisma-app .prisma-nav .prisma-brand img.luma-tv-wordmark {
- width:clamp(88px,10vw,146px); height:auto; flex:none;
+ width:clamp(104px,12vw,174px); height:auto; flex:none;
 }
 .luma-tv .prisma-app .prisma-nav .prisma-brand { padding-inline:4px; }
 .luma-tv .prisma-app :is(.prisma-poster,.continue-card,.prisma-providers button,.prisma-spotlight-actions button):focus-visible {

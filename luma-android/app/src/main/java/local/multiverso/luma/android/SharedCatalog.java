@@ -160,6 +160,17 @@ final class SharedCatalog {
             .put("totalPages",Math.min(500,payload.optInt("total_pages",page))).put("demo",false);
     }
 
+    JSONObject search(String query,int page) throws Exception {
+        JSONObject raw=read("tmdb","search/multi",Map.of("query",query,"page",Integer.toString(page)),4200,300000);
+        JSONArray results=raw.optJSONArray("results"),items=new JSONArray();
+        for(int i=0;results!=null&&i<results.length();i++){
+            JSONObject row=results.getJSONObject(i);String type=row.optString("media_type");
+            if(row.optBoolean("adult")||!java.util.Set.of("movie","tv").contains(type))continue;
+            JSONObject item=media(row,type,"");if(Catalog.editorialTv(item))continue;
+            items.put(new JSONObject().put("media",item).put("checked",false).put("services",new JSONArray()));
+        }
+        return new JSONObject().put("items",items).put("totalPages",Math.min(500,raw.optInt("total_pages",1))).put("page",page).put("region","MX");
+    }
     JSONObject detail(String type,long id) throws Exception {
         JSONObject raw=read("tmdb",type+"/"+id,Map.of("append_to_response","external_ids,credits"),4200,3600000);
         if(raw.optBoolean("adult"))return null;
@@ -195,7 +206,7 @@ final class SharedCatalog {
             .put("title",raw.optString(type.equals("movie")?"title":"name")).put("overview",raw.optString("overview"))
             .put("poster",image(raw.optString("poster_path"),"w500")).put("backdrop",image(raw.optString("backdrop_path"),"w1280"))
             .put("year",date.substring(0,Math.min(date.length(),4))).put("releaseDate",date)
-            .put("rating",raw.optDouble("vote_average",0)).put("voteCount",raw.optInt("vote_count",0))
+            .put("rating",raw.optDouble("vote_average",0)).put("voteCount",raw.optInt("vote_count",0)).put("popularity",raw.optDouble("popularity",0))
             .put("originalLanguage",raw.optString("original_language")).put("genres",genres);
         if(external!=null&&external.optString("imdb_id").matches("tt[0-9]{7,10}"))title.put("imdb",external.getString("imdb_id"));
         if(raw.optJSONArray("seasons")!=null)title.put("seasons",raw.getJSONArray("seasons"));

@@ -345,7 +345,7 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(url.pathname==="/health"&&req.method==="GET"){json(res,200,{ready:true});return;}
       if(url.pathname==="/v1/catalog"&&req.method==="GET"&&origin){
         const path=url.searchParams.get("path")||"";
-        if(!/^(?:(?:discover|watch\/providers)\/(?:movie|tv)|search\/company)$/.test(path)||!allowed("catalog:"+req.socket.remoteAddress,120))
+        if(!/^(?:(?:discover|watch\/providers)\/(?:movie|tv)|search\/(?:company|multi|movie|tv))$/.test(path)||!allowed("catalog:"+req.socket.remoteAddress,120))
           throw new MediaError("CATALOGO_SOLICITUD_INVALIDA",400);
         const filters=new Set(["path","language","page","sort_by","watch_region","with_watch_monetization_types","with_watch_providers","with_companies","query","with_genres","without_genres","with_keywords","with_original_language","with_origin_country","vote_count.gte","first_air_date.lte","primary_release_date.lte"]);
         const upstream=new URL("https://simmoxdguvnigzulgpbf.supabase.co/functions/v1/luma-catalog");

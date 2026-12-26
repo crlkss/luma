@@ -53,7 +53,13 @@ const weighted=[
 ];
 assert.deepEqual(weighted.map(item=>actionMatch(item)?.weight),[15,35,45,60,75,85,100]);
 assert.deepEqual(rankCatalogHits("accion",weighted.map(media=>({media,checked:false,services:[]}))).map(hit=>hit.media.id),
-  [1,2,3,4,5,6,7]);
+  [4,2]);
+const games=[{...title("Juegos","es",[],90),type:"movie" as const,voteCount:4},
+  {...title("Los juegos del hambre","en",[28,12],91),type:"movie" as const,voteCount:22000,popularity:70}];
+assert.equal(rankCatalogHits("juegos",games.map(media=>({media,checked:false,services:[]})))[0]?.media.id,91);
+const anime=[title("Anime","en",[18],92),{...title("One Piece","ja",[16,10759],93),voteCount:5000},
+  {...title("La princesa Mononoke","ja",[16],94),type:"movie" as const,voteCount:8000}];
+assert.deepEqual(rankCatalogHits("anime",anime.map(media=>({media,checked:false,services:[]}))).map(hit=>hit.media.id),[94,93]);
 assert.equal(catalogFieldMatcher("tom cruise")({...weighted[0],cast:["Tom Cruise"]})?.field,"cast");
 assert.equal(catalogFieldMatcher("viaje temporal")({...weighted[0],synopsisTerms:"viaje misterioso temporal ciudad"})?.field,"synopsis");
 assert(!curatedHome({...title("Recep İvedik 8 - Bölüm 1: Veresiye","tr",[35]),type:"movie"}));

@@ -216,10 +216,10 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
     if(aversion>=.65&&taste<aversion*.6)return [];
     const personal=!anchor&&!options.prompt&&positive.length>0;
     const familyWeight=personal?Math.max(0,...positive.filter(seed=>seed.doc.family===doc.family).map(seed=>seed.weight)):0;
-    const familyBonus=(doc.family==="kdrama"||doc.family==="anime")?familyWeight*.19:0;
+    const familyBonus=(doc.family==="kdrama"||doc.family==="anime")?familyWeight*.12:0;
     if(personal&&!shuffle&&taste<.21)return [];
     const repeated=recent&&titleAliases(media).some(key=>recent.has(key));
-    const score=related*5.1+taste*(shuffle?1.5:query.size?.45:1.4)+familyBonus+queryMatch*2.5+
+    const score=related*5.4+taste*(shuffle?1.8:query.size?.45:1.6)+familyBonus+queryMatch*2.5+
       (intent.include.length?queryTopics/intent.include.length*2.1:0)+(titleMatch?.46:0)+
       quality*.75+freshness*(shuffle?.55:.35)-aversion*(shuffle?1.15:.89)-(repeated?2.4:0)+
       Number(titleAliases(media).some(key=>signals.saved.has(key)))*.15+((media.id+round*7)%17)*.006;

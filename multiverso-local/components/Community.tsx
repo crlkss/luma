@@ -211,9 +211,9 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
   const shownList=ownCard?watchlist.map(communityMedia):account?.watchlist;
 
   return <main className={`community-page${personal?" luma-profile-page":""}`}>
-    {personal&&ownCard&&<ProfileShowcase active={profile} profiles={[profile]} bannerOnly/>}
+    {personal&&ownCard&&!scope&&!replyPost&&<ProfileShowcase active={profile} profiles={[profile]} bannerOnly/>}
     {personal&&ownCard&&!canUse&&<section className="community-profile luma-personal-profile">
-      <div className="community-profile-top"><ProfileAvatar profile={profile}/><div><p>Tu perfil</p><h1>{profile.name}</h1></div></div>
+      <div className="community-profile-top"><ProfileAvatar profile={profile}/><div><h1>{profile.name}</h1>{profile.loginName&&<p>@{profile.loginName}</p>}</div></div>
       {profileActions}
       <details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{watchlist.length}</small></summary>
         {watchlist.length?<div>{watchlist.map(media=><MediaCard key={media.type+media.id} media={communityMedia(media)} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en tu lista.</p>}</details>
@@ -247,7 +247,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
       }}><ArrowLeft size={18}/> Volver</button>}
       {viewId&&account&&!scope&&<section className={`community-profile${personal&&ownCard?" luma-personal-profile":""}`}>
         <div className="community-profile-top">
-          <ProfileAvatar profile={account}/><div>{personal&&ownCard&&<p>Tu perfil</p>}<h1>{account.name}</h1>{account.loginName&&<p>@{account.loginName}</p>}</div>
+          <ProfileAvatar profile={account}/><div><h1>{account.name}</h1>{account.loginName&&<p>@{account.loginName}</p>}</div>
           {!ownCard&&visible&&<button type="button" className={"community-button"+(account.isFollowing?" secondary":"")} disabled={busy}
             onClick={()=>run(()=>communityRequest(profile.id,account.isFollowing?"unfollow":"follow",{target:account.id}))}>{account.isFollowing?"Dejar de seguir":"Seguir"}</button>}
         </div>

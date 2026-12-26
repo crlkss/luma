@@ -276,6 +276,7 @@ export async function searchCatalog(query: string, page: number, region = "MX", 
     ? [koreanSeries, ...main.results.filter(x => x.media_type !== "tv" || x.id !== koreanSeries.id)]
     : main.results;
   const filtered=candidates.map(raw=>({raw,media:normalize(raw,raw.media_type)})).filter(item=>!catalogProgram(item.media));
+  if(titleOnly)return {items:filtered.map(({media})=>({media,checked:false,services:[]})),totalPages:main.totalPages,region};
   const items=[];
   for(let index=0;index<filtered.length;index+=5){
     const batch=await Promise.all(filtered.slice(index,index+5).map(async ({raw,media})=>{

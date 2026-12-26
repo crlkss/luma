@@ -161,6 +161,11 @@ export function browserCatalog(fetcher:typeof fetch) {
         const groups=await Promise.all(genreCategories.map(category=>discovery(category.type,page,category.facet,signal,true).then(result=>result.items.length||page>1?result:discovery(category.type,page,category.facet,signal))));
         return {items:groups.flatMap(group=>group.items),totalPages:Math.max(1,...groups.map(group=>group.totalPages))};
       }
+      try{
+        const data=await liveCatalog("search/multi",new URLSearchParams({query,language:"es-MX",page:String(page)}),signal);
+        const items=(data.results??[]).filter((row:any)=>!row.adult&&["movie","tv"].includes(row.media_type)).map((row:any)=>normalizeTmdb(row,row.media_type)).filter((item:Media)=>!catalogProgram(item));
+        if(items.length||page>1)return {items,totalPages:Math.min(500,Number(data.total_pages)||1)};
+      }catch(error){if(signal.aborted)throw error;}
       if(page>1)return {items:[],totalPages:1};
       const local=(await readSnapshot().catch(()=>({library:[]}))).library
         .filter(item=>fuzzyTitleScore(query,[item.title,item.originalTitle])>=.7);

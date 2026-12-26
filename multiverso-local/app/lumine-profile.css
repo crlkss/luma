@@ -95,3 +95,41 @@
   .lumine-dialog[open] { animation:lumine-open 180ms ease-out both; }
   @keyframes lumine-open { from { opacity:0; transform:translateY(8px) scale(.99); } to { opacity:1; transform:none; } }
 }
+
+/* An uninterrupted profile cover, with identity placed over its lower fade. */
+.community-page.luma-profile-page,.luma-tv .community-page.luma-profile-page {
+  --profile-gutter:clamp(20px,7vw,88px);--profile-cover-height:clamp(240px,28vw,420px);
+  width:100%;max-width:none;padding:var(--prisma-nav-height,72px) 0 112px;
+}
+.luma-profile-page > :not(.profile-hero-banner) { width:min(calc(100% - 2 * var(--profile-gutter)),1100px);margin-inline:auto; }
+.luma-profile-page > .profile-hero-banner {width:100%;max-width:none;margin:0;gap:0;}
+.luma-profile-page .profile-hero-banner .profile-showcase-banner {
+  width:100%;height:var(--profile-cover-height);min-height:0;aspect-ratio:auto;border-radius:0;
+  background:radial-gradient(ellipse at 28% 7%,#393a3d 0%,#202123 43%,#101113 82%);
+}
+.luma-profile-page .profile-showcase-banner::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#08080818 0%,transparent 35%,#10111340 59%,#101113 100%);}
+.luma-profile-page .profile-showcase-banner :is(button,.profile-banner-action) {z-index:2;border:1px solid #ffffff38;background:#111315c9;}
+.luma-profile-page .profile-banner-action {right:var(--profile-gutter);top:clamp(14px,2vw,26px);width:48px;height:48px;}
+.luma-profile-page .profile-hero-banner + .community-profile,.luma-profile-page .profile-hero-banner + section > .community-profile,
+.luma-profile-page .profile-hero-banner ~ .luma-personal-profile {position:relative;margin-top:-70px;padding-top:0;z-index:1;}
+.luma-profile-page .luma-personal-profile .community-profile-top {gap:clamp(14px,2vw,24px);flex-wrap:nowrap;align-items:center;}
+.luma-profile-page .luma-personal-profile .community-profile-top .profile-avatar {width:clamp(90px,10vw,138px);height:clamp(90px,10vw,138px);border:3px solid #161719;box-shadow:0 6px 26px #0007;}
+.luma-profile-page .luma-personal-profile .community-profile-top h1 {font-size:clamp(2rem,4.5vw,4rem);letter-spacing:-.045em;overflow-wrap:anywhere;}
+.luma-profile-page .luma-personal-profile .community-counts {margin-left:0;gap:20px;}
+.luma-profile-page .luma-personal-profile .community-profile-description {margin-left:0;}
+.luma-profile-page .luma-profile-shortcuts {display:flex;justify-content:flex-start;gap:9px;margin-block:18px 24px;}
+.luma-profile-page .community-list {margin-left:0;border-top:1px solid #ffffff1a;}
+.luma-profile-page .luma-profile-publications {font-size:clamp(1.25rem,2vw,1.6rem);letter-spacing:-.025em;margin-top:26px;}
+.luma-banner-editor {width:min(560px,calc(100% - 32px));max-height:85dvh;margin:auto;padding:22px;border:1px solid #ffffff29;border-radius:20px;background:#17181a;color:#f4f4f5;overflow:auto;}
+.luma-banner-editor::backdrop {background:#000b;}
+.luma-banner-editor > header {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;}
+.luma-banner-editor .profile-banner-preview {width:100%;aspect-ratio:3;object-fit:cover;border-radius:12px;}
+.luma-tv .community-page.luma-profile-page {--profile-gutter:clamp(30px,5vw,76px);--profile-cover-height:clamp(205px,25vw,350px);}
+.luma-tv .luma-profile-page .profile-banner-action {width:56px;height:56px;}
+@media(max-width:600px){
+ .community-page.luma-profile-page {--profile-gutter:18px;--profile-cover-height:240px;padding-bottom:110px;}
+ .luma-profile-page .profile-hero-banner ~ .luma-personal-profile {margin-top:-44px;}
+ .luma-profile-page .luma-personal-profile .community-profile-top .profile-avatar {width:84px;height:84px;}
+ .luma-profile-page .luma-profile-tools button,.luma-profile-page .luma-profile-edit-trigger {width:41px;min-height:41px;}
+ .luma-profile-page .luma-profile-shortcuts{gap:6px;}
+}

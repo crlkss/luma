@@ -196,6 +196,10 @@ final class MobileApi {
         if(route.equals("search")) {
             if(query.length()<2) return page(page,1,new JSONArray());
             String name=query.substring(0,Math.min(150,query.length()));
+            if(!"flor prueba de reproducción".contains(query.toLowerCase(Locale.ROOT)))try{
+                JSONObject result=app.sharedCatalog.search(name,page);
+                if(page>1||result.optJSONArray("items").length()>0)return result;
+            }catch(Exception unavailable){}
             var films=CompletableFuture.supplyAsync(()->searchItems("movie",name));
             var series=CompletableFuture.supplyAsync(()->searchItems("series",name));
             JSONArray first=films.join(),second=series.join();
