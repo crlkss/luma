@@ -85,13 +85,17 @@ async function integration(){
       const q=url.searchParams.get("q")||"";
       calls.push(url.pathname+" "+q);
       if(url.pathname==="/api/discovery"){
-        assert.equal(url.searchParams.get("facet"),"K-dramas");
+        const facet=url.searchParams.get("facet");
+        if(facet==="Anime")return Response.json({items:url.searchParams.get("type")==="tv"?anime:[],totalPages:4});
+        assert.equal(facet,"K-dramas");
         return Response.json({items:[title("El juego del calamar","ko",[18]),title("논스톱","ko",[18],2)],totalPages:4});
       }
       const media=q==="piece"||q==="pice"||q==="one"?title("One Piece","ja",[16]):q==="space"?title("Space Rangers","en",[10759]):null;
       return Response.json({items:media?[{media,checked:false,services:[]}]:[],totalPages:1});
     }) as typeof fetch;
     assert.deepEqual((await findTitles("k-drama",1,new AbortController().signal)).items.map(hit=>hit.media.title),["El juego del calamar"]);
+    assert.deepEqual((await findTitles("anime",1,new AbortController().signal)).items.map(hit=>hit.media.id),[94,93]);
+    assert(!calls.includes("/api/search anime"));
     assert.deepEqual((await findTitles("one pice",1,new AbortController().signal)).items.map(hit=>hit.media.title),["One Piece"]);
     assert.deepEqual((await findTitles("space ranegers",1,new AbortController().signal)).items.map(hit=>hit.media.title),["Space Rangers"]);
     assert(calls.includes("/api/search space"));
