@@ -36,6 +36,17 @@ async function inspect(ffprobe, url, signal) {
     if(metadataCache.size>=80)metadataCache.delete(metadataCache.keys().next().value);
     metadataCache.set(url,{value,expires:Date.now()+600_000});return value;
   }catch(error){signal.throwIfAborted();if([401,403,404,410,429].includes(error.httpStatus))throw error;}
+  // Start with a bounded network probe; keep the original complete probe for containers
+  // whose headers do not contain a usable audio track or duration.
+  if(/^https?:\/\//i.test(url)){
+    try{
+      const value=await inspectNetwork(ffprobe,url,null,signal);
+      if(Number(value.format?.duration)>0&&value.streams?.some(track=>track.codec_type==="audio")){
+        if(metadataCache.size>=80)metadataCache.delete(metadataCache.keys().next().value);
+        metadataCache.set(url,{value,expires:Date.now()+600_000});return value;
+      }
+    }catch(error){signal.throwIfAborted();if([401,403,404,410,429].includes(error.httpStatus)||error.reason==="timeout")throw error;}
+  }
   const result = await run(ffprobe, ["-v","error",...(/^https?:\/\//i.test(url)?networkInput(url):[]),"-rw_timeout","7000000",
     "-show_entries","format=duration:stream=index,codec_type,codec_name,height,duration,channel_layout,avg_frame_rate:stream_tags=language,title:stream_disposition=comment,visual_impaired,forced,hearing_impaired",
     "-of","json",url], AbortSignal.any([signal,AbortSignal.timeout(8500)]));

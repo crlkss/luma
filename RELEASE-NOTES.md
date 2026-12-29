@@ -1,3 +1,10 @@
+# Luma 1.0.48 · Android, Android TV, Windows y Web
+
+- Comunidad y perfiles renovados, con Me gusta instantáneos, hilos de respuestas, búsqueda de títulos para publicaciones y secciones del perfil.
+- Mensajes en una pantalla independiente en móvil, acceso flotante, búsqueda de conversaciones y Giphy recuperado.
+- En iPhone y iPad se puede abrir el reproductor externo VLC o Infuse. Luma recuerda la elección y ofrece enlaces de la App Store.
+- Optimización del arranque web, proxy multimedia, subtítulos externos Android y TV, y diagnóstico de rendimiento. Se simplificaron los menús sociales en TV.
+
 # Luma 1.0.34 · Android, Android TV, Windows y Web
 
 - Las recomendaciones de México combinan sinopsis, temas, formato, progreso, guardados y valoraciones. La selección reduce duplicados y varía los títulos de cada mezcla.

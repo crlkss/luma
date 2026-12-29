@@ -88,13 +88,14 @@ final class PlayerDiagnostics {
 
     static final class InitialMediaTransfer implements TransferListener {
         private final Uri initialUri;
+        private final java.util.function.Consumer<String> trace;
+        private final java.util.Set<String> traced=new java.util.HashSet<>();
         private long requestedAt=-1;
         private volatile long firstByteMs=-1;
         private volatile long lastNetworkByteAt=-1;
 
-        InitialMediaTransfer(Uri uri) {
-            initialUri=uri;
-        }
+        InitialMediaTransfer(Uri uri) {this(uri,null);}
+        InitialMediaTransfer(Uri uri,java.util.function.Consumer<String> trace) {initialUri=uri;this.trace=trace;}
 
         @Override public void onTransferInitializing(DataSource data,DataSpec request,boolean network) {
             if(network&&requestedAt<0&&initialUri.equals(request.uri))requestedAt=SystemClock.elapsedRealtime();
@@ -104,10 +105,11 @@ final class PlayerDiagnostics {
             if(network&&bytes>0){
                 long now=SystemClock.elapsedRealtime();
                 lastNetworkByteAt=now;
+                if(trace!=null){String path=request.uri.getPath();String stage=initialUri.equals(request.uri)?"first_byte":path!=null&&path.endsWith(".vtt")?"subtitle_first_byte":null;if(stage!=null&&traced.add(stage))trace.accept(stage);}
                 if(requestedAt>=0&&firstByteMs<0&&initialUri.equals(request.uri))firstByteMs=now-requestedAt;
             }
         }
-        @Override public void onTransferEnd(DataSource data,DataSpec request,boolean network) {}
+        @Override public void onTransferEnd(DataSource data,DataSpec request,boolean network) {if(trace!=null&&network&&request.uri.getPath()!=null&&request.uri.getPath().endsWith(".vtt"))trace.accept("subtitle_download_complete");}
         long firstByteMs(){return firstByteMs;}
         boolean hasRecentNetworkProgress(long now,long withinMs){return lastNetworkByteAt>0&&now-lastNetworkByteAt<withinMs;}
     }

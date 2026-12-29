@@ -118,8 +118,14 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(tryAnother(position,true)){attempts++;retries++;}
     };
     private boolean television;
+    private void playbackTrace(String stage){
+        if(BuildConfig.DEBUG&&getIntent().getBooleanExtra("playbackTrace",false))
+            android.util.Log.i("LumaTrace",getIntent().getStringExtra("traceRun")+"|"+stage+"|"+SystemClock.elapsedRealtime());
+    }
     private boolean live;
     private DefaultMediaSourceFactory mediaFactory;
+    private androidx.media3.datasource.DataSource.Factory subtitleDataSource;
+    private ExternalSubtitlePlayback externalSubtitles;
 
     private final PlayerPictureInPicture pictureInPicture=new PlayerPictureInPicture(
         this,()->player,()->surface,()->television,()->offerSkip,()->offerNext,
@@ -128,6 +134,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     @Override public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
+        playbackTrace("player_create");
         television=getIntent().getBooleanExtra("television",false);
         source=getIntent().getData();
         if(source==null&&BuildConfig.DEBUG&&getIntent().hasExtra("fixturePath"))
@@ -146,18 +153,51 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         host=getIntent().getStringExtra("host");if(host==null)host="";
         root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
         if(television)root.setClipChildren(false);
-        surface=new PlayerView(this);surface.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
+        surface=(PlayerView)getLayoutInflater().inflate(R.layout.luma_player_view,root,false);
+        surface.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
         surface.setUseController(false);surface.setKeepScreenOn(true);
         subtitles=LumaSubtitles.attach(surface);
+        externalSubtitles=new ExternalSubtitlePlayback(handler,app.io,()->player,
+            cues->{if(subtitles!=null)subtitles.setCues(LumaSubtitles.style(cues));},this::playbackTrace);
         root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
-        if(television&&!live){
-            tvPauseCard=new TvPauseCard(this,media,season,episode);
-            root.addView(tvPauseCard,new FrameLayout.LayoutParams(-1,-1));
-        }
         loading=new ProgressBar(this);
         root.addView(loading,new FrameLayout.LayoutParams(dp(42),dp(42),Gravity.CENTER));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setGravity(Gravity.CENTER);status.setVisibility(View.GONE);
         root.addView(status,new FrameLayout.LayoutParams(-1,-1));
+        setContentView(root);
+        softwarePreferred=BuildConfig.DEBUG&&getIntent().getBooleanExtra("softwareFixture",false);
+        if(television)tvAudioOutput=new TvAudioOutput(this);
+        var renderers=tvAudioOutput!=null?tvAudioOutput:new NextRenderersFactory(this);
+        renderers.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        renderers.setEnableDecoderFallback(true);
+        renderers.setMediaCodecSelector((mime,secure,tunneling)->
+            !secure&&!tunneling&&(softwarePreferred||retriedCodecs.contains(mime))&&FfmpegLibrary.supportsFormat(mime)
+                ? java.util.Collections.emptyList()
+                : MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunneling));
+        player=new ExoPlayer.Builder(this,renderers)
+            .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(8000,35000,live||"luma-p2p".equals(source.getScheme())||"magnet".equals(source.getScheme())?500:250,2200).build())
+            .build();
+        player.setAudioAttributes(AudioAttributes.DEFAULT,true);
+        var preferences=player.getTrackSelectionParameters().buildUpon();
+        preferences.setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN);
+        String[] audioLanguages=getIntent().getStringArrayExtra("audioLanguages");
+        String[] subtitleLanguages=getIntent().getStringArrayExtra("subtitleLanguages");
+        String rememberedAudio=seriesLanguage(C.TRACK_TYPE_AUDIO);
+        String rememberedText=seriesLanguage(C.TRACK_TYPE_TEXT);
+        if(!rememberedAudio.isBlank())preferences.setPreferredAudioLanguages(rememberedAudio);
+        else if(audioLanguages!=null&&audioLanguages.length>0)preferences.setPreferredAudioLanguages(audioLanguages);
+        preferences.setPreferredTextLanguages(subtitleLanguages==null?
+            new String[]{"es-419","es","es-ES"}:subtitleLanguages);
+        if("off".equals(rememberedText))preferences.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true);
+        else if(!rememberedText.isBlank())preferences.setPreferredTextLanguages(rememberedText);
+        player.setTrackSelectionParameters(preferences.build());
+        surface.setPlayer(player);
+        pictureInPicture.register();
+        long position=bundle==null?getIntent().getLongExtra("position",0):bundle.getLong("position");
+        boolean start=bundle==null?!getIntent().getBooleanExtra("partyStartsPaused",false):bundle.getBoolean("playing",true);
+        // Start extraction and network I/O before building the transport controls.
+        // Player callbacks are registered after the controls exist, before this main-thread turn ends.
+        load(position,start);
         buildControls();
         root.setOnApplyWindowInsetsListener((view,insets)->{
             var compat=androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(insets,view);
@@ -180,7 +220,6 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             }
             return insets;
         });
-        setContentView(root);
         if(television)playButton.requestFocus();
         Window window=getWindow();window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(Build.VERSION.SDK_INT>=30){
@@ -190,42 +229,13 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         surface.setOnClickListener(view->setControls(!controlsVisible));
         if(!television)surface.setOnTouchListener(new PlayerTouchGestures(this,()->player,()->locked,this::showGesture));
         else surface.setFocusable(false);
-        softwarePreferred=BuildConfig.DEBUG&&getIntent().getBooleanExtra("softwareFixture",false);
-        if(television)tvAudioOutput=new TvAudioOutput(this);
-        var renderers=tvAudioOutput!=null?tvAudioOutput:new NextRenderersFactory(this);
-        renderers.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
-        renderers.setEnableDecoderFallback(true);
-        renderers.setMediaCodecSelector((mime,secure,tunneling)->
-            !secure&&!tunneling&&(softwarePreferred||retriedCodecs.contains(mime))&&FfmpegLibrary.supportsFormat(mime)
-                ? java.util.Collections.emptyList()
-                : MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunneling));
-        player=new ExoPlayer.Builder(this,renderers)
-            .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(8000,35000,500,2200).build())
-            .build();
-        player.setAudioAttributes(AudioAttributes.DEFAULT,true);
-        var preferences=player.getTrackSelectionParameters().buildUpon();
-        preferences.setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN);
-        String[] audioLanguages=getIntent().getStringArrayExtra("audioLanguages");
-        String[] subtitleLanguages=getIntent().getStringArrayExtra("subtitleLanguages");
-        String rememberedAudio=seriesLanguage(C.TRACK_TYPE_AUDIO);
-        String rememberedText=seriesLanguage(C.TRACK_TYPE_TEXT);
-        if(!rememberedAudio.isBlank())preferences.setPreferredAudioLanguages(rememberedAudio);
-        else if(audioLanguages!=null&&audioLanguages.length>0)preferences.setPreferredAudioLanguages(audioLanguages);
-        preferences.setPreferredTextLanguages(subtitleLanguages==null?
-            new String[]{"es-419","es","es-ES"}:subtitleLanguages);
-        if("off".equals(rememberedText))preferences.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true);
-        else if(!rememberedText.isBlank())preferences.setPreferredTextLanguages(rememberedText);
-        player.setTrackSelectionParameters(preferences.build());
-        surface.setPlayer(player);player.addListener(this);
-        pictureInPicture.register();
-        long position=bundle==null?getIntent().getLongExtra("position",0):bundle.getLong("position");
-        boolean start=bundle==null?!getIntent().getBooleanExtra("partyStartsPaused",false):bundle.getBoolean("playing",true);
+        player.addListener(this);
+        playButton.update(player.getPlayWhenReady()?"pause":"play",player.getPlayWhenReady()?"Pausar":"Reproducir");
         if(television&&start){
             controlsVisible=false;
             actions.setVisibility(View.INVISIBLE);
             transport.setVisibility(View.INVISIBLE);
         }
-        load(position,start);
         var search=app.episodeSearch(getIntent().getStringExtra("androidSearch"),key);
         if(search!=null)search.thenAccept(rows->runOnUiThread(()->appendAlternatives(rows)));
         handler.post(tick);
@@ -274,7 +284,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             icon(actions,"back","Volver",this::finish);
             actions.addView(playbackHeading(),new LinearLayout.LayoutParams(0,-2,1));
         }
-        if(!host.isEmpty())roomChatButton=icon(actions,"chat","Chat de la sala",this::openRoomChat);
+        if(!television&&!host.isEmpty())roomChatButton=icon(actions,"chat","Chat de la sala",this::openRoomChat);
         if(!television){
             if(host.isEmpty()&&(!media.optBoolean("live")||media.optJSONObject("liveChannel")!=null))
                 icon(actions,"cast","Transmitir a Luma",this::openCast);
@@ -635,13 +645,18 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private boolean pauseCardReady(){
-        return tvPauseCard!=null&&player!=null&&rendered&&!stopped&&!locked&&!providerNotice&&
+        return television&&!live&&player!=null&&rendered&&!stopped&&!locked&&!providerNotice&&
             !player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_READY&&!isInPictureInPictureMode();
     }
 
     private void updateTvPauseCard(){
-        if(tvPauseCard!=null)tvPauseCard.show(pauseCardReady()&&!controlsVisible&&activeMenu==null&&
-            roomChatDialog==null&&tvSeekOverlay.getVisibility()!=View.VISIBLE);
+        boolean visible=pauseCardReady()&&!controlsVisible&&activeMenu==null&&roomChatDialog==null&&
+            tvSeekOverlay!=null&&tvSeekOverlay.getVisibility()!=View.VISIBLE;
+        if(visible&&tvPauseCard==null){
+            tvPauseCard=new TvPauseCard(this,media,season,episode);
+            root.addView(tvPauseCard,1,new FrameLayout.LayoutParams(-1,-1));
+        }
+        if(tvPauseCard!=null)tvPauseCard.show(visible);
     }
 
     private void updateTvLowerChrome(){
@@ -800,7 +815,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
 
     private void load(long position,boolean autoplay) {
         if(player==null)return;
-        if(television){
+        if(tvTransport!=null){
             tvTransport.clearSeek();
             tvTransport.dismissOverlay();
         }
@@ -813,7 +828,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         handler.removeCallbacks(bufferTimeout);
         tried.add(source.toString());
         try{updateTorrent();}
-        catch(org.json.JSONException invalid){recover(position,autoplay);return;}
+        catch(org.json.JSONException invalid){if(actions==null)handler.post(()->recover(position,autoplay));else recover(position,autoplay);return;}
         final TorrentPlayback current=torrent;
         // Media servers often redirect a secure resolver URL to an HTTP CDN.
         // Keep this policy local to playback; catalog/API clients still require HTTPS.
@@ -848,12 +863,16 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 return chain.proceed(request.build());
             });
         }
-        var network=new OkHttpDataSource.Factory(mediaBuilder.build());
-        initialTransfer=new PlayerDiagnostics.InitialMediaTransfer(source);
+        var mediaClient=mediaBuilder.build();
+        var network=new OkHttpDataSource.Factory(mediaClient);
+        initialTransfer=new PlayerDiagnostics.InitialMediaTransfer(source,BuildConfig.DEBUG&&getIntent().getBooleanExtra("playbackTrace",false)?this::playbackTrace:null);
         network.setTransferListener(initialTransfer);
         var factory=new DefaultDataSource.Factory(this,network);
+        subtitleDataSource=new DefaultDataSource.Factory(this,new OkHttpDataSource.Factory(mediaClient));
+        externalSubtitles.clear();
         mediaFactory=new DefaultMediaSourceFactory(()->current==null?factory.createDataSource():
             new PlaybackDataSource(factory.createDataSource(),current.dataSource()));
+        if(BuildConfig.DEBUG&&getIntent().getBooleanExtra("playbackTrace",false))mediaFactory.setSubtitleParserFactory(new TraceSubtitleParserFactory(this::playbackTrace));
         firstFrameSince=SystemClock.elapsedRealtime();rendered=false;playbackFacts=null;
         updateTvPauseCard();
         if(subtitles!=null)subtitles.setCues(java.util.Collections.emptyList());
@@ -872,14 +891,14 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             MediaSource base=mediaFactory.createMediaSource(item.build());
             if(audio!=null)base=new MergingMediaSource(true,base,mediaFactory.createMediaSource(MediaItem.fromUri(audio)));
             player.setMediaSource(base,Math.max(0,position));player.setPlayWhenReady(autoplay);
-            loading.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);player.prepare();
+            loading.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);playbackTrace("prepare");player.prepare();
             if(autoplay){
                 boolean fallback=hasAlternative();
                 long startupWindow=current==null?(fallback?(television?15_000:12_000):25_000)
                     :(fallback?30_000:45_000);
                 handler.postDelayed(startupTimeout,startupWindow);
             }
-        }catch(Exception invalid){recover(position,autoplay);}
+        }catch(Exception invalid){if(actions==null)handler.post(()->recover(position,autoplay));else recover(position,autoplay);}
     }
 
     private String sourceIdentity(){
@@ -960,6 +979,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         updateTvPauseCard();
         scheduleHide();
         if(state==Player.STATE_READY){
+            playbackTrace("buffer_ready");
             int generation=sourceGeneration;
             if(nuveNotice(selectedSource(),player.getDuration())){
                 if(!providerNotice){
@@ -1017,7 +1037,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(!stopped&&activeProfile!=null&&activeProfile.equals(host))handler.post(this::party);
     }
 
-    @Override public void onIsPlayingChanged(boolean playing){if(!playing)save(true);scheduleHide();}
+    @Override public void onPlaybackParametersChanged(PlaybackParameters parameters){if(externalSubtitles!=null)externalSubtitles.refresh();}
+    @Override public void onIsPlayingChanged(boolean playing){if(!playing)save(true);scheduleHide();if(externalSubtitles!=null)externalSubtitles.refresh();}
 
     private void monitorBuffer(){
         boolean waiting=rendered&&player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING;
@@ -1034,6 +1055,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     @Override public void onPositionDiscontinuity(Player.PositionInfo before,Player.PositionInfo after,int reason){
+        if(externalSubtitles!=null)externalSubtitles.refresh();
         if(reason!=Player.DISCONTINUITY_REASON_SEEK)return;
         save(true);
         stalledAt=0;stalls=0;
@@ -1070,6 +1092,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(providerNotice)return;
         handler.removeCallbacks(startupTimeout);
         boolean first=!rendered;
+        if(first)playbackTrace("first_frame");
         rendered=true;loading.setVisibility(View.GONE);
         updateTvPauseCard();
         scheduleHide();
@@ -1413,6 +1436,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(chatTone!=null)chatTone.release();
         handler.removeCallbacksAndMessages(null);
         pictureInPicture.close();
+        if(externalSubtitles!=null)externalSubtitles.clear();
         if(torrent!=null)torrent.cancel();
         if(player!=null){player.release();player=null;}
         if(torrent!=null){app.artwork.execute(torrent::close);torrent=null;}
@@ -1643,8 +1667,10 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverrides().build());
     }
 
+    @Override public void onTracksChanged(Tracks tracks){if(!tracks.getGroups().isEmpty())playbackTrace("metadata_tracks");}
+
     @Override public void onCues(androidx.media3.common.text.CueGroup group){
-        if(subtitles!=null)subtitles.setCues(LumaSubtitles.style(group.cues));
+        if(subtitles!=null&&(externalSubtitles==null||!externalSubtitles.active())){subtitles.setCues(LumaSubtitles.style(group.cues));if(!group.cues.isEmpty())playbackTrace("subtitle_visible");}
     }
 
     private static String trackName(String code){
@@ -1704,12 +1730,13 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                 .clearOverridesOfType(type).setTrackTypeDisabled(type,false).build());
             if(text&&subtitleOriginal!=null){
-                subtitleOriginal=null;subtitle=null;
-                load(player.getCurrentPosition(),player.getPlayWhenReady());
+                subtitleOriginal=null;subtitle=null;externalSubtitles.clear();
+                onCues(player.getCurrentCues());
             }
         }));
         if(text)choices.add(new PlayerControls.Choice("Desactivados",disabled,()->{
             rememberSeriesLanguage(type,"off");
+            externalSubtitles.clear();subtitleOriginal=null;subtitle=null;
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(type,true).build());
         }));
         var counts=new java.util.HashMap<String,Integer>();
@@ -1730,6 +1757,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 if(!video&&!text&&format.channelCount>0)hints.add(format.channelCount+" canales");
                 choices.add(new PlayerControls.Choice(display,String.join(" · ",hints),overridden&&!disabled&&group.isTrackSelected(track),
                     ()->{
+                        if(text){externalSubtitles.clear();subtitleOriginal=null;subtitle=null;}
                         rememberSeriesLanguage(type,"und".equals(code)?(format.language==null?"":format.language):code);
                         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                             .setTrackTypeDisabled(type,false)
@@ -1926,11 +1954,12 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void selectSubtitle(Uri target,String language){
-        subtitleOriginal=target;subtitle=target;externalSubtitleLanguage=language;skipExternalSubtitles=false;
-        if(language!=null&&!language.isBlank())rememberSeriesLanguage(C.TRACK_TYPE_TEXT,language);
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build());
-        load(player.getCurrentPosition(),player.getPlayWhenReady());
+        externalSubtitles.load(target,subtitleMimeType(target),subtitleDataSource,()->{
+            subtitleOriginal=target;subtitle=target;externalSubtitleLanguage=language;skipExternalSubtitles=false;
+            if(language!=null&&!language.isBlank())rememberSeriesLanguage(C.TRACK_TYPE_TEXT,language);
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build());
+        },()->Toast.makeText(this,"No se pudo cargar el subtítulo.",Toast.LENGTH_SHORT).show());
     }
 
     private void subtitleOffset(){
@@ -1960,7 +1989,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                         if(player==null||!original.equals(subtitleOriginal)){ready.delete();return;}
                         java.io.File previous=adjustedSubtitle;
                         adjustedSubtitle=ready;subtitle=Uri.fromFile(ready);
-                        load(player.getCurrentPosition(),player.getPlayWhenReady());
+                        externalSubtitles.load(subtitle,subtitleMimeType(subtitle),subtitleDataSource,()->{},
+                            ()->Toast.makeText(this,"No se pudo ajustar el subtítulo.",Toast.LENGTH_SHORT).show());
                         if(previous!=null)previous.delete();
                     });
                 }catch(Exception error){

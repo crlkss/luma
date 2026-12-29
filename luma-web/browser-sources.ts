@@ -3,7 +3,7 @@ import type {AddonResource,WebProvider} from "./stremio-settings";
 import {cinemetaImdb} from "@/lib/cinemeta-format";
 import {browserImdb} from "./browser-catalog";
 import {isPrimerLatino,primerMediaUrl} from "@/lib/stremio-presets";
-import {managedSources,type MediaSession} from "./media-gateway-client";
+import {managedSources,connectionOrigin,type MediaSession} from "./media-gateway-client";
 
 function isPrimer(config:WebProvider,url?:URL){
   return isPrimerLatino(config.id,config.name)||
@@ -198,6 +198,9 @@ export function browserSources(fetcher:typeof fetch) {
       return {sources:[] as Source[],errors:[{provider:"Proxy de Luma",message}],done:true};
     };
     if(!session)return empty("PROXY-PERFIL · Abre un perfil sincronizado para reproducir.");
+    // Deployment discovery is independent of external title IDs. Overlap the
+    // HTTPS handshake/configuration step with the metadata lookup.
+    if(typeof window!=="undefined")void connectionOrigin(signal).catch(()=>{});
     const catalogId=Number(query.key.split(":")[1]);
     const tmdbId=query.tmdbId??catalogId;
     const imdb=query.imdb||cinemetaImdb(catalogId)||await browserImdb(query.type,tmdbId,signal);

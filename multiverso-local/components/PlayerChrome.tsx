@@ -89,7 +89,26 @@ export default function PlayerChrome({player,playKey,media,loading,title,overvie
    setNotice("Este navegador no permite pantalla completa.");
  };
  const wake=()=>{setVisible(true);if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>setVisible(false),1500);};
- useEffect(()=>{if(!player)return;const update=()=>{if(player.isDisposed())return;const ranges=player.buffered();setState({paused:player.paused(),ended:player.ended()&&Number.isFinite(player.duration())&&player.duration()>0&&player.duration()-player.currentTime()<=2,waiting:player.seeking()||player.readyState()<3,time:player.currentTime()||0,duration:Number.isFinite(player.duration())?player.duration():0,buffer:ranges.length?ranges.end(ranges.length-1):0,volume:player.volume(),muted:player.muted(),rate:player.playbackRate()});};const events=["timeupdate","durationchange","progress","play","playing","pause","ended","seeking","seeked","waiting","volumechange","ratechange"];events.forEach(e=>player.on(e,update));update();return()=>{if(!player.isDisposed())events.forEach(e=>player.off(e,update));};},[player]);
+ useEffect(()=>{
+   if(!player)return;
+   let frame:number|undefined;
+   const update=()=>{
+     frame=undefined;
+     if(player.isDisposed())return;
+     const ranges=player.buffered(),time=player.currentTime()||0,rawDuration=player.duration();
+     const duration=Number.isFinite(rawDuration)?rawDuration:0;
+     const next={paused:player.paused(),ended:player.ended()&&duration>0&&duration-time<=2,
+       waiting:player.seeking()||player.readyState()<3,time,duration,buffer:ranges.length?ranges.end(ranges.length-1):0,
+       volume:player.volume(),muted:player.muted(),rate:player.playbackRate()};
+     setState(previous=>previous.paused===next.paused&&previous.ended===next.ended&&previous.waiting===next.waiting&&
+       previous.time===next.time&&previous.duration===next.duration&&previous.buffer===next.buffer&&
+       previous.volume===next.volume&&previous.muted===next.muted&&previous.rate===next.rate?previous:next);
+   };
+   const schedule=()=>{if(frame===undefined)frame=requestAnimationFrame(update);};
+   const events=["timeupdate","durationchange","progress","play","playing","pause","ended","seeking","seeked","waiting","volumechange","ratechange"];
+   events.forEach(e=>player.on(e,schedule));update();
+   return()=>{if(frame!==undefined)cancelAnimationFrame(frame);if(!player.isDisposed())events.forEach(e=>player.off(e,schedule));};
+ },[player]);
  useEffect(()=>{const changed=()=>setFull(!!document.fullscreenElement);document.addEventListener("fullscreenchange",changed);return()=>document.removeEventListener("fullscreenchange",changed);},[]);
  useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);if(panelTimer.current)clearTimeout(panelTimer.current);},[]);
  useEffect(()=>{wake();},[state.paused,player]);

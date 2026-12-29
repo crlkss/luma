@@ -21,7 +21,7 @@ export default function PrismaNavigation({ active, onSelect, television = false 
 }) {
   const touchWeb=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-web")&&matchMedia("(pointer: coarse), (max-width: 700px)").matches;
   if(television||touchWeb)return <nav className={"prisma-nav-links "+(television?"tv-nav-links":"touch-nav-links")} aria-label="Principal">
-    {tabs.map(([value,label,Icon])=><button key={value} type="button" aria-label={label}
+    {tabs.filter(([value])=>!television||value!=="community").map(([value,label,Icon])=><button key={value} type="button" aria-label={label}
       aria-current={active===value?"page":undefined} onClick={()=>onSelect(value)}>
       <Icon aria-hidden="true"/><span className="prisma-nav-label">{label}</span>
     </button>)}

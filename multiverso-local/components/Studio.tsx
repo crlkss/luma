@@ -77,7 +77,7 @@ const Player=lazy(()=>import("./Playback"));
 const Lumine=lazy(()=>import("./Lumine"));
 
 type CatalogType = Media["type"];
-type HomeTab = "home" | "history" | "list" | "community" | "live" | "profile" | CatalogType;
+type HomeTab = "home" | "history" | "list" | "community" | "messages" | "live" | "profile" | CatalogType;
 const themeKey = "prisma:theme";
 const experiences = {
   netflix: lazy(()=>import("./experiences/Netflix")),
@@ -88,7 +88,6 @@ const experiences = {
 };
 export default function Studio(props:{web?:boolean}={}) {
   const [intro,setIntro]=useState(true);
-  useEffect(()=>{if(!props.web)return;const timer=window.setTimeout(()=>void loadVideoJS().catch(()=>{}),100);return()=>clearTimeout(timer);},[props.web]);
   useEffect(()=>{const timeout=setTimeout(()=>setIntro(false),950);return()=>clearTimeout(timeout);},[]);
   return <><PrismaSounds/><StudioContent {...props}/>{intro&&<div className="luma-launch-intro" aria-hidden="true"><img src="/luma-wide.svg" alt=""/></div>}</>;
 }
@@ -184,7 +183,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   // authentication should restart the background poll.
   const cloudProfileOpen=!!ownCloudProfile;
   const compactWeb=web&&touchWeb();
-  const groupInbox=useGroupInbox(profile,cloudProfileOpen&&profileChosen&&socialReady,compactWeb?9000:5000);
+  const groupInbox=useGroupInbox(profile,!television&&cloudProfileOpen&&profileChosen&&socialReady,compactWeb?9000:5000);
   const roomInvites=useMemo(()=>parties.filter(room=>room.invited),[parties]);
   const messageCount=useMemo(()=>groupInbox?.groups.reduce((count,group)=>count+groupUnread(profile,group),0)??0,[groupInbox,profile]);
   const inviteCount=roomInvites.length+(groupInbox?.groups.filter(group=>!group.accepted).length??0);
@@ -645,7 +644,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       performance.clearMarks("luma-play-request");
       performance.mark("luma-play-request");
     }
-    if(!desktop&&!android)void loadVideoJS().catch(()=>{});
+    if(!desktop&&!android){void loadVideoJS(web).catch(()=>{});void import("./Playback").catch(()=>{});}
     const requestVersion=++resolveVersion.current;
     resolveSearch.current?.abort();
     const search=new AbortController();
@@ -958,8 +957,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       {television&&<button type="button" aria-label="Recibir en esta pantalla" title="Recibir en esta pantalla" onClick={openCastReceiver}><Cast size={20}/></button>}
       {ownCloudProfile&&<>
         <button type="button" aria-label="Ver juntos" title="Ver juntos" onClick={()=>setPanel("party")}><UsersRound size={20}/></button>
-        <button type="button" aria-label="Grupos" title="Grupos" onClick={()=>{setShareEpisode(undefined);setPanel("groups");}}><MessagesSquare size={20}/><Unread count={messageCount}/></button>
-        <button type="button" aria-label="Notificaciones" title="Notificaciones" onClick={()=>setPanel("inbox")}><Bell size={20}/><Unread count={inviteCount}/></button>
+        {!television&&<button type="button" aria-label="Notificaciones" title="Notificaciones" onClick={()=>setPanel("inbox")}><Bell size={20}/><Unread count={inviteCount}/></button>}
       </>}
   </nav>;
   useEffect(()=>{
@@ -1087,11 +1085,12 @@ function StudioContent({web=false}:{web?:boolean}={}) {
           <button className="prisma-profile luma-inbox-button" title="Tu perfil" aria-label="Tu perfil"
             aria-current={!globalSearch&&!platform&&homeTab==="profile"?"page":undefined} onClick={()=>navigateHome("profile")}>
             <ProfileAvatar profile={activeProfile}/>
-            <Unread count={messageCount+inviteCount}/>
+            {!television&&<Unread count={inviteCount}/>}
           </button>
           <WindowControls/>
         </div>
       </header>
+      {!television&&ownCloudProfile&&!playing&&homeTab!=="messages"&&<button className="luma-social-fab" type="button" aria-label="Abrir mensajes" title="Mensajes" onClick={()=>{setShareEpisode(undefined);if(matchMedia("(max-width: 760px), (pointer: coarse)").matches)navigateHome("messages");else setPanel("groups");}}><MessagesSquare size={22}/><Unread count={messageCount}/></button>}
       <div key={globalSearch?"search":homeCategory?.category.id||platform||(homeTab==="tv"||homeTab==="movie"?"catalog":homeTab)} className={`platform-transition${platformLeaving?" is-leaving":""}`}>
       {globalSearch?<main className="prisma-search minimal-home">
         <GlobalSearch compact open={open} close={()=>setGlobalSearch(false)} explore={<div className="search-explore">
@@ -1151,8 +1150,8 @@ function StudioContent({web=false}:{web?:boolean}={}) {
         </>
       ) : !platform&&homeTab==="live"?<Suspense fallback={<p className="luma-live-loading" role="status">Abriendo TV…</p>}>
         <LiveTV key={profile} providers={providers} playlist={iptv?.profile===profile?iptv.channels:[]} onPlaylist={channels=>setIptv({profile,channels})} onSettings={()=>{setSettingsTab("sources");setPanel("settings");}} onPlay={playLiveChannel} playbackOpen={!!playing?.media.live}/>
-      </Suspense> : !platform&&(homeTab==="community"||homeTab==="profile")&&activeProfile?<Suspense fallback={null}><Community key={profile+homeTab} profile={activeProfile} watchlist={watchlist}
-        personal={homeTab==="profile"} profileActions={homeTab==="profile"?profileActions:undefined}
+      </Suspense> : !platform&&homeTab==="messages"&&!television?<main className="luma-messages-page"><header><button type="button" aria-label="Volver" onClick={()=>navigateHome("community")}>‹</button><h1>Mensajes</h1></header><LumaGroups key={profile} profile={profile} initial={groupInbox?.groups} openEpisode={async entry=>{const [,id,season,episode]=entry.key.split(":");try{const media:Media=await api(`detail/tv/${Number(id)}`);await resolve(media,Number(season),Number(episode));}catch(error){notify((error as Error).message);}}}/></main> : !platform&&(homeTab==="community"||homeTab==="profile")&&activeProfile?<Suspense fallback={null}><Community key={profile+homeTab} profile={activeProfile} watchlist={watchlist}
+        personal={homeTab==="profile"} socialDisabled={television} profileActions={homeTab==="profile"?profileActions:undefined}
         progress={progress} onProfiles={()=>navigateHome("profile")} onOpen={openCommunityMedia}/></Suspense>
         : platform||homeTab==="movie"||homeTab==="tv"?(()=>{
         const type=platform?(providerType??(filtered.some(media=>media.type==="movie")?"movie":"tv")):homeTab as CatalogType;
@@ -1409,7 +1408,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
           browse={()=>{navigateHome("home");setPanel(null);}}
           />
       </Modal>}
-      {(panel==="groups"||panel==="inbox")&&<Modal title={panel==="inbox"?"Notificaciones":"Grupos"} className="social-modal" close={()=>{setShareEpisode(undefined);setPanel(null);}}>
+      {!television&&(panel==="groups"||panel==="inbox")&&<Modal title={panel==="inbox"?"Notificaciones":"Mensajes"} className="social-modal" close={()=>{setShareEpisode(undefined);setPanel(null);}}>
         {groupInbox?.error&&<p className="family-feedback" role="status">No se pudo actualizar la bandeja. {groupInbox.error}</p>}
         {panel==="inbox"&&roomInvites.map(room=><article className="luma-room-invitation" key={room.host}>
           <span><strong>{room.media.title}</strong><small>{room.hostName} te invitó a su sala</small></span>
@@ -1519,7 +1518,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
             else void resolve(details,season,episode.episode_number);
           },
           markWatched:(episode,record)=>void markEpisodeWatched(details,episode,record),
-          share:episode=>{
+          share:television?undefined:episode=>{
             setShareEpisode({key:mediaKey(details,episode.season_number,episode.episode_number),
               title:details.title.slice(0,160),name:(episode.name||"Episodio "+episode.episode_number).slice(0,160)});
             setSelected(null);setDetails(null);setPanel("groups");

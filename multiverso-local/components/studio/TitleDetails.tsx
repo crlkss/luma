@@ -25,7 +25,7 @@ type Props={
     windowStart:number;setWindowStart:(start:number)=>void;
     loading:boolean;error:string;progress:Progress[];
     prepare:(episode:Episode)=>void;cancelPrepare:()=>void;
-    play:(episode:Episode)=>void;markWatched:(episode:Episode,record?:Progress)=>void;share:(episode:Episode)=>void;
+    play:(episode:Episode)=>void;markWatched:(episode:Episode,record?:Progress)=>void;share?:(episode:Episode)=>void;
   };
 };
 
@@ -136,10 +136,10 @@ export default function TitleDetails({details,theme,openingRect,television,showP
                   title={watched?"Visto":"Marcar como visto"} onClick={()=>episodeList.markWatched(ep,record)}>
                   {watched?<CheckCircle2 size={18}/>:<Check size={17}/>}
                 </button>}
-                {room.available&&aired&&!inPartyPicker&&
+                {room.available&&episodeList.share&&aired&&!inPartyPicker&&
                   <button type="button" className="episode-share-group" title="Compartir episodio"
                     aria-label={`Compartir episodio ${ep.episode_number} en un grupo`}
-                    onClick={()=>episodeList.share(ep)}><Send size={16} aria-hidden="true"/></button>}
+                    onClick={()=>episodeList.share?.(ep)}><Send size={16} aria-hidden="true"/></button>}
                 </div>
               );})}
               {episodeList.windowStart+40<episodes.length&&<button type="button" className="episode-window-control"

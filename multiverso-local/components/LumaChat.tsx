@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState,type FormEvent,type PointerEvent} from "react";
-import {Reply,Send,Smile,SmilePlus,X} from "lucide-react";
+import {ArrowDown,Reply,Send,Smile,SmilePlus,X} from "lucide-react";
 import {chatBody,chatSound,reactions,readChatBody} from "@/lib/luma/chat";
 import {rememberGif,resolveGif,searchGifs,type GiphyGif} from "@/lib/luma/chat-giphy";
 import type {SharedEpisode,SocialMessage} from "@/lib/luma/social-client";
@@ -34,6 +34,8 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
   const log=useRef<HTMLDivElement>(null);
+  const followLatest=useRef(true);
+  const [newMessages,setNewMessages]=useState(false);
   const input=useRef<HTMLInputElement>(null);
   const busy=useRef(false);
   const gesture=useRef<{id:number;x:number;y:number;node:HTMLElement;delta:number}|null>(null);
@@ -42,7 +44,10 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
 
   useEffect(()=>{
     const box=log.current;
-    if(box)box.scrollTop=box.scrollHeight;
+    if(box){
+      if(followLatest.current||messages.at(-1)?.author===profile){box.scrollTop=box.scrollHeight;setNewMessages(false);}
+      else setNewMessages(true);
+    }
   },[last]);
   useEffect(()=>{
     if(picker!=="gif")return;
@@ -84,7 +89,10 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
     catch(cause){setError((cause as Error).message);}
   }
   return <section className="luma-chat" aria-label="Chat">
-    <div ref={log} className="luma-chat-log" role="log">
+    <div ref={log} className="luma-chat-log" role="log" onScroll={event=>{
+      const box=event.currentTarget;followLatest.current=box.scrollHeight-box.scrollTop-box.clientHeight<70;
+      if(followLatest.current)setNewMessages(false);
+    }}>
       {!messages.length&&<p className="muted">Aún no hay mensajes.</p>}
       {messages.map(message=>{
         const {gif:id,text:body}=readChatBody(message.text);
@@ -141,6 +149,7 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
       }}><img src={item.still} alt="" loading="lazy" referrerPolicy="no-referrer"/></button>)}</div>
       <small>Powered by GIPHY</small>
     </div>}
+    {newMessages&&<button type="button" className="luma-chat-latest" onClick={()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight;setNewMessages(false);}}><ArrowDown size={15}/> Nuevos mensajes</button>}
     <form className="luma-chat-composer" onSubmit={submit}>
       <input ref={input} aria-label="Mensaje" placeholder="Escribe un mensaje…" maxLength={550} value={text} onChange={event=>setText(event.target.value)}/>
       <button type="button" aria-pressed={picker==="gif"} onClick={()=>setPicker(picker==="gif"?undefined:"gif")}>GIF</button>

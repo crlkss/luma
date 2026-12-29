@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import fs from "node:fs";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
-import {defineConfig} from "../luma-android/node_modules/vite/dist/node/index.js";
+import {defineConfig,loadEnv} from "../luma-android/node_modules/vite/dist/node/index.js";
 import {catalogSnapshot} from "./catalog-snapshot.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
@@ -18,7 +18,7 @@ export default defineConfig({
   resolve: {alias: {"@": shared,react:path.join(shared,"node_modules/react"),"react-dom":path.join(shared,"node_modules/react-dom"),"lucide-react":path.join(shared,"node_modules/lucide-react")}, dedupe: ["react", "react-dom"]},
   esbuild: {jsx: "automatic"},
   css: {postcss: {plugins: []}},
-  define: {"process.env.NEXT_PUBLIC_LUMA_GIPHY_KEY": "undefined",
+  define: {"process.env.NEXT_PUBLIC_LUMA_GIPHY_KEY":JSON.stringify(loadEnv("production",shared,"NEXT_PUBLIC_LUMA_GIPHY_KEY").NEXT_PUBLIC_LUMA_GIPHY_KEY||""),
     __LUMA_MEDIA_GATEWAY__:JSON.stringify(process.env.LUMA_WEB_MEDIA_GATEWAY??"")},
   server: {fs: {allow: [path.resolve(root,"..")]}},
   plugins: [{

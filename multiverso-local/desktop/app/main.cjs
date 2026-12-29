@@ -574,7 +574,8 @@ function prepareHttp(source,signal,lifetime,generation,{requireVideo=true,fragme
    health?.observe(provider,"verify","ok");
    health?.metric(provider,"verified",{format:result.format,ms:result.verifyMs});
    if(video)health?.record(mediaKey,source,{format:result.format,range:result.range,state:"available"});
-   if(!requireVideo)require('./alternate-audio.cjs').rememberMetadata(result.url,result.metadata);
+   // The exact authorized relay has already been verified, including its audio tracks.
+   require('./alternate-audio.cjs').rememberMetadata(result.url,result.metadata);
    logStreamSync('http-media-verified',{generation,origin:provider,format:result.format,
      range:result.range,ms:result.verifyMs,cached:result.cached});
    return result;

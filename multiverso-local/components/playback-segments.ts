@@ -47,6 +47,10 @@ export function usePlaybackSegments(playKey:string,duration:number,media:Pick<Me
    void fetch(`/api/playback-segments?${params}`,{signal:abort.signal}).then(async response=>{
      if(!response.ok)return;
      const data:PlaybackSegments=await response.json();
+     // Optional skip metadata must never interrupt an otherwise playable video.
+     const kinds=["intro","recap","credits","preview","postCredits"] as const;
+     if(!data||!kinds.every(kind=>Array.isArray(data[kind])&&data[kind].every(segment=>
+       segment&&Number.isFinite(segment.start)&&(segment.end===null||Number.isFinite(segment.end)))))return;
      if(!abort.signal.aborted)setResult({key,data});
    }).catch(()=>{});
    return()=>abort.abort();

@@ -12,6 +12,7 @@ import {prepareHls} from "./safari-hls.mjs";
 const exec=promisify(execFile);
 const inputFormats="mov,matroska,webm,avi,mpegts,mpeg,mxf,flv,ogg,asf,aac,ac3,eac3,mp3";
 const probeBytes=2*1024*1024;
+const earlyProbeBytes=512*1024;
 const shortLanguage=value=>typeof value==="string"&&/^[a-zA-Z0-9-]{2,12}$/.test(value)?value.toLowerCase():"und";
 
 export function sizeLimit(limit) {
@@ -108,26 +109,45 @@ export async function prepareFile(session,config,upstream=openUpstream){
   let buffered=0;
   let ended=false;
   try{
-    while(buffered<probeBytes){
-      const next=await iterator.next();
-      if(next.done){ended=true;break;}
-      prefix.push(next.value);
-      buffered+=next.value.length;
-      if(buffered>=12&&buffered-next.value.length<12){
-        // Keep this response for FFmpeg when the provider returns a file.
-        const header=Buffer.concat(prefix,Math.min(buffered,32)).toString("utf8").trimStart();
-        session.source.mode=header.startsWith("#EXTM3U")?"hls":"file";
-        if(session.source.mode==="hls"){stream.destroy();return hls();}
+    async function collect(limit){
+      while(buffered<limit&&!ended){
+        const next=await iterator.next();
+        if(next.done){ended=true;break;}
+        prefix.push(next.value);
+        buffered+=next.value.length;
+        if(buffered>config.maxFileBytes)throw new MediaError("TAMANO_O_RESPUESTA_NO_ADMITIDOS",413);
+        if(buffered>=12&&buffered-next.value.length<12){
+          // Keep the same upstream response for probing and FFmpeg.
+          const header=Buffer.concat(prefix,Math.min(buffered,32)).toString("utf8").trimStart();
+          session.source.mode=header.startsWith("#EXTM3U")?"hls":"file";
+          if(session.source.mode==="hls")return;
+        }
       }
     }
+    await collect(earlyProbeBytes);
+    if(session.source.mode==="hls"){stream.destroy();return hls();}
     if(!buffered||buffered>config.maxFileBytes)throw new MediaError("TAMANO_O_RESPUESTA_NO_ADMITIDOS",413);
     const options={preferred:session.preferred,threads:config.threads,provider:session.source.provider};
-    await writeFile(input,Buffer.concat(prefix,buffered),{mode:0o600,signal});
+    const magic=Buffer.concat(prefix,Math.min(buffered,12));
+    const earlyContainer=magic.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]))||magic.subarray(4,8).toString()==="ftyp";
+    let info;
+    if(!ended&&earlyContainer&&buffered<probeBytes){
+      await writeFile(input,Buffer.concat(prefix,buffered),{mode:0o600,signal});
+      info=await probe(input,signal).catch(()=>undefined);
+      signal.throwIfAborted();
+      // Container headers must identify all reported streams and the video dimensions.
+      // Otherwise keep reading the original response to the established probe threshold.
+      if(!(primaryVideo(info)?.width>0&&primaryVideo(info)?.height>0&&Number(info.format?.duration)>0&&
+          info.streams.every(track=>track.codec_type!=="audio"||track.codec_name))){
+        info=undefined;await collect(probeBytes);
+      }
+    }else if(!ended)await collect(probeBytes);
+    if(!info)await writeFile(input,Buffer.concat(prefix,buffered),{mode:0o600,signal});
     if(ended){
       await encode(input,session.output,signal,options);
       return;
     }
-    const info=await probe(input,signal).catch(()=>undefined);
+    info??=await probe(input,signal).catch(()=>undefined);
     signal.throwIfAborted();
     async function* replay(includePrefix){
       if(includePrefix)yield* prefix;

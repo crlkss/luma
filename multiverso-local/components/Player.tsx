@@ -29,6 +29,7 @@ export default function Player({
   sourceDiagnostics,
   mediaAdapter,
   loadHls,
+  prepareSource,
   onProgress,
   episodeProgress,
   nextEpisode,
@@ -45,6 +46,7 @@ export default function Player({
   sourceDiagnostics?: string[];
   mediaAdapter?: MediaAdapter;
   loadHls?:()=>Promise<{openHls:OpenHls}>;
+  prepareSource?:(source:Source,signal:AbortSignal,diagnose?:(code:string)=>void)=>ReturnType<MediaAdapter>;
   nuvioProviders?: string[];
   nextEpisode?: NextEpisode;
   party?: PartyPlayback;
@@ -277,7 +279,16 @@ export default function Player({
     }
     async function init(){
       try{
-        const videojs=(await loadVideoJS()).default;
+        // The gateway needs neither the video element nor Video.js. Start the
+        // authorized conversion while the local rendering modules initialize.
+        const preparingSource=!localUrl&&!localMkv&&prepareSource
+          ?prepareSource(source,mediaRequest.signal,lumaWeb?recordDiagnosis:undefined)
+          :undefined;
+        preparingSource?.catch(()=>{});
+        const hlsModule=lumaWeb&&source.kind==="hls"&&loadHls&&
+          !document.createElement("video").canPlayType("application/vnd.apple.mpegurl")?loadHls():undefined;
+        hlsModule?.catch(()=>{});
+        const videojs=(await loadVideoJS(lumaWeb)).default;
         if(cancelled||!host.current)return;
         const element=document.createElement("video");element.className="video-js vjs-big-play-centered";element.setAttribute("playsinline","");
         if(!document.documentElement.classList.contains("luma-web"))element.crossOrigin="anonymous";
@@ -502,14 +513,16 @@ export default function Player({
 
         let adapterError:unknown;
         if(preparingGateway)nativeOpening.current=true;
-        const adapted=!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
+        const prepared=preparingSource?await preparingSource:undefined;
+        if(cancelled||instance.isDisposed())return;
+        const adapted=prepared||(!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
           source:localMkv?{...source,filename:localMkv.name,provider:"Archivo local",webPlayback:"matroska"}:source,
           file:localMkv,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
           audioPreference:seriesTracks.current.audio,
           audioTrack:explicitAudio.current?.source===source.id?explicitAudio.current.id:undefined,
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
           diagnose:lumaWeb?recordDiagnosis:undefined,
-        }).catch(error=>{adapterError=error;return undefined;}):undefined;
+        }).catch(error=>{adapterError=error;return undefined;}):undefined);
         if(!cancelled&&preparingGateway)nativeOpening.current=false;
         if(cancelled||instance.isDisposed())return;
         if(!adapted&&nativeCandidate&&!triedNative&&(!adapterError||
@@ -539,7 +552,7 @@ export default function Player({
         }
         if(adapted)playback.current.since=Date.now();
         if(lumaWeb&&hls&&loadHls&&!preferNativeHls){
-          const {openHls}=await loadHls();
+          const {openHls}=await (hlsModule??loadHls());
           if(cancelled||instance.isDisposed())return;
           hlsPlayback.current=openHls({
             video:video.current||element,url:mediaSrc,audioLanguages,audioPreference:seriesTracks.current.audio,

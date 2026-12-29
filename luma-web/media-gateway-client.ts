@@ -187,7 +187,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
     const status=address.href.replace(/index\.m3u8$/,"prepare");
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(180_000)]);
     diagnose?.("PASARELA-PREPARANDO");
-    let pollDelay=250;
+    let pollDelay=100;
     while(!deadline.aborted){
       const response=await fetcher(status,{...options,method:"POST",signal:deadline}).catch(error=>{
         if(deadline.aborted&&!signal.aborted)throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");
@@ -199,7 +199,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         try{
           const checkSignal=AbortSignal.any([deadline,AbortSignal.timeout(15000)]);
           const ready=await response.json().catch(()=>({}));
-          if(typeof ready.rangePath==="string"&&/^segment-video-\d{6,8}\.m4s$/.test(ready.rangePath)){
+          if(typeof ready.rangePath==="string"&&/^(?:segment-video-\d{6,8}\.m4s|r\/[a-f0-9]{48})$/.test(ready.rangePath)){
             const part=await fetcher(new URL(ready.rangePath,address),{...options,headers:{Range:"bytes=0-1"},signal:checkSignal});
             if(part.status!==206||!/^bytes 0-1\/\d+$/.test(part.headers.get("Content-Range")??"")||(await part.arrayBuffer()).byteLength!==2)
               throw Error("PROXY-RANGO · El primer segmento no entregó los dos bytes solicitados.");
@@ -219,7 +219,7 @@ export function mediaGatewayClient(fetcher:typeof fetch,appBase?:URL,buildOrigin
         throw Error(typeof code==="string"&&Object.hasOwn(failures,code)?failures[code]:"La pasarela no pudo preparar este video.");
       }
       await new Promise<void>(resolve=>setTimeout(resolve,pollDelay));
-      pollDelay=Math.min(1250,pollDelay+250);
+      pollDelay=Math.min(500,pollDelay+100);
     }
     signal.throwIfAborted();
     throw Error("La pasarela sigue preparando el video. Vuelve a intentar esta fuente.");

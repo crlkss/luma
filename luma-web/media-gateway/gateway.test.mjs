@@ -48,8 +48,10 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
   const accessHash=createHash("sha256").update(invitation).digest("hex");
   const config=loadConfig({origins:[webOrigin],accessHash,sources:[{name:"Test HLS",profiles:[profile],
     hosts:["media.example.org","cdn.example.org"],items:{"movie:32":[{url:upstreamVideo,headers:{Authorization:"Bearer private-origin"},mode:"hls"}]}}]});
+  let manifestRequests=0;
   function upstream(url,_policy,options){
     if(url===upstreamVideo){
+      manifestRequests++;
       assert.equal(options.headers.authorization,"Bearer private-origin");
       return {stream:Readable.from([Buffer.from("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg.ts?token=private-cdn\n#EXT-X-ENDLIST")]),
         url:new URL("https://cdn.example.org/path/manifest.txt?token=private-cdn"),status:200,headers:{}};
@@ -77,6 +79,9 @@ test("gateway authorizes media sessions, rewrites HLS and returns honest ranges"
     const manifest=await fetch(base+source.path);
     const text=await manifest.text();
     assert.equal(manifest.status,200);
+    const repeated=await fetch(base+source.path);
+    assert.equal(await repeated.text(),text);
+    assert.equal(manifestRequests,1,"the playback request reuses the already-read VOD playlist");
     assert.doesNotMatch(text,/private-|media\.example|cdn\.example/);
     const segment=text.split("\n").find(line=>line.startsWith("/v1/media/"));
     assert.ok(segment);

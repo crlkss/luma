@@ -58,6 +58,7 @@ export default function LumaGroups({profile,initial=EMPTY_GROUPS,inbox=false,epi
   const [messages,setMessages]=useState<SocialMessage[]>([]);
   const [share,setShare]=useState(episode);
   const [name,setName]=useState("");
+  const [chatQuery,setChatQuery]=useState("");
   const [creating,setCreating]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -79,7 +80,7 @@ export default function LumaGroups({profile,initial=EMPTY_GROUPS,inbox=false,epi
       if(inFlight||document.hidden)return;
       inFlight=true;
       const version=messageVersion.current;
-      try{const data=await socialRequest(profile,"chat",{group:active});if(live&&version===messageVersion.current)setMessages(data.messages??[]);}
+      try{const data=await socialRequest(profile,"chat",{group:active});if(live&&version===messageVersion.current)setMessages(previous=>JSON.stringify(previous)===JSON.stringify(data.messages??[])?previous:data.messages??[]);}
       catch(cause){if(live)setError((cause as Error).message);}
       finally{inFlight=false;}
     };
@@ -101,16 +102,17 @@ export default function LumaGroups({profile,initial=EMPTY_GROUPS,inbox=false,epi
   function open(id?:string){
     setActive(id);setMessages([]);setDirectory(undefined);setSent([]);setError("");
   }
-  return <section className="family-panel luma-groups" aria-busy={busy}>
+  return <section className="family-panel luma-groups" data-conversation={Boolean(group)} aria-busy={busy}>
     {error&&<p className="family-feedback profile-error" role="alert">{error}</p>}
     {!group?<><nav className="family-actions" aria-label="Secciones de grupos">
-      <button className={mode==="groups"?"family-primary":""} onClick={()=>setMode("groups")}><UsersRound size={16}/> Grupos</button>
-      <button className={mode==="inbox"?"family-primary":""} onClick={()=>setMode("inbox")}><Bell size={16}/> Notificaciones {invites.length||""}</button>
+      <button className={mode==="groups"?"family-primary":""} onClick={()=>setMode("groups")}><UsersRound size={16}/> Chats</button>
+      <button className={mode==="inbox"?"family-primary":""} onClick={()=>setMode("inbox")}><Bell size={16}/> Invitaciones {invites.length||""}</button>
     </nav>
     {mode==="groups"?<>
+      <input className="luma-chat-search" type="search" aria-label="Buscar chat" placeholder="Buscar conversaciones" value={chatQuery} onChange={event=>setChatQuery(event.target.value)}/>
       {share&&<p>Elige el grupo donde quieres compartir {share.name}.</p>}
-      {groups.filter(item=>item.accepted).map(item=><button className="group-room" key={item.id} onClick={()=>open(item.id)}>
-        <UsersRound size={18}/><strong>{item.name}</strong><Unread count={groupUnread(profile,item)}/>
+      {groups.filter(item=>item.accepted&&item.name.toLocaleLowerCase().includes(chatQuery.trim().toLocaleLowerCase())).sort((a,b)=>(b.recent?.at(-1)?.at??"").localeCompare(a.recent?.at(-1)?.at??"")).map(item=><button className="group-room" key={item.id} onClick={()=>open(item.id)}>
+        <span className="luma-group-avatar"><UsersRound size={21}/></span><span className="luma-group-copy"><strong>{item.name}</strong><small>{item.recent?.length?"Actividad reciente":"Conversación de grupo"}</small></span><Unread count={groupUnread(profile,item)}/>
       </button>)}
       {creating?<form className="group-composer" onSubmit={event=>{
         event.preventDefault();

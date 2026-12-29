@@ -1,0 +1,23 @@
+# Playback startup and hot paths observed in Simpleperf at 99 Hz.
+Llocal/multiverso/luma/android/PlayerActivity;
+HSPLlocal/multiverso/luma/android/PlayerActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLlocal/multiverso/luma/android/PlayerActivity;->load(JZ)V
+HSPLlocal/multiverso/luma/android/PlayerActivity;->buildControls()V
+HSPLlocal/multiverso/luma/android/Services;->**(**)**
+HPLlocal/multiverso/luma/android/PlayerDiagnostics$InitialMediaTransfer;->**(**)**
+HSPLandroidx/media3/ui/PlayerView;-><init>(**)**
+HSPLandroidx/media3/exoplayer/ExoPlayer$Builder;->build()Landroidx/media3/exoplayer/ExoPlayer;
+HSPLandroidx/media3/exoplayer/ExoPlayerImpl;-><init>(**)**
+HPLandroidx/media3/exoplayer/ExoPlayerImplInternal;->**(**)**
+HPLandroidx/media3/exoplayer/source/ProgressiveMediaPeriod$ExtractingLoadable;->load()V
+HPLandroidx/media3/exoplayer/source/BundledExtractorsAdapter;->read(**)**
+HPLandroidx/media3/exoplayer/source/SampleDataQueue;->sampleData(**)**
+HPLandroidx/media3/exoplayer/source/SampleQueue;->sampleData(**)**
+HPLandroidx/media3/exoplayer/upstream/Loader$LoadTask;->run()V
+HPLandroidx/media3/extractor/mp4/Mp4Extractor;->read(**)**
+HPLandroidx/media3/extractor/mp4/Mp4Extractor;->readSample(**)**
+HPLandroidx/media3/extractor/DefaultExtractorInput;->**(**)**
+HPLandroidx/media3/datasource/okhttp/OkHttpDataSource;->read(**)**
+HPLandroidx/media3/exoplayer/mediacodec/MediaCodecRenderer;->render(**)**
+HPLandroidx/media3/exoplayer/mediacodec/MediaCodecRenderer;->drainOutputBuffer(**)**
+HPLandroidx/media3/exoplayer/mediacodec/MediaCodecRenderer;->feedInputBuffer(**)**

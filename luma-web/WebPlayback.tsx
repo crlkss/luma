@@ -2,6 +2,20 @@ import {useEffect,useMemo,type ComponentProps} from "react";
 import Player from "@/components/Player";
 import type {MediaAdapter} from "@/components/media-adapter";
 import {prepareGatewaySource} from "./media-gateway-client";
+import type {Source} from "@/lib/types";
+import ExternalPlayback from "./ExternalPlayback";
+import {isAppleMobile} from "./external-player";
+
+const prepareSource=async(source:Source,signal:AbortSignal,diagnose?:(code:string)=>void)=>{
+  if(source.webPlayback!=="compat-hls"&&source.webPlayback!=="compat-hybrid")return;
+  try{return await prepareGatewaySource(source,signal,diagnose);}
+  catch(error){
+    signal.throwIfAborted();
+    if(source.webPlayback!=="compat-hybrid")throw error;
+    diagnose?.("PROXY-REMUX-LOCAL");
+    return undefined;
+  }
+};
 
 const adapt:MediaAdapter=async input=>{
   if(!input.source.webPlayback)return;
@@ -18,8 +32,7 @@ const adapt:MediaAdapter=async input=>{
       if(result?.url.startsWith("blob:"))return result;
     }catch(error){input.signal.throwIfAborted();}
     local.abort();input.signal.removeEventListener("abort",cancel);
-    input.diagnose?.("PROXY-REMUX-SERVIDOR");
-    return prepareGatewaySource(input.source,input.signal,input.diagnose);
+    throw Error("No se pudo preparar esta edición en el proxy ni en el dispositivo.");
   }
   if(input.source.webPlayback==="compat-hls")return prepareGatewaySource(input.source,input.signal,input.diagnose);
   const {remuxMatroska}=await import("./remux-matroska");
@@ -32,5 +45,6 @@ export default function WebPlayback(props:ComponentProps<typeof Player>){
   const sources=useMemo(()=>props.sources.filter(
     source=>source.providerId==="luma-media-gateway"&&(source.webPlayback==="compat-hls"||source.webPlayback==="compat-hybrid")
   ),[props.sources]);
-  return <Player {...props} sources={sources} mediaAdapter={adapt} loadHls={()=>import("./hls-playback")}/>;
+  if(isAppleMobile(navigator.userAgent,navigator.platform,navigator.maxTouchPoints))return <ExternalPlayback {...props} sources={sources} key={props.playKey}/>;
+  return <Player {...props} sources={sources} mediaAdapter={adapt} prepareSource={prepareSource} loadHls={()=>import("./hls-playback")}/>;
 }

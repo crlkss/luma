@@ -4,6 +4,7 @@ import {mkdir,readFile,realpath,rm,stat} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {pipeline} from "node:stream/promises";
+import {setTimeout as delay} from "node:timers/promises";
 import {pathToFileURL} from "node:url";
 import {authorizedHeaders,MediaError,openUpstream,rangeFor,readBounded,sourceUrl} from "./upstream.mjs";
 import {generatedBytes,prepareFile,sizeLimit} from "./convert.mjs";
@@ -260,13 +261,14 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(session.job)return;
     }
     if(running>=config.maxConversions)throw new MediaError("SERVICIO_OCUPADO",503);
-    const stored=[...sessions.values()].filter(s=>s.folder||s.job);
+    const usesStorage=s=>!s.relayHls&&(s.folder||s.job);
+    const stored=[...sessions.values()].filter(usesStorage);
     if(stored.length>=config.maxStored){
       const expired=stored.filter(s=>s.ended&&!s.readers&&Date.now()-s.touched>45_000).sort((a,b)=>a.touched-b.touched)[0];
       if(!expired)throw new MediaError("SERVICIO_OCUPADO",503);
       await discard(expired);
       if(session.job)return;
-      if(running>=config.maxConversions||[...sessions.values()].filter(s=>s.folder||s.job).length>=config.maxStored)
+      if(running>=config.maxConversions||[...sessions.values()].filter(usesStorage).length>=config.maxStored)
         throw new MediaError("SERVICIO_OCUPADO",503);
     }
     // The global limit also bounds switches and simultaneous devices on one profile.
@@ -275,6 +277,10 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
     running++;
     session.work=(async()=>{
       await prepareFile(session,config,upstream);
+      if(session.relayHls&&session.folder){
+        try{await rm(session.folder,{recursive:true,force:true});session.folder=undefined;}
+        catch{/* The session cleanup can retry without blocking playback. */}
+      }
     })().catch(error=>{
       session.error??=error instanceof MediaError?error.message:"CONVERSION_FALLIDA";
     }).finally(()=>{clearTimeout(deadline);running--;session.ended=true;});
@@ -450,10 +456,19 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
         if(req.method!=="POST"||!origin)throw new MediaError("METODO_INVALIDO",405);
         session.touched=Date.now();
         if(session.error)throw new MediaError(session.error,415);
-        if(session.relayHls){json(res,200,{ready:true});return;}
+        const relayRange=()=>session.rangeResource?pathFor(session,new URL(session.rangeResource).href,false).split("/").slice(-2).join("/"):undefined;
+        if(session.relayHls){json(res,200,{ready:true,rangePath:relayRange()});return;}
         await startConversion(session);
-        const ready=session.relayHls||session.output&&await stat(join(session.output,"index.m3u8")).then(()=>true,()=>false);
-        let rangePath;
+        const checkReady=()=>session.relayHls||session.output&&stat(join(session.output,"index.m3u8")).then(()=>true,()=>false);
+        let ready=await checkReady();
+        // A short, cancellable wait avoids repeated browser round trips without starting extra conversions.
+        const waitUntil=Date.now()+600;
+        while(!ready&&!session.error&&!session.ended&&Date.now()<waitUntil){
+          await delay(50,undefined,{signal:client.signal});
+          ready=await checkReady();
+        }
+        if(session.error)throw new MediaError(session.error,415);
+        let rangePath=session.relayHls?relayRange():undefined;
         if(ready&&!session.relayHls){
           const list=await readFile(join(session.output,"track-video.m3u8"),"utf8").catch(()=>"");
           const segment=list.split(/\r?\n/).find(line=>/^segment-video-\d{6,8}\.m4s$/.test(line));
@@ -486,13 +501,34 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
       if(!resource)throw new MediaError("SEGMENTO_NO_DISPONIBLE",404);
       const auth=new URL(session.source.url).origin===new URL(resource.url).origin?session.source.headers:undefined;
       const range=resource.playlist?undefined:clientRange(req);
-      const reply=await upstream(resource.url,session.policy,{headers:auth,range,signal});
       if(resource.playlist){
-        const manifest=await readBounded(reply.stream,playlistLimit);
-        const data=rewritePlaylist(manifest.toString("utf8"),reply.url,session.policy,(target,playlist)=>pathFor(session,target,playlist));
+        const cached=session.playlistCache?.get(resource.url);
+        let data;
+        if(cached&&cached.expires>Date.now())data=cached.data;
+        else{
+          const opening=session.openingPlaylists?.get(resource.url);
+          session.openingPlaylists?.delete(resource.url);
+          if(opening&&opening.expires>Date.now())data=rewritePlaylist(opening.text,opening.url,session.policy,(target,playlist)=>pathFor(session,target,playlist));
+          else{
+            const reply=await upstream(resource.url,session.policy,{headers:auth,range,signal});
+            const manifest=await readBounded(reply.stream,playlistLimit);
+            data=rewritePlaylist(manifest.toString("utf8"),reply.url,session.policy,(target,playlist)=>pathFor(session,target,playlist));
+          }
+          if(Buffer.byteLength(data)<=128*1024){
+            // Only retain a short startup copy per authorized session. Live
+            // media playlists are deliberately refreshed at a subsecond rate.
+            session.playlistCache??=new Map();
+            if(session.playlistCache.size>=4)session.playlistCache.delete(session.playlistCache.keys().next().value);
+            const stable=data.includes("#EXT-X-ENDLIST")||data.includes("#EXT-X-STREAM-INF:");
+            session.playlistCache.set(resource.url,{data,expires:Date.now()+(stable?2000:400)});
+          }
+        }
         res.writeHead(200,{"Content-Type":playlistType,"Content-Length":Buffer.byteLength(data)});
         res.end(req.method==="HEAD"?undefined:data);
-      }else await relaySegment(req,res,reply,range,signal);
+      }else{
+        const reply=await upstream(resource.url,session.policy,{headers:auth,range,signal});
+        await relaySegment(req,res,reply,range,signal);
+      }
     }catch(error){
       if(req.url==="/v1/resolve"||req.url?.endsWith("/prepare"))console.info(JSON.stringify({event:req.url==="/v1/resolve"?"resolve-error":"prepare-error",key:lookupKey,provider:session?.source.provider,code:error instanceof MediaError?error.message:"SERVICIO_MULTIMEDIA_NO_DISPONIBLE",ms:Date.now()-started}));
       if(res.headersSent){res.destroy();return;}

@@ -8,7 +8,12 @@ export const openHls:OpenHls = options => {
   const hls = new Hls({capLevelToPlayerSize:true, backBufferLength:30, maxBufferLength:30, lowLatencyMode:false});
   let recovered = false;
   let preferredAudioApplied = false;
-  const updateLevels = () => options.levels(hls.levels.map((level,id)=>({id,height:level.height})));
+  let lastLevels="",lastAudio="";
+  const updateLevels = () => {
+    const rows=hls.levels.map((level,id)=>({id,height:level.height}));
+    const signature=JSON.stringify(rows);
+    if(signature!==lastLevels){lastLevels=signature;options.levels(rows);}
+  };
   hls.on(Hls.Events.MANIFEST_PARSED,()=>{
     options.diagnose("HLS-MANIFIESTO-LEIDO");
     updateLevels();
@@ -22,9 +27,10 @@ export const openHls:OpenHls = options => {
       const matchingLanguage = options.audioLanguages.map(language=>rows.find(track=>
         trackLanguagePriority(language,trackLanguage(track.language,track.label))>0)).find(Boolean);
       const chosen = preferred || matchingLanguage;
-      if (chosen) hls.audioTrack = chosen.id;
+      if (chosen&&hls.audioTrack!==chosen.id) hls.audioTrack = chosen.id;
     }
-    options.audio(rows, hls.audioTrack);
+    const signature=JSON.stringify([rows,hls.audioTrack]);
+    if(signature!==lastAudio){lastAudio=signature;options.audio(rows,hls.audioTrack);}
   }
   hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, updateAudio);
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, updateAudio);

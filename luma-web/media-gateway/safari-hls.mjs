@@ -26,6 +26,11 @@ export async function prepareHls(session,config,upstream,{probe,encode}){
   async function list(url){
     const reply=await get(url);
     const text=(await readBounded(reply.stream,1024*1024)).toString("utf8");
+    if(text.length<=128*1024){
+      session.openingPlaylists??=new Map();
+      const stable=text.includes("#EXT-X-ENDLIST")||text.includes("#EXT-X-STREAM-INF:");
+      if(session.openingPlaylists.size<4)session.openingPlaylists.set(url,{text,url:reply.url,expires:Date.now()+(stable?1500:400)});
+    }
     const lines=rewritePlaylist(text,reply.url,session.policy,url=>{
       const key="r"+nextTarget++;
       targets.set(key,url);
@@ -38,7 +43,16 @@ export async function prepareHls(session,config,upstream,{probe,encode}){
   const variants=lines.flatMap((line,i)=>line.startsWith("#EXT-X-STREAM-INF:")&&lines[i+1]&&!lines[i+1].startsWith("#")?[{
     url:lines[i+1],codecs:attr(line,"CODECS"),group:attr(line,"AUDIO"),height:Number(attr(line,"RESOLUTION")?.split("x")[1])||0,
   }]:[]);
-  if(variants.length&&variants.every(v=>safeCodecs(v.codecs))){session.relayHls=true;return;}
+  if(variants.length&&variants.every(v=>safeCodecs(v.codecs))){
+    // The browser otherwise has to walk the same authenticated manifest tree
+    // just to discover which resource can be checked with Range: bytes=0-1.
+    try{
+      const variantUrl=targets.get(variants[0].url);
+      const variantLines=await list(variantUrl);
+      session.rangeResource=parts(variantLines).entries.find(entry=>!entry.init)?.url;
+    }catch(error){signal.throwIfAborted();/* Older or unusual HLS retains the browser's discovery path. */}
+    session.relayHls=true;return;
+  }
   let tracks=[];
   if(variants.length){
     const variant=variants.filter(v=>v.height<=1080).sort((a,b)=>Number(safeCodecs(b.codecs))-Number(safeCodecs(a.codecs))||b.height-a.height)[0]??variants[0];
@@ -87,14 +101,19 @@ export async function prepareHls(session,config,upstream,{probe,encode}){
       return body;
     }finally{reply.stream.destroy();}
   }
-  const inputs=[];
-  for(const [i,track] of [{},...tracks].entries()){
+  const releaseTargets=playlist=>{
+    for(const line of playlist){
+      const key=line.startsWith("#")?attr(line,"URI"):line;
+      if(key)targets.delete(key);
+    }
+  };
+  async function initializeTrack(track,i){
     const url=i?track.url:videoUrl;
     let playlist=i?await list(url):lines;
     const {entries,firstCount}=parts(playlist);
-    targets.clear();
-    const head=[];
-    for(const part of entries.slice(0,firstCount))head.push(await bytes(part));
+    if(i===0)session.rangeResource=entries.find(entry=>!entry.init)?.url;
+    releaseTargets(playlist);
+    const head=await Promise.all(entries.slice(0,firstCount).map(bytes));
     const file=join(session.folder,"probe-"+i);
     await writeFile(file,Buffer.concat(head),{signal,mode:0o600});
     const info=await probe(file,signal);
@@ -102,7 +121,7 @@ export async function prepareHls(session,config,upstream,{probe,encode}){
       stream.input=i;
       if(track.language)stream.tags={...stream.tags,language:track.language};
     }
-    inputs.push({info,stream:Readable.from((async function*(){
+    return {info,stream:Readable.from((async function*(){
       yield* head;
       for(const part of entries.slice(firstCount))yield await bytes(part);
       let last=entries.at(-1).sequence;
@@ -122,12 +141,19 @@ export async function prepareHls(session,config,upstream,{probe,encode}){
           }
         }
         // Each URL has already been validated and copied into this rendition.
-        for(const line of playlist){
-          const key=line.startsWith("#")?attr(line,"URI"):line;
-          if(key)targets.delete(key);
-        }
+        releaseTargets(playlist);
       }
-    })())});
+    })())};
+  }
+  const inputs=[];
+  const renditions=[{},...tracks];
+  // Keep video and preferred audio initialization concurrent while limiting
+  // simultaneous probes and downloaded fragments on low-resource gateways.
+  for(let offset=0;offset<renditions.length;offset+=3){
+    const batch=await Promise.allSettled(renditions.slice(offset,offset+3).map((track,index)=>initializeTrack(track,offset+index)));
+    const failed=batch.find(result=>result.status==="rejected");
+    if(failed)throw failed.reason;
+    inputs.push(...batch.map(result=>result.value));
   }
   const streams=inputs.flatMap(x=>x.info.streams);
   const video=streams.find(s=>s.codec_type==="video");
