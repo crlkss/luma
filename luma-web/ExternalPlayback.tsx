@@ -1,53 +1,76 @@
-import {useEffect,useLayoutEffect,useRef,useState,type ComponentProps} from "react";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentProps} from "react";
 import type Player from "@/components/Player";
 import {externalPlayerLink,externalPlayerStores,type ExternalPlayer} from "./external-player";
 
-export default function ExternalPlayback({media,sources,sourcesPending,resume,onClose,playKey}:ComponentProps<typeof Player>){
+const preferenceKey="luma:ios-player";
+const playerName=(player:ExternalPlayer)=>player==="vlc"?"VLC":"Infuse";
+
+function rememberedPlayer():ExternalPlayer|undefined{
+  try{
+    const saved=localStorage.getItem(preferenceKey);
+    return saved==="vlc"||saved==="infuse"?saved:undefined;
+  }catch{return undefined;}
+}
+
+export default function ExternalPlayback({media,sources,sourcesPending,resume,onClose}:ComponentProps<typeof Player>){
   const dialog=useRef<HTMLDialogElement>(null);
-  const [selection,setSelection]=useState<ExternalPlayer>(()=>{try{return localStorage.getItem("luma:ios-player")==="infuse"?"infuse":"vlc";}catch{return "vlc";}});
-  const [ready,setReady]=useState("");
-  const [error,setError]=useState("");
-  const [retry,setRetry]=useState(0);
+  const [selection,setSelection]=useState(rememberedPlayer);
   const [sourceOffset,setSourceOffset]=useState(0);
-  const [attempted,setAttempted]=useState(false);
-  const automatic=useRef(false);
-  const remembered=useRef<ExternalPlayer|undefined>(undefined);
-  useEffect(()=>{try{const saved=localStorage.getItem("luma:ios-player");if(saved==="vlc"||saved==="infuse")remembered.current=saved;}catch{}},[]);
-  const candidates=useRef(sources);candidates.current=sources;
-  const sourceKey=sources.map(source=>source.id).join("|");
+  const [fallback,setFallback]=useState(false);
+  const launched=useRef(false);
+  const timeout=useRef<number|undefined>(undefined);
+  const candidates=useMemo(()=>sources.filter(source=>{
+    if(source.kind==="torrent"||Object.keys(source.webRequestHeaders??{}).length)return false;
+    try{externalPlayerLink("vlc",source.url,media.title,resume);return true;}catch{return false;}
+  }),[sources,media.title,resume]);
+  const source=candidates[sourceOffset%candidates.length];
+  const link=source&&selection?externalPlayerLink(selection,source.url,media.title,resume):undefined;
+
   useLayoutEffect(()=>{dialog.current?.showModal();},[]);
-  useEffect(()=>{
-    if(ready)return;
-    if(!sources.length){if(!sourcesPending)setError("No hay enlaces directos disponibles. Revisa tus complementos en Ajustes.");return;}
-    setError("");
-    const rows=candidates.current;
-    const source=[...rows.slice(sourceOffset),...rows.slice(0,sourceOffset)].find(item=>{
-      if(item.kind==="torrent"||Object.keys(item.webRequestHeaders??{}).length)return false;
-      try{externalPlayerLink("vlc",item.url,media.title,resume);return true;}catch{return false;}
-    });
-    if(source)setReady(source.url);
-    else setError("Ninguna fuente ofrece un enlace directo compatible con VLC o Infuse.");
-  },[sourceKey,retry,playKey,sourceOffset,sourcesPending]);
-  function choose(player:ExternalPlayer){setSelection(player);setAttempted(false);try{localStorage.setItem("luma:ios-player",player);}catch{}}
-  const link=ready?externalPlayerLink(selection,ready,media.title,resume):undefined;
-  useEffect(()=>{
-    if(!ready||automatic.current||!remembered.current)return;
-    automatic.current=true;setAttempted(true);
-    // Safari may require a fresh user gesture. The visible launch and store
-    // links remain available when opening a saved app is blocked.
-    window.location.href=externalPlayerLink(remembered.current,ready,media.title,resume);
-  },[ready,media.title,resume]);
-  return <dialog ref={dialog} className="luma-external-player" onCancel={event=>{event.preventDefault();onClose();}} aria-label="Reproducir en una app externa">
+  useEffect(()=>()=>window.clearTimeout(timeout.current),[]);
+
+  function launch(address:string){
+    launched.current=true;
+    setFallback(false);
+    window.clearTimeout(timeout.current);
+    // App switching may require another explicit tap in Safari. Offer that
+    // action only after the automatic launch has had a chance to succeed.
+    timeout.current=window.setTimeout(()=>setFallback(true),1600);
+    try{window.location.href=address;}catch{setFallback(true);}
+  }
+
+  useLayoutEffect(()=>{
+    if(link&&!launched.current)launch(link);
+  },[link]);
+
+  function choose(player:ExternalPlayer){
+    try{localStorage.setItem(preferenceKey,player);}catch{}
+    setSelection(player);
+    if(source)launch(externalPlayerLink(player,source.url,media.title,resume));
+  }
+
+  function changePlayer(){
+    window.clearTimeout(timeout.current);
+    try{localStorage.removeItem(preferenceKey);}catch{}
+    launched.current=false;
+    setSelection(undefined);
+    setFallback(false);
+  }
+
+  return <dialog ref={dialog} className="luma-external-player" onCancel={event=>{event.preventDefault();onClose();}} aria-label="Reproducción externa">
     <button type="button" className="external-close" aria-label="Cerrar" onClick={onClose}>×</button>
-    <h2>Elige tu reproductor</h2><p>{media.title}</p>
-    <p>Para reproducir necesitas VLC o Infuse. Elige la aplicación que prefieras.</p>
-    <div className="external-options">{(["vlc","infuse"] as const).map(player=><button type="button" key={player} aria-pressed={selection===player} onClick={()=>choose(player)}>{player==="vlc"?"VLC":"Infuse"}</button>)}</div>
-    {link?<a className="external-open" href={link} onClick={()=>{setAttempted(true);try{localStorage.setItem("luma:ios-player",selection);}catch{}}}>Abrir en {selection==="vlc"?"VLC":"Infuse"}</a>:
-      error&&!sourcesPending?<><p role="alert">{error}</p><button type="button" onClick={()=>{setReady("");setRetry(value=>value+1);}}>Reintentar</button></>:
-      <p role="status">Preparando reproducción…</p>}
-    <a className="external-store" href={externalPlayerStores[selection]}>Descargar {selection==="vlc"?"VLC":"Infuse"} en App Store</a>
-    {ready&&sources.length>1&&<button type="button" onClick={()=>{setReady("");setAttempted(false);setSourceOffset(value=>(value+1)%sources.length);}}>Probar otra fuente</button>}
-    {attempted&&<p role="status">Si la aplicación no se abrió, instálala y vuelve a tocar Abrir.</p>}
-    {resume>0&&selection==="vlc"&&<p>Continúa desde {Math.floor(resume/60)}:{String(Math.floor(resume%60)).padStart(2,"0")}.</p>}
+    <h2>{selection?`Abriendo ${playerName(selection)}…`:"Elige tu reproductor"}</h2><p>{media.title}</p>
+    {!selection?<>
+      <p>Elige la aplicación que prefieras. Luma recordará tu elección para las próximas reproducciones.</p>
+      <div className="external-options">{(["vlc","infuse"] as const).map(player=><button type="button" key={player} onClick={()=>choose(player)}>{playerName(player)}</button>)}</div>
+      <div className="external-options">{(["vlc","infuse"] as const).map(player=><a className="external-store" key={player} href={externalPlayerStores[player]}>Instalar {playerName(player)}</a>)}</div>
+    </>:null}
+    {!source&&(sourcesPending?<p role="status">Buscando fuente…</p>:<p role="alert">No hay enlaces directos disponibles. Revisa tus complementos en Ajustes.</p>)}
+    {selection&&(fallback||!source&&!sourcesPending)&&<>
+      {link&&<a className="external-open" href={link}>Abrir en {playerName(selection)}</a>}
+      <a className="external-store" href={externalPlayerStores[selection]}>Descargar {playerName(selection)} en App Store</a>
+      <button type="button" onClick={changePlayer}>Cambiar reproductor</button>
+      {candidates.length>1&&<button type="button" onClick={()=>{launched.current=false;setFallback(false);setSourceOffset(value=>(value+1)%candidates.length);}}>Probar otra fuente</button>}
+    </>}
   </dialog>;
 }
