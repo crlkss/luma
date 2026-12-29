@@ -1,8 +1,7 @@
-import {managedSources} from "./media-gateway-client";
 import {mediaKey,type Media,type Profile,type Progress,type WatchNote} from "@/lib/types";
 import {subtitleVtt} from "@/lib/subtitles";
 import {browserCatalog} from "./browser-catalog";
-import {browserSources,httpsUrl,libraryProvider,personalMediaProviders} from "./browser-sources";
+import {browserSources,httpsUrl,libraryProvider} from "./browser-sources";
 import {mergeWebProviders,webProviderDefaults,type WebProvider} from "./stremio-settings";
 import {browserFamily,type DocumentKind} from "./browser-family";
 
@@ -134,12 +133,6 @@ export function installBrowserApi() {
       store=currentStore();
       switch(action){
         case "family": return Response.json(await family.request(body,store.profiles,signal));
-        case "live-proxy": {
-          const session=family.mediaSession();
-          if(!session)return error("Abre un perfil sincronizado para ver este canal.",401);
-          const {sources}=await managedSources({key:"live:0",type:"movie",channel:body,providers:personalMediaProviders(store.providers)},session,signal);
-          return Response.json({sources});
-        }
         case "resolve": {
           if(!request.headers.get("accept")?.includes("application/x-ndjson"))
             return Response.json(await sources.resolve(body,signal,family.mediaSession(),store.providers));

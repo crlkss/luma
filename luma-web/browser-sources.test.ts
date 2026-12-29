@@ -27,3 +27,16 @@ test("Primer Latino omite avisos de plan y prepara los MKV de enlaces sin extens
   assert.equal(result.sources[0].quality,1080);
   assert.equal(result.sources[0].webPlayback,"matroska");
 });
+
+
+test("resolves direct sources without a gateway or synchronized profile",async()=>{
+  const provider:WebProvider={id:"direct-test",name:"Direct",kind:"stremio",enabled:true,priority:5,url:"https://addon.example.org/manifest.json"};
+  const calls:string[]=[];
+  const fetcher:typeof fetch=async input=>{
+    calls.push(String(input));
+    return Response.json({streams:[{name:"1080p",url:"https://media.example.org/movie.mkv"}]});
+  };
+  const result=await browserSources(fetcher).resolve({key:"movie:2",type:"movie",imdb:"tt0000001"},new AbortController().signal,undefined,[provider]);
+  assert.equal(result.sources[0].url,"https://media.example.org/movie.mkv");
+  assert.deepEqual(calls,["https://addon.example.org/stream/movie/tt0000001.json"]);
+});

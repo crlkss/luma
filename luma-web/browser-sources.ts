@@ -3,7 +3,8 @@ import type {AddonResource,WebProvider} from "./stremio-settings";
 import {cinemetaImdb} from "@/lib/cinemeta-format";
 import {browserImdb} from "./browser-catalog";
 import {isPrimerLatino,primerMediaUrl} from "@/lib/stremio-presets";
-import {managedSources,connectionOrigin,type MediaSession} from "./media-gateway-client";
+import type {MediaSession} from "./media-gateway-client";
+import {isAppleMobile} from "./external-player";
 
 function isPrimer(config:WebProvider,url?:URL){
   return isPrimerLatino(config.id,config.name)||
@@ -147,8 +148,11 @@ export function browserSources(fetcher:typeof fetch) {
       }
       const name=description.slice(0,180)||config.name;
       const streamUrl=typeof stream?.url==="string"?stream.url:"";
-      const upgradedHttp=primer&&/^http:\/\//i.test(streamUrl);
-      const address=httpsUrl(stream?.url)||(primer?primerMediaUrl(stream?.url):undefined);
+      const external=typeof navigator!=="undefined"&&isAppleMobile(navigator.userAgent,navigator.platform,navigator.maxTouchPoints);
+      let directAddress:URL|undefined;
+      if(external&&/^http:\/\//i.test(streamUrl)){try{directAddress=new URL(streamUrl);}catch{}}
+      const upgradedHttp=!external&&primer&&/^http:\/\//i.test(streamUrl);
+      const address=httpsUrl(stream?.url)||(directAddress&&!directAddress.username&&!directAddress.password?directAddress:undefined)||(primer?primerMediaUrl(stream?.url):undefined);
       if(!address){
         if(typeof stream?.url==="string"&&stream.url.startsWith("http://"))insecure++;
         return [];
@@ -192,28 +196,33 @@ export function browserSources(fetcher:typeof fetch) {
   }
   async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
     signal:AbortSignal,session?:MediaSession,providers:WebProvider[]=[],onEarly?:(sources:Source[])=>void) {
-    const empty=(message:string)=>{
-      if(typeof window!=="undefined"&&/^PROXY-(?:CONFIG|RED|PERFIL|INVITACI)/.test(message))
-        window.dispatchEvent(new CustomEvent("luma:connection-error",{detail:message}));
-      return {sources:[] as Source[],errors:[{provider:"Proxy de Luma",message}],done:true};
-    };
-    if(!session)return empty("PROXY-PERFIL · Abre un perfil sincronizado para reproducir.");
-    // Deployment discovery is independent of external title IDs. Overlap the
-    // HTTPS handshake/configuration step with the metadata lookup.
-    if(typeof window!=="undefined")void connectionOrigin(signal).catch(()=>{});
     const catalogId=Number(query.key.split(":")[1]);
     const tmdbId=query.tmdbId??catalogId;
-    const imdb=query.imdb||cinemetaImdb(catalogId)||await browserImdb(query.type,tmdbId,signal);
-    try{
-      const result=await managedSources({...query,imdb,tmdbId,providers:personalMediaProviders(providers)},session,signal,onEarly);
-      if(!result.sources.length)return empty(result.unavailable?
-        "PROXY-ORIGEN · Algún proveedor no respondió. Vuelve a intentar.":
-        "PROXY-SIN-EDICIÓN · Los proveedores autorizados del proxy no devolvieron vídeo para este título o episodio.");
-      return {sources:result.sources,errors:[],done:true};
-    }catch(error){
-      signal.throwIfAborted();
-      return empty(error instanceof Error?error.message:"No se pudo consultar el proxy.");
-    }
+    const imdb=query.imdb||cinemetaImdb(catalogId)||await browserImdb(query.type,tmdbId,signal).catch(()=>undefined);
+    signal.throwIfAborted();
+    const suffix=query.type==="movie"?"":query.season!==undefined&&query.episode!==undefined?`:${query.season}:${query.episode}`:undefined;
+    const ids=suffix===undefined?[]:[imdb?imdb+suffix:undefined,Number.isFinite(tmdbId)&&tmdbId>0?`tmdb:${tmdbId}${suffix}`:undefined].filter((id):id is string=>Boolean(id));
+    const types=query.type==="movie"?["movie"]:["series","anime"];
+    const results:Source[]=[];
+    const errors:{provider:string;message:string}[]=[];
+    const seen=new Set<string>();
+    await Promise.all(providers.filter(provider=>provider.enabled&&provider.kind==="stremio"&&provider.url).map(async provider=>{
+      try{
+        for(const id of ids){
+          const type=addonType(provider,id,types);
+          if(!type)continue;
+          const reply=await addon(provider,"stream",type,id,signal);
+          if(reply.sources.length){
+            for(const source of reply.sources as Source[]){if(!seen.has(source.url)){seen.add(source.url);results.push(source);}}
+            onEarly?.([...results].sort((a,b)=>b.priority-a.priority));
+            return;
+          }
+          if(reply.message)errors.push({provider:provider.name,message:reply.message});
+        }
+      }catch(error){if(!signal.aborted)errors.push({provider:provider.name,message:error instanceof Error?error.message:"El complemento no respondi�."});}
+    }));
+    signal.throwIfAborted();
+    return {sources:results.sort((a,b)=>b.priority-a.priority),errors,done:true};
   }
   async function subtitles(imdb:string,season:string|null,episode:string|null,providers:WebProvider[],signal:AbortSignal,
     onTracks?:(items:NonNullable<Source["subtitles"]>)=>void){

@@ -1,6 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ComponentProps} from "react";
 import type Player from "@/components/Player";
-import {prepareGatewaySource} from "./media-gateway-client";
 import {externalPlayerLink,externalPlayerStores,type ExternalPlayer} from "./external-player";
 
 export default function ExternalPlayback({media,sources,sourcesPending,resume,onClose,playKey}:ComponentProps<typeof Player>){
@@ -18,18 +17,17 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
   const sourceKey=sources.map(source=>source.id).join("|");
   useLayoutEffect(()=>{dialog.current?.showModal();},[]);
   useEffect(()=>{
-    if(ready||!sources.length)return;
-    const abort=new AbortController();setError("");
-    void (async()=>{
-      const rows=candidates.current;
-      for(const source of [...rows.slice(sourceOffset),...rows.slice(0,sourceOffset)]){
-        try{const result=await prepareGatewaySource(source,abort.signal);if(!abort.signal.aborted)setReady(result.url);return;}
-        catch(error){if(abort.signal.aborted)return;}
-      }
-      if(!abort.signal.aborted)setError("No se pudo preparar una fuente compatible.");
-    })();
-    return()=>abort.abort();
-  },[sourceKey,retry,playKey,sourceOffset]);
+    if(ready)return;
+    if(!sources.length){if(!sourcesPending)setError("No hay enlaces directos disponibles. Revisa tus complementos en Ajustes.");return;}
+    setError("");
+    const rows=candidates.current;
+    const source=[...rows.slice(sourceOffset),...rows.slice(0,sourceOffset)].find(item=>{
+      if(item.kind==="torrent"||Object.keys(item.webRequestHeaders??{}).length)return false;
+      try{externalPlayerLink("vlc",item.url,media.title,resume);return true;}catch{return false;}
+    });
+    if(source)setReady(source.url);
+    else setError("Ninguna fuente ofrece un enlace directo compatible con VLC o Infuse.");
+  },[sourceKey,retry,playKey,sourceOffset,sourcesPending]);
   function choose(player:ExternalPlayer){setSelection(player);setAttempted(false);try{localStorage.setItem("luma:ios-player",player);}catch{}}
   const link=ready?externalPlayerLink(selection,ready,media.title,resume):undefined;
   useEffect(()=>{
