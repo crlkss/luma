@@ -1,3 +1,10 @@
+# Luma 1.0.49 · Android, Android TV, Windows y Web
+
+- Mensajes privados entre contactos, con nombres de usuario, avatares y grupos creados desde la misma lista.
+- En móvil, cabecera y compositor fijos, historial desplazable y navegación inferior.
+- Menús desplegables redondeados, tarjetas de perfil alineadas y selección de títulos compacta.
+- Ajustes reorganizados, fuentes Nuve destacadas y Outplayer integrado en Luma Web.
+
 # Luma 1.0.48 · Android, Android TV, Windows y Web
 
 - Comunidad y perfiles renovados, con Me gusta instantáneos, hilos de respuestas, búsqueda de títulos para publicaciones y secciones del perfil.

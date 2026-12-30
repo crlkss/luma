@@ -132,6 +132,7 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
         </article>;
       })}
     </div>
+    <div className="luma-chat-controls">
     {error&&<p role="alert">{error}</p>}
     {reply&&<div className="luma-chat-context">Respondiendo a {reply.name}<button aria-label="Cancelar respuesta" onClick={()=>setReply(undefined)}><X size={15}/></button></div>}
     {episode&&<div className="luma-chat-context">{episode.title} · {episode.name}<button aria-label="Quitar episodio" onClick={onRemoveEpisode}><X size={15}/></button></div>}
@@ -156,5 +157,6 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
       <button type="button" aria-label="Emojis" aria-pressed={picker==="emoji"} onClick={()=>setPicker(picker==="emoji"?undefined:"emoji")}><Smile size={18}/></button>
       <button type="submit" aria-label="Enviar" disabled={pending||!text.trim()&&!episode}><Send size={17}/></button>
     </form>
+    </div>
   </section>;
 }

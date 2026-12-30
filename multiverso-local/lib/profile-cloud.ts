@@ -64,7 +64,7 @@ function serialize<T>(operation: () => Promise<T>) {
 
 class ProfileLockError extends Error {}
 
-async function rpc(config: Config, request: object, service:"prisma_family_sync"|"luma_profile"|"luma_community"|"luma_cast"="prisma_family_sync"): Promise<RemoteResult> {
+async function rpc(config: Config, request: object, service:"prisma_family_sync"|"luma_profile"|"luma_community"|"luma_cast"|"luma_social_chat"="prisma_family_sync"): Promise<RemoteResult> {
   let response: Response;
   try {
     response = await fetch(`${config.url}/rest/v1/rpc/${service}`, {
@@ -295,7 +295,7 @@ export function cloudAction(body: Record<string, unknown>) {
       const id = profileId.parse(body.profileId);
       const account=profileLink(id);
       if (!account || !session.tokens.has(id)) throw new Error("Abre tu perfil con su PIN para usar la sala.");
-      const result = await rpc(account,{...body,action,code:account.code,profileId:id,token:session.tokens.get(id)});
+      const result = await rpc(account,{...body,action,code:account.code,profileId:id,token:session.tokens.get(id)},action.startsWith("social-")?"luma_social_chat":"prisma_family_sync");
       return {...result,connected:true,configured:true};
     }
     if (link) {

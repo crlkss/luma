@@ -47,7 +47,7 @@ export function browserFamily(fetcher:typeof fetch) {
     try{localStorage.setItem(outboxKey(id),JSON.stringify([...pending.get(id)?.values()||[]]));}catch{}
   }
 
-  async function rpc(values:object,signal?:AbortSignal,service?:"luma_profile"|"luma_community"|"luma_cast") {
+  async function rpc(values:object,signal?:AbortSignal,service?:"luma_profile"|"luma_community"|"luma_cast"|"luma_social_chat") {
     const controller=new AbortController();
     const cancel=()=>controller.abort(signal?.reason);
     if(signal?.aborted)cancel();
@@ -257,6 +257,10 @@ export function browserFamily(fetcher:typeof fetch) {
           if(action==="cast"||action==="community"||/^profile-(?:card|review)-(?:get|banner|avatar|add|remove)$/.test(action)){
             const session=require(values.profileId);
             return {...await rpc({...values,action,profileId:session.selected,token:session.token},signal,action==="cast"?"luma_cast":action==="community"?"luma_community":"luma_profile"),configured:true,connected:true};
+          }
+          if(/^social-[a-z-]+$/.test(action)){
+            const session=require(values.profileId);
+            return {...await rpc({...values,action,profileId:session.selected,token:session.token},signal,"luma_social_chat"),configured:true,connected:true};
           }
           if(!/^(party|social)-[a-z-]+$/.test(action))throw Error("Función desconocida.");
           return {...await authorized(require(values.profileId),values,action,signal),configured:true,connected:true};
