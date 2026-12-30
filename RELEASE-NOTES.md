@@ -1,3 +1,11 @@
+# Luma 1.0.52 · Android, Android TV, Windows y Web
+
+- Novedades vinculadas a la versión instalada y generadas desde el historial de cambios.
+- Inicio más estable: las filas de recomendaciones ya no se sustituyen durante cada consulta o actualización de progreso.
+- Afinidad por tono, idioma y popularidad para recomendaciones en México, especialmente parodias y comedias de terror.
+- Episodios con títulos destacados, progreso compacto y apertura de imagen y sinopsis en forma de persiana.
+- Las opciones de subtítulos y otros menús de reproducción impiden el avance automático oculto y distinguen los reinicios de fuente.
+
 # Luma 1.0.51 · Android, Android TV, Windows y Web
 
 - Catálogo semántico de 20.692 títulos con 17.000 fichas nuevas, distribuidas entre 10.200 populares, 5.100 de nicho y 1.700 joyas.

@@ -11,7 +11,7 @@ import RecommendationShelves from "../RecommendationShelves";
 const MexicanDiscovery=lazy(()=>import("../MexicanDiscovery"));
 const tvHighlights=homeDiscoveryCategories.filter(category=>["top-100-movies","top-100-shows","seasonal","true-stories","anime","kdrama"].includes(category.id));
 type Props={
-  profile:string;television:boolean;ready:boolean;personalized:boolean;
+  profile:string;television:boolean;ready:boolean;personalized:boolean;suspended?:boolean;
   progress:Progress[];notes:WatchNote[];watchlist:Media[];
   discovery:Record<Media["type"],{items:Media[]}>;continuing:Progress[];
   leadingRows?:ReactNode;
@@ -19,7 +19,7 @@ type Props={
   onBrowse:(category:HomeDiscoveryCategory,shelf:DiscoveryShelf)=>void;
 };
 
-export default function HomeDiscoveryRows({profile,television,ready,personalized,progress,notes,watchlist,discovery,continuing,leadingRows,onOpen,onBrowse}:Props){
+export default function HomeDiscoveryRows({profile,television,ready,personalized,suspended,progress,notes,watchlist,discovery,continuing,leadingRows,onOpen,onBrowse}:Props){
   const [recommendations,setRecommendations]=useState<Media[]>([]);
   const [orderedCategories]=useState(()=>{
     const preferred=recommendationSignals(progress,notes,watchlist).positive.slice(0,5).map(({media})=>seedFeed(media));
@@ -30,16 +30,17 @@ export default function HomeDiscoveryRows({profile,television,ready,personalized
   const featuredFeeds=useMemo(()=>new Set(orderedCategories.map(category=>category.type+":"+category.facet)),[orderedCategories]);
   const [collections,setCollections]=useState<Media[]>([]);
   const [collectionsDone,setCollectionsDone]=useState(false);
-  const reserved=useMemo(()=>shelfKeys([
+  const reservedSignature=JSON.stringify([...shelfKeys([
     ...continuing.map(record=>record.media),
     ...discovery.movie.items.filter(curatedHome).slice(0,12),
     ...discovery.tv.items.filter(curatedHome).slice(0,12),
-  ]),[continuing,discovery]);
+  ])].sort());
+  const reserved=useMemo(()=>new Set<string>(JSON.parse(reservedSignature)),[reservedSignature]);
   const curated=useMemo(()=>new Set([...reserved,...shelfKeys(recommendations)]),[reserved,recommendations]);
   const tvReserved=useMemo(()=>new Set([...curated,...shelfKeys(collections)]),[curated,collections]);
   return <>
     {personalized&&<RecommendationShelves profile={profile} progress={progress} notes={notes} watchlist={watchlist}
-      excluded={reserved} onPreview={setRecommendations} onOpen={onOpen}/>}
+      excluded={reserved} suspended={suspended} onPreview={setRecommendations} onOpen={onOpen}/>}
     {leadingRows}
     {ready&&<DiscoveryShelves categories={orderedCategories} reserved={curated} onPreview={setCollections} onComplete={setCollectionsDone}
       onOpen={onOpen} onBrowse={onBrowse}/>}

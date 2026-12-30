@@ -17,6 +17,7 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
 }) {
   const [, , currentSeason, currentEpisode] = playKey.split(":").map(Number);
   const [expanded,setExpanded]=useState<number>();
+  const revealed=useRef(new Set<number>());
   const marks=new Map(progress?.map(record=>[record.key,record]));
   const [season, setSeason] = useState(currentSeason);
   const [seasons, setSeasons] = useState(media.seasons ?? []);
@@ -131,7 +132,7 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
         return <div key={episode.id} className="episode-picker-row" data-expanded={open}>
           <button type="button" className="episode-picker-item" aria-expanded={open}
             aria-controls={`episode-preview-${episode.id}`} aria-current={current||undefined}
-            disabled={pending!==undefined} onClick={()=>setExpanded(open?undefined:episode.id)}>
+            disabled={pending!==undefined} onClick={()=>{if(!open)revealed.current.add(episode.id);setExpanded(open?undefined:episode.id);}}>
             <span className="episode-picker-number">{episode.episode_number}</span>
             <span className="episode-picker-copy">
               <strong>{title}</strong>
@@ -143,7 +144,7 @@ export default function EpisodePicker({ media, playKey, progress, onSelect }: {
             <div className="episode-picker-clip">
               <div className="episode-picker-detail">
                 <span className="episode-picker-art">
-                  {open&&episodeImage(episode)?<img loading="lazy" alt="" src={episodeImage(episode)}/>:<Film size={17}/>}
+                  {revealed.current.has(episode.id)&&episodeImage(episode)?<img loading="lazy" alt="" src={episodeImage(episode)}/>:<Film size={17}/>}
                 </span>
                 <div>
                   {episode.runtime?<small>{episode.runtime} min</small>:null}

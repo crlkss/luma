@@ -477,7 +477,13 @@ export function DiscoveryShelves({onOpen,onBrowse,provider,categories=homeDiscov
       return [{category,shelf,items}];
     });
   },[categories,offset,reserved,shelves]);
-  useEffect(()=>{onPreview?.(previews.length?previews.flatMap(row=>row.items):emptyShelfItems);},[previews,onPreview]);
+  const publishedPreview=useRef("");
+  useEffect(()=>{
+    const items=previews.length?previews.flatMap(row=>row.items):emptyShelfItems;
+    const signature=items.map(media=>mediaKey(media)).join("|");
+    if(signature===publishedPreview.current)return;
+    publishedPreview.current=signature;onPreview?.(items);
+  },[previews,onPreview]);
 
   async function loadCategories(){
     if(!more||sequence.current)return;

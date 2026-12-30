@@ -299,15 +299,15 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       try{setupSeen=localStorage.getItem("prisma:setup-seen")==="yes";}catch{}
       setupPending.current=!!d.setupPending&&!setupSeen;
       if(rosterOnly)return;
-      setProviders(Array.isArray(d.providers)?d.providers:[]);
+      setProviders(previous=>{const next=Array.isArray(d.providers)?d.providers:[];return JSON.stringify(previous)===JSON.stringify(next)?previous:next;});
       const validMedia=(rows:unknown[])=>rows.filter((item):item is Media=>!!item&&typeof item==="object"&&
         Number.isFinite((item as Media).id)&&["movie","tv"].includes((item as Media).type)&&typeof (item as Media).title==="string");
       setLibrary(Array.isArray(d.library)?validMedia(d.library):[]);
-      setWatchlist(Array.isArray(d.watchlist)?validMedia(d.watchlist):[]);
+      setWatchlist(previous=>{const next=Array.isArray(d.watchlist)?validMedia(d.watchlist):[];return JSON.stringify(previous)===JSON.stringify(next)?previous:next;});
       const savedNotes=(Array.isArray(d.watchnotes)?d.watchnotes:[]).filter((item:WatchNote)=>item&&
         typeof item.key==="string"&&item.key.length>0&&typeof item.note==="string"&&
         (item.rating===null||typeof item.rating==="number"&&Number.isFinite(item.rating)&&item.rating>=0&&item.rating<=10));
-      setWatchnotes({profile:d.profileId||profile,entries:savedNotes});
+      setWatchnotes(previous=>previous&&previous.profile===(d.profileId||profile)&&JSON.stringify(previous.entries)===JSON.stringify(savedNotes)?previous:{profile:d.profileId||profile,entries:savedNotes});
       const savedProgress=(Array.isArray(d.progress)?d.progress:[])
         .filter((item:Progress)=>item&&typeof item.key==="string"&&item.key.length>0&&item.media&&
           Number.isFinite(item.media.id)&&["movie","tv"].includes(item.media.type)&&typeof item.media.title==="string"&&
@@ -316,7 +316,8 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       setProgress(previous=>{
         const records=new Map<string,Progress>(savedProgress.map((p:Progress)=>[p.key,p]));
         for(const record of previous){if(progressTimestamp(record)>=startedAt&&progressTimestamp(record)>(records.has(record.key)?progressTimestamp(records.get(record.key)!):0))records.set(record.key,record);}
-        return [...records.values()].sort((a,b)=>progressTimestamp(b)-progressTimestamp(a));
+        const next=[...records.values()].sort((a,b)=>progressTimestamp(b)-progressTimestamp(a));
+        return JSON.stringify(next)===JSON.stringify(previous)?previous:next;
       });
     } catch (e) {
       if(version===stateVersion.current){
@@ -638,6 +639,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   }
 
   async function resolve(m: Media, s?: number, ep?: number, restart=false, advanceFrom?:Progress, pickedEpisode?:Episode, startAt?:number) {
+    if(playing&&!restart&&startAt===undefined&&!advanceFrom&&(m.type==="movie"||s!==undefined&&ep!==undefined)&&playing.key===mediaKey(m,s,ep))return;
     const desktop=!!(window as any).multiversoDesktop;
     const android=document.documentElement.classList.contains("luma-android");
     if(android){
@@ -1232,7 +1234,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
               </section>}
               <ProvidersRow onOpen={enter}/>
               <HomeDiscoveryRows key={profile} profile={profile} television={television} ready={discoveryReady}
-                personalized={profileReady&&(!television||socialReady)}
+                personalized={profileReady&&(!television||socialReady)} suspended={!!playing||!!openingPlayback}
                 progress={progress} notes={watchnotes?.profile===profile?watchnotes.entries:[]} watchlist={watchlist}
                 discovery={discovery} continuing={continueWatching} onOpen={open}
                 leadingRows={<>{(["movie","tv"] as const).map(type=><PosterShelf key={type}

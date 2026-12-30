@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "prebuild": "node scripts/build-nuvio-runtime.cjs",
+    "prebuild": "node ../luma-web/generate-release-notes.mjs && node scripts/build-nuvio-runtime.cjs",
     "build": "next build --webpack",
     "check": "npm run prebuild && tsc --noEmit && node --import tsx --test tests/provider-integration.test.ts tests/episode-numbering.test.ts tests/http-global.test.ts tests/catalog-search.test.ts tests/recommendations.test.ts tests/luma-contracts.test.ts tests/source-lookup-cache.test.ts tests/source-recovery.test.ts tests/cache-policy.test.cjs tests/startup-race.test.cjs tests/subtitle-selection.test.ts",
     "start": "next start --hostname 127.0.0.1 --port 3001",

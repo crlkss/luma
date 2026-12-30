@@ -524,3 +524,40 @@
   }
   .cinema-player .player-menu :is(.native-track,.episode-picker-item,.track-menu-links button):active:enabled { scale: .985; }
 }
+
+/* A compact progress line becomes the top edge of the expanded episode drawer. */
+.cinema-player .player-menu .episode-picker-row { min-width:0; border-radius:12px; overflow:hidden; }
+.cinema-player .player-menu .episode-picker-item {
+  position:relative; grid-template-columns:2.25ch minmax(0,1fr);
+  min-height:49px; padding:10px calc(20% + 38px) 10px 12px; gap:10px;
+  width:100%; min-width:0; text-align:left; border-radius:11px;
+}
+.cinema-player .player-menu .episode-picker-item > svg {position:absolute;right:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;}
+.cinema-player .player-menu .episode-picker-copy strong {
+  font-size:15px; font-weight:700; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; line-height:1.35;
+}
+.cinema-player .player-menu .episode-picker-item .episode-picker-progress {
+  position:absolute; right:36px; top:calc(50% - 1.5px); margin:0;
+  width:20%; max-width:none; height:3px; pointer-events:none; border-radius:2px;
+}
+.cinema-player .player-menu .episode-picker-row[data-expanded=true] { background:#ffffff08; }
+.cinema-player .player-menu .episode-picker-row[data-expanded=true] .episode-picker-item {padding-right:37px;}
+.cinema-player .player-menu .episode-picker-row[data-expanded=true] .episode-picker-item .episode-picker-progress {
+  right:12px; width:calc(100% - 24px); top:calc(100% - 3px);
+}
+.cinema-player .player-menu .episode-picker-row[data-expanded=true] .episode-expand-icon {transform:translateY(-50%) rotate(180deg);}
+.cinema-player .player-menu .episode-picker-preview {display:grid;grid-template-rows:0fr;opacity:0;}
+.cinema-player .player-menu .episode-picker-row[data-expanded=true] .episode-picker-preview {grid-template-rows:1fr;opacity:1;}
+.cinema-player .player-menu .episode-picker-detail {
+  grid-template-columns:minmax(80px,36%) minmax(0,1fr);gap:8px 12px;
+  margin:0;padding:10px 12px 12px;border-radius:0;background:transparent;
+}
+.cinema-player .player-menu .episode-picker-art {width:100%;height:auto;aspect-ratio:16/9;overflow:hidden;border-radius:7px;transform-origin:top;}
+.cinema-player .player-menu .episode-picker-row:not([data-expanded=true]) .episode-picker-art {transform:scaleY(.04);opacity:0;}
+.cinema-player .player-menu .episode-picker-row[data-expanded=true] .episode-picker-art {transform:scaleY(1);opacity:1;}
+@media(prefers-reduced-motion:no-preference){
+  .cinema-player .player-menu .episode-picker-item .episode-picker-progress {transition:width 240ms cubic-bezier(.2,.76,.26,1),right 240ms cubic-bezier(.2,.76,.26,1),top 240ms cubic-bezier(.2,.76,.26,1);}
+  .cinema-player .player-menu .episode-picker-item {transition:padding-right 240ms cubic-bezier(.2,.76,.26,1),background-color 150ms ease;}
+  .cinema-player .player-menu .episode-picker-preview {transition:grid-template-rows 260ms cubic-bezier(.2,.76,.26,1),opacity 160ms ease;}
+  .cinema-player .player-menu .episode-picker-art {transition:transform 260ms cubic-bezier(.2,.76,.26,1),opacity 160ms ease;}
+}

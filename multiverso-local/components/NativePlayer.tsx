@@ -47,6 +47,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
  const dialog=useRef<HTMLDialogElement>(null),latest=useRef<any>({time:resume}),lastSave=useRef(0),lastSavedPosition=useRef(""),queue=useRef(Promise.resolve()),resumeAt=useRef(resume),callback=useRef(onProgress);callback.current=onProgress;
  function save(){if(media.live)return queue.current;const s=latest.current;if(!["playing","paused","ended"].includes(s.phase)||!(s.duration>0)||!Number.isFinite(s.time))return queue.current;const position=Math.max(0,Math.min(s.time,s.duration));const stamp=playKey+":"+Math.round(position)+":"+JSON.stringify(s.playbackFacts??null);if(lastSavedPosition.current===stamp)return queue.current;lastSavedPosition.current=stamp;const parts=playKey.split(':');const record={key:playKey,platform:media.platform,seconds:position,duration:s.duration,media,playback:s.playbackFacts,updatedAt:new Date().toISOString(),season:parts[2]?Number(parts[2]):undefined,episode:parts[3]?Number(parts[3]):undefined};callback.current?.(record);queue.current=queue.current.then(async()=>{const r=await fetch('/api/progress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...record,profile}),keepalive:true});if(!r.ok)throw new Error('No se pudo guardar el progreso');}).catch(()=>{if(lastSavedPosition.current===stamp)lastSavedPosition.current='';});return queue.current;}
  const startupToken=useRef<string|undefined>(undefined);
+ const startupCause=useRef("initial");
  const closing=useRef(false);
  const episodeSwitch=useRef(false);
  const [switching,setSwitching]=useState(false);
@@ -102,7 +103,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    const resolving={phase:'resolving',time:resumeAt.current,pip:!!initial?.pip,fullscreen:!!initial?.fullscreen};
    latest.current=resolving;
    setState(resolving);
-   void bridge.play({engine,automatic,startupToken:token,sourcesPending:automatic&&sourcesPending,mediaId:media.id,
+   void bridge.play({engine,automatic,startupCause:startupCause.current,startupToken:token,sourcesPending:automatic&&sourcesPending,mediaId:media.id,
      ...(media.type==='tv'?{season:seasonNumber,episode:episodeNumber,previous:previousPoint,next:nextPoint}:{}),
      alternativeIds:startupCandidates().map(source=>source.id),
      source:{...sources[index],...(fileIdx!==undefined?{fileIdx}:{})},
@@ -120,6 +121,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
  },[providedSources,sourcesPending,automatic,index,retry]);
  useEffect(()=>{
    if(!failedId||nextSourceIndex<0)return;
+   startupCause.current="source-failover";
    failedSources.current.add(failedId);
    if(Number.isFinite(latest.current.time))resumeAt.current=latest.current.time;
    void save();
@@ -130,6 +132,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    else setIndex(nextSourceIndex);
  },[failedId,nextSourceIndex,index,nextSource?.id]);
  function retryPlayback(){
+   startupCause.current="manual-retry";
    failedSources.current.clear();
    setManualSource(false);
    setFileIdx(undefined);
@@ -447,6 +450,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    setPanel(name);
  };
  const changeSource=(n:number)=>{
+   startupCause.current="manual-source";
    if(Number.isFinite(latest.current.time))resumeAt.current=latest.current.time;
    void save();
    failedSources.current.clear();
@@ -844,6 +848,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    }
    if(target.closest?.('input:not([type=range]),select,textarea,summary,[contenteditable],.luma-room-chat'))return;
    if(key!==' '&&target.closest?.('input[type=range]'))return;
+   if(panel&&target.closest?.(".player-menu"))return;
    if(key===" "&&target.closest?.("button"))return;
    wake();
    if(key===" "||key==="k")void control('pause');

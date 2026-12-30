@@ -60,7 +60,18 @@ export function recommendationFamily(media:Media){
 
 function describe(media:Media){
   const text=normalize([media.overview||"",...(media.keywords??[]),media.synopsisTerms??"",...(media.cast??[])].join(" ").slice(0,2000));
+  const title=normalize([media.title,media.originalTitle].join(" "));
+  const franchise=normalize((media.originalTitle||media.title).split(/[:–—]/)[0]).replace(/\s+(?:(?:part|parte|chapter|capitulo)\s+)?(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x)$/i,"");
+  const genre=media.genres??[];
+  const parody=/\b(parody|parodies|parodia|parodias|spoof|slapstick|burlesque|satira|satire|humor absurdo|comedia absurda|comedia disparatada)\b/.test(text+" "+title);
+  const horror=genre.includes(27)||/\b(terror|horror|slasher|asesino enmascarado|paranormal|sobrenatural|embrujad[oa]|fantasma|fantasmas|monstruo|monstruos|zombie|zombies|mansion maldita)\b/.test(text);
+  const standup=/\b(stand up|standup|monologo|comediante|comedy special)\b/.test(text);
+  const spookyComedy=genre.includes(35)&&!standup&&(
+    genre.includes(27)|| (parody&&horror) ||
+    ((genre.includes(14)||genre.includes(878))&&horror) ||
+    /\b(scary movie|ghostbusters|beetlejuice|gremlins)\b/.test(title));
   return {
+    spookyComedy,parody,title,franchise,
     family:recommendationFamily(media),
     groups:new Set((media.genres??[]).map(id=>groups[id]??String(id))),
     topics:new Set(extractTopics(text)),
@@ -191,7 +202,13 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
     const keys=titleAliases(media);
     if(keys.some(key=>used.has(key)||signals.seen.has(key)||excluded?.has(key)||anchorKeys.has(key)))return [];
     const doc=describe(media);
-    if(media.type==="movie"&&media.originalLanguage&&!anchor&&doc.family!=="anime"&&!isWesternLanguage(media))return [];
+    const regionalLanguage=media.originalLanguage?.toLowerCase().split("-")[0];
+    const anchorLanguage=anchor?.originalLanguage?.toLowerCase().split("-")[0];
+    const mexicanLanguage=!regionalLanguage||["en","es","pt"].includes(regionalLanguage);
+    const explicitlyInternational=doc.family==="anime"||doc.family==="kdrama"||
+      (!!anchorLanguage&&regionalLanguage===anchorLanguage&&!["en","es","pt"].includes(anchorLanguage));
+    if(!mexicanLanguage&&!explicitlyInternational&&!options.prompt)return [];
+    if(media.type==="movie"&&media.originalLanguage&&!anchor&&doc.family!=="anime"&&!isWesternLanguage(media)&&!options.prompt)return [];
     if(media.type==="tv"&&!curatedTv(media,doc.family==="anime"?"Anime":doc.family==="kdrama"?"K-dramas":""))return [];
     if((intent.type&&intent.type!==media.type)||(intent.family&&intent.family!==doc.family))return [];
     if(anchorDoc&&(anchor!.type!==media.type||anchorDoc.family!==doc.family||
@@ -210,7 +227,10 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
   const query=new Set(intent.words);
   const scores=documents.flatMap(({media,doc})=>{
     const related=anchorDoc?similarity(anchorDoc,doc,weights):0;
-    if(anchorDoc&&related<.2)return [];
+    const franchise=!!anchorDoc&&anchorDoc.franchise.split(" ").length>=2&&anchorDoc.franchise===doc.franchise;
+    if(anchorDoc?.spookyComedy&&!franchise&&!doc.spookyComedy)return [];
+    if(anchorDoc?.parody&&!anchorDoc.spookyComedy&&!doc.parody&&related<.39)return [];
+    if(anchorDoc&&!franchise&&related<.2&&!(anchorDoc.spookyComedy&&doc.spookyComedy))return [];
     const affinities=positive.map(seed=>similarity(seed.doc,doc,weights)*seed.weight).sort((a,b)=>b-a);
     const aversion=Math.max(0,...negative.map(seed=>similarity(seed.doc,doc,weights)*seed.negative));
     const queryTopics=intent.include.filter(topic=>hasTopic(media,doc,topic)).length;
@@ -239,7 +259,7 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
     const watchTime=clamp(finish*(media.type==="tv"?1:.8));
     const hide=clamp(aversion*.60+(personal&&!compatibleInterest?.18:0));
     const multiTask=.35*finish+.25*play+.20*save+.20*watchTime-.50*hide;
-    const score=related*5.4+taste*(shuffle?1.8:query.size?.45:1.6)+semanticAffinity*1.15+multiTask*1.2+familyBonus+queryMatch*2.5+
+    const score=Number(franchise)*3.4+Number(!!anchorDoc?.spookyComedy&&doc.spookyComedy)*1.5+related*5.4+taste*(shuffle?1.8:query.size?.45:1.6)+semanticAffinity*1.15+multiTask*1.2+familyBonus+queryMatch*2.5+
       (intent.include.length?queryTopics/intent.include.length*2.1:0)+(titleMatch?.46:0)+
       quality*.75+freshness*(shuffle?.55:.35)-aversion*(shuffle?1.15:.89)-(repeated?2.4:0)+
       Number(titleAliases(media).some(key=>signals.saved.has(key)))*.15+((media.id+round*7)%17)*.006;
@@ -259,5 +279,7 @@ export function rankMexicanTitles(items:Media[],signals:ReturnType<typeof recomm
     selected.push(picked);
     familyCounts.set(picked.doc.family,(familyCounts.get(picked.doc.family)??0)+1);
   }
+  if(anchorDoc)selected.sort((a,b)=>(b.media.voteCount??0)-(a.media.voteCount??0)||
+    (b.media.popularity??0)-(a.media.popularity??0)||b.score-a.score);
   return selected.map(item=>item.media);
 }

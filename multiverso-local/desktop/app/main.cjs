@@ -668,7 +668,7 @@ async function play(payload){
  const operationId=/^[a-z0-9-]{1,64}$/i.test(suppliedOperation||"")?suppliedOperation:crypto.randomUUID();
  operations.set(generation,{id:operationId,started:playbackStarted});
  if(operations.size>80)operations.delete(operations.keys().next().value);
- logStreamSync("play-start",{generation,season:payload.season,episode:payload.episode,infoHash:payload.source?.infoHash});currentState={generation,startupToken:payload.startupToken,fullscreen:win.isFullScreen(),pip:!!pipRestore,phase:'resolving',time:Number(payload.resume)||0,duration:0,tracks:[]};publish(currentState);
+ logStreamSync("play-start",{generation,season:payload.season,episode:payload.episode,cause:payload.startupCause,infoHash:payload.source?.infoHash});currentState={generation,startupToken:payload.startupToken,fullscreen:win.isFullScreen(),pip:!!pipRestore,phase:'resolving',time:Number(payload.resume)||0,duration:0,tracks:[]};publish(currentState);
 
  let source=payload.source;if(!source||typeof source.url!=='string')throw new Error('Fuente inválida');let url;const torrentSubs=[];
 
@@ -1125,6 +1125,7 @@ async function play(payload){
  }
  if(e.event==='end-file'&&e.reason==='eof')finishPlayback();
  if(e.event==='end-file'&&e.reason==='error'){
+   logStreamSync("mpv-file-error",{generation,reason:"source-read-error"});
    if(recovery?.switching)continue;
    if(recovery){
      recovery=undefined;

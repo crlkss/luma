@@ -42,6 +42,7 @@ export default function SubtitlePicker({tracks,imdb,playKey,moviehash,preferred,
 }){
   const inline=!!onAutomatic;
   const [language,setLanguage]=useState("");
+  const [catalogHash,setCatalogHash]=useState(moviehash);
   const [query,setQuery]=useState("");
   const [remote,setRemote]=useState<Variant[]>([]);
   const [sonarr,setSonarr]=useState<SonarrSubtitle[]>([]);
@@ -63,12 +64,13 @@ export default function SubtitlePicker({tracks,imdb,playKey,moviehash,preferred,
     if(language)root.current?.querySelector<HTMLElement>(".subtitle-language-back")?.focus({preventScroll:true});
   },[language]);
   const [,tmdb,season,episode]=playKey.split(":");
-  const catalogKey=`${playKey}:${imdb||""}:${moviehash||""}`;
+  useEffect(()=>{if(moviehash&&!catalogHash&&!language&&!adding)setCatalogHash(moviehash);},[moviehash,catalogHash,language,adding]);
+  const catalogKey=`${playKey}:${imdb||""}:${catalogHash||""}`;
   const page=pagination?.key===catalogKey?pagination.page:1;
   useEffect(()=>{
     if(!imdb)return;
     const abort=new AbortController();
-    const params=new URLSearchParams({imdb,all:"1",...(season&&episode?{season,episode,tmdb}:{}),...(moviehash?{moviehash}:{})});
+    const params=new URLSearchParams({imdb,all:"1",...(season&&episode?{season,episode,tmdb}:{}),...(catalogHash?{moviehash:catalogHash}:{})});
     setLoading(true);setMessage("");
     async function load(){
       params.set("page",String(page));
@@ -82,7 +84,7 @@ export default function SubtitlePicker({tracks,imdb,playKey,moviehash,preferred,
     void load().catch(error=>{if(!abort.signal.aborted)setMessage(error.message);})
       .finally(()=>{if(!abort.signal.aborted)setLoading(false);});
     return()=>abort.abort();
-  },[imdb,tmdb,season,episode,moviehash,retry,page]);
+  },[imdb,tmdb,season,episode,catalogHash,retry,page]);
   useEffect(()=>{
     const abort=new AbortController();
     setSonarr([]);

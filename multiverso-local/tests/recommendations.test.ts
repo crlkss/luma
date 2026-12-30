@@ -96,3 +96,17 @@ test("compact int8 embeddings preserve signed values and reject invalid vectors"
   assert.equal(decodeEmbedding(Array(128).fill(0)),undefined);
   assert.deepEqual(decodeEmbedding(Array.from(original))?.values,original);
 });
+
+test("Scary Movie recommendations retain Mexican audience and the horror-comedy tone",()=>{
+  const movie=(id:number,title:string,originalLanguage:string,genres:number[],overview:string,voteCount:number,keywords:string[]=[]):Media=>({id,type:"movie",title,originalLanguage,genres,overview,keywords,poster:"cover",backdrop:"",year:"2020",rating:7,voteCount});
+  const scary=movie(901,"Scary Movie","en",[35],"Una parodia de terror con un asesino enmascarado",7000,["horror parody"]);
+  const sequel=movie(902,"Scary Movie 2","en",[35],"Misterios y una mansión embrujada",5500);
+  const ghosts=movie(903,"Ghostbusters","en",[35,14],"Comedia de fantasmas y monstruos",10000);
+  const comedy=movie(904,"Mi pobre angelito","en",[35,10751],"Una comedia familiar sobre un niño",15000);
+  const parasite=movie(905,"Parásitos","ko",[35,18,53],"Humor negro, drama y clases sociales",21000);
+  const foreign=movie(906,"Comedia de terror extranjera","cs",[35,27],"Una comedia de terror",19000);
+  const gem=movie(907,"Casa encantada","es",[35,27],"Comedia con una casa embrujada",150);
+  const signals=recommendationSignals([],[],[],clock);
+  const picks=rankMexicanTitles([comedy,parasite,foreign,gem,sequel,ghosts],signals,{anchor:scary,limit:10});
+  assert.deepEqual(picks.map(media=>media.id),[ghosts.id,sequel.id,gem.id]);
+});

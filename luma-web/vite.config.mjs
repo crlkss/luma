@@ -1,3 +1,4 @@
+import "./generate-release-notes.mjs";
 import {createHash} from "node:crypto";
 import fs from "node:fs";
 import {fileURLToPath} from "node:url";

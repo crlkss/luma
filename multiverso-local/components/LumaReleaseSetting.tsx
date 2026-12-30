@@ -1,7 +1,9 @@
 "use client";
 
 import {useEffect, useRef, useState} from "react";
-import {ArrowDownToLine, AudioLines, Check, LibraryBig, RefreshCw, Sparkles} from "lucide-react";
+import {ArrowDownToLine, Check, RefreshCw, Sparkles} from "lucide-react";
+
+import releaseNotes from "@/lib/luma/generated/release-notes.json";
 
 type ReleaseInfo = {version: string; updatedAt: string | null};
 type UpdateState =
@@ -19,12 +21,6 @@ type UpdateBridge = {
 };
 const desktop = () => (window as Window & {multiversoDesktop?: UpdateBridge}).multiversoDesktop;
 
-const notes = [
-  {icon:LibraryBig, title:"Más bibliotecas", details:"Conecta tu servidor Plex y explora archivos de cine abierto."},
-  {icon:AudioLines, title:"Pistas detectadas al reproducir", details:"Luma guarda la resolución, el códec y los idiomas detectados en tu perfil sincronizado."},
-  {icon:Sparkles, title:"Novedades al entrar", details:"Después de actualizar, verás este resumen al abrir tu perfil."},
-];
-
 export function useReleaseNotice(ready: boolean, canShow: boolean, automatic = true) {
   const [release, setRelease] = useState<ReleaseInfo>();
   const [open, setOpen] = useState(false);
@@ -34,7 +30,7 @@ export function useReleaseNotice(ready: boolean, canShow: boolean, automatic = t
     const bridge = desktop();
     const request = bridge?.releaseInfo?.() ?? (document.documentElement.classList.contains("luma-android")
       ? fetch("/api/installed-release", {signal:controller.signal}).then(response => response.ok ? response.json() : undefined)
-      : Promise.resolve(undefined));
+      : Promise.resolve({version:releaseNotes.latest,updatedAt:releaseNotes.updatedAt}));
     void request.then(info => {if (!controller.signal.aborted) setRelease(info);}).catch(() => {});
     return () => controller.abort();
   }, [ready]);
@@ -170,43 +166,17 @@ export function LumaReleaseNotice({release, close}: {release: ReleaseInfo; close
     node?.showModal();
     return () => {if (node?.open) node.close();};
   }, []);
-  const television = typeof document !== "undefined" && document.documentElement.classList.contains("luma-tv");
-  const pluginRelease = release.version === "1.0.5";
-  const addonRelease = /^1\.0\.4(?:-debug)?$/.test(release.version);
-  const updaterRelease = /^1\.0\.3(?:-debug)?$/.test(release.version);
-  const subtitleRelease = /^1\.0\.2(?:-debug)?$/.test(release.version);
-  const revisedNotice = /^1\.0\.1(?:-debug)?$/.test(release.version);
-  const current = /^(?:1\.0\.0(?:-debug)?|.*(?:\.74\.14|android\.18)(?:-debug)?)$/.test(release.version);
-  const changes = /^1\.0\.2[01](?:-debug)?$/.test(release.version) ? [
-    {icon:ArrowDownToLine,title:"Actualizaciones dentro de Luma",details:"Descarga la próxima versión en Ajustes y confirma la instalación en Android o Fire TV."},
-  ] : television && /^1\.0\.14(?:-debug)?$/.test(release.version) ? [
-    {icon:Sparkles,title:"Una portada por cada paso del mando",details:"La selección resalta y abre la ficha del título."},
-    {icon:LibraryBig,title:"Diagnóstico de TV",details:"Puedes consultar un reporte local desde el selector de perfiles o Ajustes."},
-  ] : pluginRelease ? [
-    {icon:LibraryBig,title:"Plugins Nuvio en Windows",details:"Los cuatro repositorios de Fuentes están activos y aportan enlaces cuando sus plugins son compatibles."},
-  ] : addonRelease ? [
-    {icon:LibraryBig,title:"Complementos organizados",details:"Stremio y Nuvio tienen menús plegables en Fuentes. Los complementos HTTPS activos se consultan al reproducir desde el catálogo."},
-  ] : updaterRelease ? [
-    {icon:ArrowDownToLine,title:"Actualiza desde Luma",details:"Instala las próximas versiones de Windows en un clic, con progreso visible en Ajustes y en la barra de tareas."},
-  ] : subtitleRelease ? [
-    {icon:AudioLines,title:"SubSense",details:"Hay más pistas externas en el menú de subtítulos."},
-    ...(television?[{icon:LibraryBig,title:"Portada más ligera",details:"El título destacado ocupa menos espacio en la pantalla de TV."}]:[]),
-  ] : revisedNotice ? [
-    {icon:LibraryBig,title:"Complementos Nuvio por HTTPS",details:"Puedes añadir complementos compatibles y consultar sus manifiestos desde Ajustes → Fuentes."},
-    ...(television?[{icon:AudioLines,title:"Menús de Luma en TV",details:"Inicio, perfiles y ajustes comparten el diseño de Android y están adaptados al mando."}]:[]),
-  ] : current ? notes : [
-    {icon:LibraryBig, title:"Biblioteca HTTPS", details:"Consulta la cobertura del catálogo en Ajustes → La biblioteca."},
-    {icon:AudioLines, title:"Fuentes más rápidas", details:"La búsqueda muestra opciones conforme responden tus conectores."},
-  ];
+  const version=release.version.replace(/-debug$/,"");
+  const changes=(releaseNotes.versions as Record<string,string[]>)[version]??[];
   return <dialog ref={dialog} className="luma-release-notice" aria-labelledby="luma-release-heading" onCancel={event => {event.preventDefault();close();}}>
     <div className="release-heading">
       <img src="/prisma-mark.svg" alt="" width={30} height={30}/>
       <span>Luma {release.version}</span>
       <h2 id="luma-release-heading">Novedades de Luma</h2>
     </div>
-    <ul>{changes.map(({icon:Icon,title,details}) => <li key={title}>
-      <Icon size={19} aria-hidden="true"/><div><strong>{title}</strong><p>{details}</p></div>
-    </li>)}</ul>
+    <ul>{changes.map(change => <li key={change}>
+      <Check size={19} aria-hidden="true"/><div><p>{change}</p></div>
+    </li>)}{!changes.length&&<li><Sparkles size={19} aria-hidden="true"/><div><p>Tienes instalada la versión {release.version}.</p></div></li>}</ul>
     <button type="button" className="btn primary" onClick={close} autoFocus>Continuar</button>
   </dialog>;
 }

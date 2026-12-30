@@ -29,8 +29,8 @@ export default function NextEpisodeButton({buttonRef,onNext,remaining,ended=fals
  },[onNext]);
 
  useEffect(()=>{
-   if(ended&&!automaticAttempt.current)void advance();
- },[advance,ended]);
+   if(ended&&!hidden&&!automaticAttempt.current)void advance();
+ },[advance,ended,hidden]);
 
  useEffect(()=>{
    const button=node.current;
