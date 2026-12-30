@@ -1,7 +1,7 @@
 "use client";
 
-import {useRef,type ComponentProps,type ReactNode} from "react";
-import {ArrowUpRight,Cast,FolderOpen,Layers3,Link2,MonitorPlay,RefreshCw} from "lucide-react";
+import {useRef,useState,type ComponentProps,type ReactNode} from "react";
+import {ArrowUpRight,Cast,FolderOpen,Languages,Layers3,Link2,MonitorPlay,RefreshCw,SlidersHorizontal} from "lucide-react";
 import {platforms,type Platform,type Progress,type ProviderConfig} from "@/lib/types";
 import LumaReleaseSetting from "../LumaReleaseSetting";
 import LumaLibrarySetting from "../LumaLibrarySetting";
@@ -27,21 +27,19 @@ export default function SettingsModal({close,settingsTab,setSettingsTab,sources,
   soundEffects,setSoundEffects,releaseNotice,showReleaseNotice,lumaUpdate,profile,progress,providers,status,
   openCastReceiver,onSetup,onLibrary,onReferences,renewMetadata,onDiagnostics}:Props){
   const settingsBody=useRef<HTMLDivElement>(null);
+  const [externalPlayer,setExternalPlayer]=useState(()=>{try{return localStorage.getItem("luma:ios-player:v2")||"ask";}catch{return "ask";}});
+  const tabs=[{id:"general",label:"General",icon:SlidersHorizontal},{id:"languages",label:"Idiomas",icon:Languages},{id:"sources",label:"Fuentes",icon:Link2},{id:"library",label:"Biblioteca",icon:FolderOpen}] as const;
   return (
         <Modal title="Ajustes" className="prisma-settings-modal" close={close} wide>
           <nav className="settings-tabs" aria-label="Secciones de ajustes">
-            {([["general","General"],["languages","Idiomas"],["sources","Fuentes"],["library","La biblioteca"]] as const).map(([id,label])=><button key={id} type="button"
+            {tabs.map(({id,label,icon:Icon})=><button key={id} type="button"
               aria-pressed={settingsTab===id} aria-controls={"settings-"+id} onClick={()=>{
                 setSettingsTab(id);if(settingsBody.current)settingsBody.current.scrollTop=0;
-              }}>{label}</button>)}
+              }}><Icon size={17}/><span>{label}</span></button>)}
           </nav>
           <div className="settings-scroll" ref={settingsBody}>
           <section className="settings-section" id="settings-general" hidden={settingsTab!=="general"}>
           {!television && !web && <LumaReleaseSetting release={releaseNotice.release} show={showReleaseNotice} update={lumaUpdate}/>}
-          {web&&<div className="web-connection-setting">
-            <div><strong>Conexión de reproducción</strong><p>Comprueba el estado del servidor de reproducción de Luma.</p></div>
-            <button className="secondary" onClick={()=>window.dispatchEvent(new CustomEvent("luma:connection-error",{detail:"Comprueba la conexión de esta instalación."}))}><Link2 size={16}/> Comprobar</button>
-          </div>}
           <h3>Experiencia</h3>
           <section className="prisma-appearance" aria-labelledby="prisma-appearance-heading">
             <div>
@@ -59,8 +57,14 @@ export default function SettingsModal({close,settingsTab,setSettingsTab,sources,
               localStorage.setItem("prisma:sound-effects",enabled?"on":"off");
             }}/>
           </label>
+          {web&&<section className="prisma-appearance" aria-label="Reproductor externo en iPhone y iPad">
+            <div><h3>Reproductor en iPhone y iPad</h3><p>Elige la aplicación que usará Luma para abrir tus vídeos.</p></div>
+            <MenuSelect label="Reproductor externo" value={externalPlayer} onChange={value=>{setExternalPlayer(value);try{if(value==="ask")localStorage.removeItem("luma:ios-player:v2");else localStorage.setItem("luma:ios-player:v2",value);}catch{}}}
+              options={[{label:"Preguntar",value:"ask"},{label:"Outplayer",value:"outplayer"},{label:"VLC",value:"vlc"},{label:"Infuse",value:"infuse"}]}/>
+          </section>}
           {!web&&<LumaDiscordSetting/>}
-          <div className="prisma-settings-links">
+          <h3 className="settings-subheading">Herramientas</h3>
+          <div className="prisma-settings-links settings-tools">
             <button className="secondary" onClick={openCastReceiver}><Cast size={17}/> Recibir en esta pantalla</button>
             <button className="secondary" onClick={onSetup}><Link2 size={16}/> Asistente de configuración</button>
             <button className="secondary" onClick={onLibrary}><FolderOpen size={16}/> Mi biblioteca</button>

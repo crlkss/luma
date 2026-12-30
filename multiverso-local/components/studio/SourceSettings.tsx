@@ -1,7 +1,8 @@
 "use client";
 
 import {useRef,useState} from "react";
-import {Link2,Plus,Search,Trash2} from "lucide-react";
+import {Check,ChevronRight,Cloud,Layers3,Link2,Plus,Search,Trash2,Tv} from "lucide-react";
+import {nuveRecommendations} from "@/lib/stremio-presets";
 import type {Media,ProviderConfig,Source} from "@/lib/types";
 import AddonBrowser from "../AddonBrowser";
 import AddonInstall from "../AddonInstall";
@@ -45,8 +46,12 @@ export function useSourcePriority(loadState:Props["loadState"],notify:Props["not
   return {saving,change};
 }
 
-export default function SourceSettings({web,providers,nuve,sourceFilter,setSourceFilter,initialKey,priority,
+export default function SourceSettings({web,providers,sourceFilter,setSourceFilter,initialKey,priority,
   loadState,notify,onConfigure,onOpen,onPlay}:Props){
+  const recommended=nuveRecommendations.flatMap((entry,index)=>{
+    const provider=providers.find(item=>item.builtin&&item.name===entry.name);
+    return provider?[{...entry,provider,icon:[Cloud,Layers3,Tv][index]}]:[];
+  });
   const visibleProviders=providers.filter(p=>p.name.toLocaleLowerCase("es").includes(sourceFilter.trim().toLocaleLowerCase("es")));
   const addonGroups=(["stremio","nuvio"] as const).filter(platform=>!web||platform==="stremio").map(platform=>{
     const includes=(p:ProviderConfig)=>(p.kind==="stremio"||p.kind==="nuvio-plugin")&&(p.addonPlatform??"stremio")===platform;
@@ -106,24 +111,22 @@ export default function SourceSettings({web,providers,nuve,sourceFilter,setSourc
     </details>;
   }
   return <>
-          <div className="settings-sources-header"><h3>Conectores</h3>
-            <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar conectores" placeholder="Filtrar conectores" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
+          <section className="settings-preferred-sources" aria-labelledby="recommended-sources-title">
+            <div className="settings-recommended-head"><div><h3 id="recommended-sources-title">Fuentes recomendadas</h3><p>Conecta tus servicios de Nuve para reproducir desde tu cuenta.</p></div></div>
+            <div className="settings-nuve-list">{recommended.map(({provider,label,description,icon:Icon})=>{
+              const connected=Boolean(provider.enabled&&provider.url);
+              return <button type="button" key={provider.id} className="settings-nuve-card" onClick={()=>onConfigure(provider)}>
+                <span className="settings-nuve-icon"><Icon size={22}/></span>
+                <span className="settings-nuve-copy"><strong>{label}</strong><small>{description}</small><span className="settings-nuve-status" data-connected={connected}>{connected?<><Check size={12}/> Conectado</>:provider.url?"En pausa":"Sin conectar"}</span></span>
+                <span className="settings-nuve-action">{provider.url?"Editar":"Conectar"}<ChevronRight size={16}/></span>
+              </button>;
+            })}</div>
+          </section>
+          <div className="settings-sources-header"><h3>Todos los complementos</h3>
+            <label className="settings-filter"><Search size={16}/><input type="search" aria-label="Filtrar complementos" placeholder="Buscar complemento" value={sourceFilter} onChange={event=>setSourceFilter(event.currentTarget.value)}/></label>
           </div>
-          {web&&<p className="web-capabilities">En iPhone y iPad, Luma abre los enlaces directos en VLC o Infuse. Configura tus complementos aquí.</p>}
-          <p className="muted">Ajusta la prioridad de cada fuente. Un número mayor favorece las fuentes comparables con buena respuesta.</p>
-          {nuve&&<div className="tv-nuve-setting">
-            <div><strong>Nuve+</strong><small>{nuve.enabled&&nuve.url?"Activo":nuve.url?"En pausa":"Sin conectar"}</small></div>
-            <button type="button" className="secondary" onClick={()=>{
-              onConfigure(nuve);
-            }}><Link2 size={17}/> {nuve.url?"Editar Nuve+":"Conectar Nuve+"}</button>
-          </div>}
-          <div className="prisma-settings-links">
-            {providers.filter(provider=>provider.builtin&&["Nuve Debrid","Nuve Deluxe · TV","Nuve AIO","Primer Latino","TorBox · AIOStreams","AIOStreams"].includes(provider.name)).map(provider=>
-              <button type="button" className="secondary" key={provider.id} onClick={()=>{
-                onConfigure(provider);
-              }}><Link2 size={17}/> {(provider.url?"Editar ":"Conectar ")+(provider.name.startsWith("TorBox")?"TorBox":provider.name)}</button>)}
-          </div>
-          {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group" open={web||undefined}>
+          <p className="muted">Configura, pausa o cambia la prioridad de tus fuentes. Una prioridad mayor favorece las opciones con respuesta comparable.</p>
+          {addonGroups.map(({platform,rows,active})=><details key={platform} className="settings-add-source settings-addon-group" open={sourceFilter.trim()?true:undefined}>
             <summary><span>Complementos {platform==="nuvio"?"Nuvio":"Stremio"}</span><small>{active} {active===1?"activo":"activos"}</small></summary>
             <div className="settings-addon-body">
               <AddonInstall platform={platform} install={installAddon}/>

@@ -4,10 +4,11 @@ import {subtitleVtt} from "@/lib/subtitles";
 import {browserCatalog} from "./browser-catalog";
 import {browserSources,httpsUrl,libraryProvider} from "./browser-sources";
 import {mergeWebProviders,webProviderDefaults,type WebProvider} from "./stremio-settings";
+import {nuveRecommendations} from "@/lib/stremio-presets";
 import {browserFamily,type DocumentKind} from "./browser-family";
 
 type RecordSet = { progress:Record<string,Progress>;watchlist:Record<string,Media>;watchnotes:Record<string,WatchNote> };
-type Store = { profiles:Profile[]; data:Record<string,RecordSet>; providers:WebProvider[]; hiddenProviders?:string[]; library:Media[]; seen:boolean };
+type Store = { profiles:Profile[]; data:Record<string,RecordSet>; providers:WebProvider[]; hiddenProviders?:string[]; library:Media[]; seen:boolean; nuvePriorityVersion?:number };
 const storageKey="luma:web:library:v1";
 const defaultProfile={id:"default",name:"Mi perfil",color:"#767680"};
 const emptyRecords=():RecordSet=>({progress:{},watchlist:{},watchnotes:{}});
@@ -16,10 +17,19 @@ function load():Store {
     const raw=localStorage.getItem(storageKey);
     if(raw){
       const data=JSON.parse(raw) as Store;
-      return {...data,providers:mergeWebProviders(data.providers).filter(item=>!data.hiddenProviders?.includes(item.id))};
+      const merged={...data,providers:mergeWebProviders(data.providers).filter(item=>!data.hiddenProviders?.includes(item.id))};
+      if(!data.nuvePriorityVersion){
+        merged.providers=merged.providers.map(provider=>{
+          const preferred=nuveRecommendations.find(item=>item.name===provider.name&&provider.builtin);
+          return preferred&&provider.priority===(provider.name.includes("Deluxe")?5:6)?{...provider,priority:preferred.priority}:provider;
+        });
+        merged.nuvePriorityVersion=1;
+        try{localStorage.setItem(storageKey,JSON.stringify(merged));}catch{}
+      }
+      return merged;
     }
   } catch {}
-  return {profiles:[defaultProfile],data:{},providers:webProviderDefaults,library:[],seen:false};
+  return {profiles:[defaultProfile],data:{},providers:webProviderDefaults,library:[],seen:false,nuvePriorityVersion:1};
 }
 
 export function installBrowserApi() {

@@ -19,6 +19,7 @@ function rememberedPlayer():ExternalPlayer|undefined{
 
 export default function ExternalPlayback({media,sources,sourcesPending,resume,onClose,profile,playKey,preferredSourceId,nextEpisode,onSelectEpisode,episodeProgress,onProgress}:ComponentProps<typeof Player>){
   const dialog=useRef<HTMLDialogElement>(null);
+  const standalone=window.matchMedia("(display-mode: standalone)").matches||(navigator as Navigator&{standalone?:boolean}).standalone===true;
   const [selection,setSelection]=useState(rememberedPlayer);
   const [selectedSource,setSelectedSource]=useState<string>();
   const [fallback,setFallback]=useState(false);
@@ -94,10 +95,10 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
   function launch(player:ExternalPlayer){
     if(!source)return;
     const duration=episodeProgress?.find(entry=>entry.key===playKey)?.duration||(media.type==="movie"&&media.runtime?media.runtime*60:undefined);
-    const session=createExternalSession(profile,playKey,media,player,duration);
-    sessionId.current=session.id;
+    const session=standalone?undefined:createExternalSession(profile,playKey,media,player,duration);
+    sessionId.current=session?.id;
     const address=externalPlayerLink(player,source.url,title,position,{filename,subtitle:selectedSubtitle,
-      returnUrl:externalCallbackUrl(session,"success"),cancelUrl:externalCallbackUrl(session,"cancel"),errorUrl:externalCallbackUrl(session,"error")});
+      ...(session?{returnUrl:externalCallbackUrl(session,"success"),cancelUrl:externalCallbackUrl(session,"cancel"),errorUrl:externalCallbackUrl(session,"error")}:{})});
     launched.current=true;setFallback(false);setReturned(false);setReturnNotice("");
     window.clearTimeout(timeout.current);timeout.current=window.setTimeout(()=>setFallback(true),1600);
     try{window.location.href=address;}catch{setFallback(true);}
@@ -125,6 +126,7 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
     </>}
     {!source&&(sourcesPending?<p role="status">Buscando fuente…</p>:<p role="alert">No hay enlaces directos disponibles.</p>)}
     {selection&&(fallback||!source&&!sourcesPending)&&<>
+      {standalone&&!returned&&<p>Para volver a Luma, cambia de aplicación desde el selector de iOS.</p>}
       {returnNotice&&<p role="status" className="external-return-notice">{returnNotice==="Progreso guardado"&&<Check size={16}/>} {returnNotice}</p>}
       {source&&<button type="button" className="external-open" onClick={()=>launch(selection)}><Play size={17}/>{returned?"Continuar en":"Abrir en"} {externalPlayerNames[selection]}</button>}
       {nextEpisode&&<button type="button" className="external-store" onClick={()=>void nextEpisode.play()}><SkipForward size={18}/> Siguiente episodio</button>}

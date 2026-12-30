@@ -20,10 +20,16 @@ export const webStreamrMbgDefault = {
  path:"/"+encodeURIComponent(JSON.stringify({multi:"on",en:"on",es:"on",mx:"on"}))+"/manifest.json",
 };
 
+export const nuveRecommendations=[
+ {name:"Nuve+",label:"Nuve Plus",description:"Películas y series desde tu cuenta de Nuve.",priority:9},
+ {name:"Nuve Debrid",label:"Nuve Debrid",description:"Conecta tu servicio de Debrid y consulta tus fuentes.",priority:8},
+ {name:"Nuve Deluxe · TV",label:"Nuve Deluxe",description:"Incluye las fuentes y canales disponibles en tu plan.",priority:8},
+] as const;
+
 export const stremioPresets: ProviderConfig[] = [
- {id:"943f5671-9627-433f-87db-1f11b8bb4197",name:"Nuve+",kind:"stremio",url:"",priority:6,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"En NuveHub, inicia sesión y copia tu enlace personal de Stremio."},
- {id:"943f5671-9627-433f-87db-1f11b8bb4212",name:"Nuve Debrid",kind:"stremio",url:"",priority:6,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"En NuveHub, abre Nuve Debrid y copia tu enlace personal del manifiesto. Pégalo aquí para consultar sus fuentes desde tu cuenta."},
- {id:"943f5671-9627-433f-87db-1f11b8bb4210",name:"Nuve Deluxe · TV",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"Abre NuveHub y copia el manifiesto personal de Nuve Deluxe o Nuve AIO con acceso a TV. Si tu complemento conectado ya publica sus canales, aparecen en TV."},
+ {id:"943f5671-9627-433f-87db-1f11b8bb4197",name:"Nuve+",kind:"stremio",url:"",priority:9,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"En NuveHub, inicia sesión y copia tu enlace personal de Stremio."},
+ {id:"943f5671-9627-433f-87db-1f11b8bb4212",name:"Nuve Debrid",kind:"stremio",url:"",priority:8,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"En NuveHub, abre Nuve Debrid y copia tu enlace personal del manifiesto. Pégalo aquí para consultar sus fuentes desde tu cuenta."},
+ {id:"943f5671-9627-433f-87db-1f11b8bb4210",name:"Nuve Deluxe · TV",kind:"stremio",url:"",priority:8,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"Abre NuveHub y copia el manifiesto personal de Nuve Deluxe o Nuve AIO con acceso a TV. Si tu complemento conectado ya publica sus canales, aparecen en TV."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4211",name:"Nuve AIO",kind:"stremio",url:"",priority:5,enabled:false,builtin:true,configureUrl:"https://nuvehub.app/",setupNote:"En NuveHub, copia el manifiesto personal de Nuve AIO. El catálogo y los canales disponibles dependen de los servicios habilitados en tu cuenta."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4198",name:"Addon LATAM",kind:"stremio",url:"",priority:6,enabled:false,builtin:true,configureUrl:"https://addonlatampagina.duckdns.org/",setupNote:"Inicia sesión con Google y copia el enlace de tu complemento."},
  {id:"943f5671-9627-433f-87db-1f11b8bb4199",name:"DeepFlix",kind:"stremio",url:"https://mg.homelabx.qzz.io/manifest.json",priority:5,enabled:false,builtin:true,setupNote:"Complemento Stremio opcional para películas y series."},

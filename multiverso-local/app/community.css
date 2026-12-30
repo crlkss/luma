@@ -196,3 +196,5 @@
 .luma-tv .luma-social-fab {display:none;}
 @media (max-width:760px) { .luma-social-fab {bottom:calc(88px + env(safe-area-inset-bottom));right:16px;width:50px;height:50px;} .community-profile-grid {grid-template-columns:repeat(3,minmax(0,1fr));} .community-response{margin-left:10px;padding-left:10px!important;} .community-profile-sections{gap:20px;} .luma-profile-settings{top:6px;} }
 @media (prefers-reduced-motion:reduce) { .community-thread,.community-response,.community-page .community-post footer .community-icon svg {animation:none!important;} }
+.luma-social-fab { overflow:visible; }
+.luma-social-fab > .luma-unread { position:absolute; z-index:1; top:-5px; right:-5px; min-width:20px; height:20px; border:2px solid #141417; padding-inline:4px; background:#e03242; font-weight:750; }
