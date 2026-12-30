@@ -198,17 +198,19 @@ async function main(){
   await eventually(()=>clickSelector('button[aria-label="Tu perfil"]'));
   await eventually(()=>clickSelector('.luma-profile-settings summary'));
   for(const width of [320,390,1440]){
-    await cdp("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:false});
+    await cdp("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<600});
+    await cdp("Emulation.setTouchEmulationEnabled",{enabled:width<600,maxTouchPoints:width<600?5:1});
     const menu=await eventually(()=>evaluate(`(()=>{const menu=document.querySelector('.luma-profile-settings-menu');if(!menu)return null;
       const box=menu.getBoundingClientRect();const buttons=[...menu.querySelectorAll('button')];if(!buttons.length||!box.width)return null;
-      return {left:box.left,right:box.right,viewport:innerWidth,rows:buttons.map(button=>{
+      return {left:box.left,right:box.right,viewport:innerWidth,touch:matchMedia("(pointer:coarse)").matches,rows:buttons.map(button=>{
         const row=button.getBoundingClientRect(),label=button.querySelector('.profile-menu-label'),icon=button.querySelector('svg');
         return {left:row.left,right:row.right,height:row.height,labelLeft:label?.getBoundingClientRect().left,
           labelRight:label?.getBoundingClientRect().right,iconLeft:icon?.getBoundingClientRect().left,iconWidth:icon?.getBoundingClientRect().width};
       })};})()`));
     assert.ok(menu.left>=0&&menu.right<=menu.viewport+1,"profile menu is outside viewport");
+    assert.equal(menu.touch,width<600,"touch simulation did not apply");
     for(const row of menu.rows){
-      assert.ok(row.left>=menu.left&&row.right<=menu.right&&row.height>=48,"profile action does not fill the accessible row");
+      assert.ok(row.left>=menu.left&&row.right<=menu.right&&row.height>=(width<600?52:48),"profile action does not fill the accessible row");
       assert.ok(row.iconWidth>=18&&row.labelRight<=row.iconLeft&&row.labelLeft>=row.left,"profile action icon/label layout overlaps");
     }
   }
