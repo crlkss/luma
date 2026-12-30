@@ -429,7 +429,7 @@ dialog.modal.social-modal :is(input,select,textarea):focus-visible { border-colo
 @media (prefers-reduced-motion:reduce){.luma-chat-message{animation:none}}
 .luma-chat-search {width:100%;border:1px solid #ffffff17;border-radius:12px;background:#171719!important;margin-bottom:8px;padding:12px;color:#f3f3f3;}
 .luma-chat-latest {align-self:center;display:flex;align-items:center;gap:6px;border:1px solid #444;border-radius:30px;background:#29292b;color:white;padding:7px 12px;cursor:pointer;}
-.luma-profile-settings-menu .luma-profile-tools .luma-unread {position:static;order:3;}
+
 /* Contact-first messaging keeps the conversation chrome and composer in place. */
 .luma-groups { display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0; }
 .luma-message-heading,.luma-conversation-header { display:flex;align-items:center;gap:12px;flex:none;min-width:0;padding:5px 0 14px;border-bottom:1px solid #ffffff16; }

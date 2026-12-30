@@ -1,3 +1,10 @@
+# Luma 1.0.51 · Android, Android TV, Windows y Web
+
+- Catálogo semántico de 20.692 títulos con 17.000 fichas nuevas, distribuidas entre 10.200 populares, 5.100 de nicho y 1.700 joyas.
+- Auditoría del límite de 128 tokens de MiniLM y conservación de la sinopsis cuando cabe.
+- Vectores compactos int8, procesamiento por bloques y cuotas de diversidad de candidatos.
+- Menú de perfil alineado, iconos a la derecha, textos con elipsis y botones táctiles de fila completa.
+
 # Luma 1.0.50 · Android, Android TV, Windows y Web
 
 - Recomendaciones semánticas con MiniLM multilingüe, 3.692 vectores de 128 dimensiones, intereses recientes, candidatos de TMDB y clasificación por afinidad y diversidad.

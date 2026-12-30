@@ -20,6 +20,7 @@ export type Media = {
   synopsisTerms?: string;
   voteCount?: number;
   popularity?: number;
+  discoveryTier?: "popular"|"niche"|"gem";
   cast?: string[];
   directors?: string[];
   runtime?: number;

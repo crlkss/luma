@@ -958,13 +958,13 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     window.scrollTo({top:0});
   }
   const profileActions=<nav className="luma-profile-tools" aria-label="Accesos del perfil">
-      <button type="button" data-tv-initial aria-label="Ajustes" title="Ajustes" onClick={()=>setPanel("settings")}><Settings2 size={20}/></button>
-      <button type="button" aria-label="Historial" title="Historial" onClick={()=>navigateHome("history")}><History size={20}/></button>
-      <button type="button" aria-label="Cambiar de perfil" title="Cambiar de perfil" onClick={()=>setPanel("profiles")}><UserRound size={20}/></button>
-      {television&&<button type="button" aria-label="Recibir en esta pantalla" title="Recibir en esta pantalla" onClick={openCastReceiver}><Cast size={20}/></button>}
+      <button type="button" data-tv-initial aria-label="Ajustes" title="Ajustes" onClick={()=>setPanel("settings")}><span className="profile-menu-label">Ajustes</span><Settings2 size={20} aria-hidden="true"/></button>
+      <button type="button" aria-label="Historial" title="Historial" onClick={()=>navigateHome("history")}><span className="profile-menu-label">Historial</span><History size={20} aria-hidden="true"/></button>
+      <button type="button" aria-label="Cambiar de perfil" title="Cambiar de perfil" onClick={()=>setPanel("profiles")}><span className="profile-menu-label">Cambiar de perfil</span><UserRound size={20} aria-hidden="true"/></button>
+      {television&&<button type="button" aria-label="Recibir en esta pantalla" title="Recibir en esta pantalla" onClick={openCastReceiver}><span className="profile-menu-label">Recibir en esta pantalla</span><Cast size={20} aria-hidden="true"/></button>}
       {ownCloudProfile&&<>
-        <button type="button" aria-label="Ver juntos" title="Ver juntos" onClick={()=>setPanel("party")}><UsersRound size={20}/></button>
-        {!television&&<button type="button" aria-label="Notificaciones" title="Notificaciones" onClick={()=>setPanel("inbox")}><Bell size={20}/><Unread count={inviteCount}/></button>}
+        <button type="button" aria-label="Ver juntos" title="Ver juntos" onClick={()=>setPanel("party")}><span className="profile-menu-label">Ver juntos</span><UsersRound size={20} aria-hidden="true"/></button>
+        {!television&&<button type="button" aria-label="Notificaciones" title="Notificaciones" onClick={()=>setPanel("inbox")}><span className="profile-menu-label">Notificaciones</span><Bell size={20} aria-hidden="true"/><Unread count={inviteCount}/></button>}
       </>}
   </nav>;
   useEffect(()=>{

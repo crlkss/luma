@@ -245,7 +245,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
     {personal&&ownCard&&!scope&&!replyPost&&<ProfileShowcase active={profile} profiles={[profile]} bannerOnly/>}
     {personal&&ownCard&&!canUse&&<section className="community-profile luma-personal-profile">
       <div className="community-profile-top"><ProfileAvatar profile={profile}/><div><h1>{profile.name}</h1>{profile.loginName&&<p>@{profile.loginName}</p>}</div></div>
-      <details className="luma-profile-settings"><summary aria-label="Ajustes del perfil"><Settings size={20}/></summary><div className="luma-profile-settings-menu">{profileActions}</div></details>
+      <details className="luma-profile-settings"><summary aria-label="Ajustes del perfil"><Settings size={20}/></summary><div className="luma-profile-settings-menu" onClick={event=>{if((event.target as Element).closest("button"))event.currentTarget.closest("details")?.removeAttribute("open");}}>{profileActions}</div></details>
       <details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{watchlist.length}</small></summary>
         {watchlist.length?<div>{watchlist.map(media=><MediaCard key={media.type+media.id} media={communityMedia(media)} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en tu lista.</p>}</details>
     </section>}
@@ -287,7 +287,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
           <button type="button" className="community-icon" disabled={ownCard&&!visible} onClick={()=>setScope("following")}><b>{account.following}</b> Siguiendo</button>
         </div>
         {account.bio&&<div className="community-profile-description">{account.bio}</div>}
-        {ownCard&&<details className="luma-profile-settings"><summary aria-label="Ajustes del perfil" title="Ajustes"><Settings size={20}/></summary><div className="luma-profile-settings-menu">{profileActions}<button type="button" className="community-quiet-action" onClick={()=>profileEditor.current?.showModal()}><Pencil size={18}/> Editar perfil y privacidad</button></div></details>}
+        {ownCard&&<details className="luma-profile-settings"><summary aria-label="Ajustes del perfil" title="Ajustes"><Settings size={20}/></summary><div className="luma-profile-settings-menu" onClick={event=>{if((event.target as Element).closest("button"))event.currentTarget.closest("details")?.removeAttribute("open");}}>{profileActions}<button type="button" className="community-quiet-action" aria-label="Editar perfil y privacidad" title="Editar perfil y privacidad" onClick={()=>profileEditor.current?.showModal()}><span className="profile-menu-label">Editar perfil y privacidad</span><Pencil size={20} aria-hidden="true"/></button></div></details>}
         <nav className="community-profile-sections" aria-label="Secciones del perfil">{([['posts','Publicaciones'],['list','Mi lista'],...(ownCard?[['activity','Actividad']]:[])] as const).map(([id,label])=><button key={id} type="button" aria-current={profileSection===id?"page":undefined} onClick={()=>setProfileSection(id as typeof profileSection)}>{label}</button>)}</nav>
         {profileSection==="activity"&&ownCard&&<div className="community-profile-grid">{recentChoices.map(record=><MediaCard key={record.key} media={{...communityMedia(record.media),season:record.season,episode:record.episode}} onOpen={onOpen}/>)}</div>}
         {ownCard&&<dialog className="luma-profile-editor" ref={profileEditor} aria-labelledby="luma-profile-editor-title"

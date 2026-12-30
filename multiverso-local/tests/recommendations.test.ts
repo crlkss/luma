@@ -84,3 +84,15 @@ test("adult animation stays separate from family animation",()=>{
   const hidden=recommendationSignals([watched(adult,"2026-12-18")],[],[],clock,new Set(["tv:401"]));
   assert.equal(rankMexicanTitles([similar],hidden).length,0);
 });
+
+test("compact int8 embeddings preserve signed values and reject invalid vectors",async()=>{
+  const {decodeEmbedding}=await import("../lib/luma/semantic-recommendations");
+  const original=Int8Array.from({length:128},(_,index)=>index===0?-127:index===1?127:0);
+  const encoded=Buffer.from(original.buffer).toString("base64");
+  const decoded=decodeEmbedding(encoded);
+  assert.ok(decoded);
+  assert.deepEqual(decoded.values,original);
+  assert.equal(decodeEmbedding("invalid"),undefined);
+  assert.equal(decodeEmbedding(Array(128).fill(0)),undefined);
+  assert.deepEqual(decodeEmbedding(Array.from(original))?.values,original);
+});

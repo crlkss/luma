@@ -177,10 +177,32 @@
 .luma-profile-settings { position:absolute;top:16px;right:0;z-index:4; }
 .luma-profile-settings summary { display:grid;place-items:center;list-style:none;cursor:pointer;width:44px;height:44px;background:#1d1d20;border:1px solid #ffffff1c;border-radius:50%; }
 .luma-profile-settings summary::-webkit-details-marker {display:none;}
-.luma-profile-settings-menu { position:absolute;top:52px;right:0;min-width:230px;padding:10px;background:#18181b;border:1px solid #3b3b3f;border-radius:15px;box-shadow:0 10px 32px #0008;animation:luma-social-in .16s ease-out; }
-.luma-profile-settings-menu .luma-profile-tools { display:grid;gap:3px; }
-.luma-profile-settings-menu .luma-profile-tools button { display:flex;align-items:center;gap:11px;width:100%;background:transparent;border:0;padding:8px 10px;border-radius:9px; }
-.luma-profile-settings-menu .luma-profile-tools button::after {content:attr(aria-label);font-size:14px;}
+.luma-profile-settings-menu { position:absolute;top:calc(100% + 8px);right:0;box-sizing:border-box;width:min(272px,calc(100vw - 36px)); min-width:0;max-height:calc(100dvh - 96px);overflow-y:auto;padding:8px;background:#18181b;border:1px solid #3b3b3f;border-radius:20px;corner-shape:squircle;box-shadow:0 10px 32px #0008;transform-origin:top right;animation:luma-social-in .16s ease-out; }
+.luma-profile-settings-menu .luma-profile-tools { display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;gap:3px;margin:0; }
+/* Label and icon have independent columns: no flex centering or narrow icon-button styles. */
+.community-page .luma-profile-settings-menu :is(.luma-profile-tools button,.community-quiet-action) {
+  display:grid;grid-template-columns:minmax(0,1fr) 23px;align-items:center;justify-items:stretch;gap:12px;
+  box-sizing:border-box;position:relative;width:100%;max-width:100%;min-width:0;min-height:48px;height:auto;
+  padding:10px 13px;border:0;border-radius:12px;corner-shape:squircle;background:transparent;
+  color:#eeeeef;font-size:14px;font-weight:640;text-align:left;cursor:pointer;
+  transition:background-color 120ms ease,transform 120ms ease;
+}
+.community-page .luma-profile-settings-menu .profile-menu-label {
+  display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;
+}
+.community-page .luma-profile-settings-menu button > svg {width:20px;height:20px;display:block!important;justify-self:end;flex:none;opacity:1;}
+.community-page .luma-profile-settings-menu :is(.luma-profile-tools button,.community-quiet-action):is(:hover,:focus-visible) {background:#353538;color:#fff;}
+.community-page .luma-profile-settings-menu :is(.luma-profile-tools button,.community-quiet-action):active {background:#45454a;transform:scale(.98);}
+.community-page .luma-profile-settings-menu > .community-quiet-action {margin-top:3px;}
+.community-page .luma-profile-settings-menu .luma-unread {position:absolute;right:4px;top:3px;margin:0;pointer-events:none;z-index:1;}
+@media(pointer:coarse) {
+  .community-page .luma-profile-settings-menu :is(.luma-profile-tools button,.community-quiet-action) {min-height:52px;padding:12px 14px;}
+  .community-page .luma-profile-settings summary {width:48px;height:48px;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .luma-profile-settings-menu,.community-page .luma-profile-settings-menu button {animation:none;transition:none;}
+}
+
 .community-profile-sections { display:flex;gap:25px;border-bottom:1px solid #ffffff20;margin:24px 0 10px;overflow-x:auto; }
 .community-profile-sections button { border:0;background:transparent;color:#aaa;padding:11px 2px 12px;font-weight:650;white-space:nowrap; }
 .community-profile-sections button[aria-current=page] { color:white;border-bottom:2px solid white; }
