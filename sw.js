@@ -1,5 +1,5 @@
-const shellCache = "luma-web-shell-" + "12894b081ae42f1d";
-const shellFiles = ["./","prisma-mark.svg","assets/index-BgYYeBjc.css","assets/index-BD8pxQap.js"].map(path => new URL(path, self.registration.scope).href);
+const shellCache = "luma-web-shell-" + "1aef9dd6b8bc8b37";
+const shellFiles = ["./","prisma-mark.svg","assets/index-C8RfrBbh.css","assets/index-BNiJY-l7.js"].map(path => new URL(path, self.registration.scope).href);
 const shellSet = new Set(shellFiles);
 const home = self.registration.scope;
 
@@ -39,4 +39,25 @@ self.addEventListener("fetch", event => {
     event.respondWith(pending.then(({response})=>response));
     event.waitUntil(pending.then(({storage})=>storage).catch(()=>{}));
   }
+});
+
+// The installed web app can leave a silent, local notification before the
+// external player opens. Its tap focuses the same app's service worker client.
+self.addEventListener("message", event => {
+  if (event.data?.type !== "luma:playback-return-notification") return;
+  event.waitUntil(self.registration.showNotification("Volver a Luma", {
+    body: "Toca aquí para regresar a la aplicación.",
+    tag: "luma-playback-return", icon: new URL("icon-192.png",home).href,
+    silent: true, data: {type:"luma:playback-return"}
+  }).catch(()=>{}));
+});
+self.addEventListener("notificationclick", event => {
+  if(event.notification?.data?.type!=="luma:playback-return")return;
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+    const client=windows.find(item=>item.url.startsWith(home));
+    if(client){await client.focus();client.postMessage({type:"luma:playback-return"});}
+    else await self.clients.openWindow(home);
+  })());
 });
