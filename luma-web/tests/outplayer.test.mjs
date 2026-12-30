@@ -20,16 +20,3 @@ test("a valid return only records real, bounded playback position for the origin
  assert.equal(parseExternalReturn(address,()=>undefined),undefined);
  assert.equal(parseExternalReturn(externalCallbackUrl(session,"error","https://example.org/luma/")+"&position=145",lookup).record,undefined);
 });
-
-
-test("installed Luma returns through webapp scheme instead of Safari",()=>{
- const callback=externalCallbackUrl(session,"success","https://crlkss.github.io/luma/",true);
- const url=new URL(callback);
- assert.equal(url.protocol,"webapp:");
- assert.equal(url.host,"crlkss.github.io");
- assert.equal(url.pathname,"/luma/");
- const player=new URL(externalPlayerLink("outplayer","https://media.example.org/fixture.mkv","Fixture",0,{returnUrl:callback}));
- assert.equal(player.searchParams.get("x-success"),callback);
- const result=parseExternalReturn(callback+"&position=20&duration=1800",key=>key===id?session:undefined);
- assert.equal(result.record.seconds,20);
-});

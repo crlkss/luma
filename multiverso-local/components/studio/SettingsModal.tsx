@@ -28,6 +28,8 @@ export default function SettingsModal({close,settingsTab,setSettingsTab,sources,
   openCastReceiver,onSetup,onLibrary,onReferences,renewMetadata,onDiagnostics}:Props){
   const settingsBody=useRef<HTMLDivElement>(null);
   const [externalPlayer,setExternalPlayer]=useState(()=>{try{return localStorage.getItem("luma:ios-player:v2")||"ask";}catch{return "ask";}});
+  const [notificationPermission,setNotificationPermission]=useState(()=>typeof Notification!=="undefined"?Notification.permission:"unsupported");
+  const installedWeb=web&&typeof window!=="undefined"&&(window.matchMedia("(display-mode: standalone)").matches||(navigator as Navigator&{standalone?:boolean}).standalone===true);
   const tabs=[{id:"general",label:"General",icon:SlidersHorizontal},{id:"languages",label:"Idiomas",icon:Languages},{id:"sources",label:"Fuentes",icon:Link2},{id:"library",label:"Biblioteca",icon:FolderOpen}] as const;
   return (
         <Modal title="Ajustes" className="prisma-settings-modal" close={close} wide>
@@ -61,6 +63,10 @@ export default function SettingsModal({close,settingsTab,setSettingsTab,sources,
             <div><h3>Reproductor en iPhone y iPad</h3><p>Elige la aplicación que usará Luma para abrir tus vídeos.</p></div>
             <MenuSelect label="Reproductor externo" value={externalPlayer} onChange={value=>{setExternalPlayer(value);try{if(value==="ask")localStorage.removeItem("luma:ios-player:v2");else localStorage.setItem("luma:ios-player:v2",value);}catch{}}}
               options={[{label:"Preguntar",value:"ask"},{label:"Outplayer",value:"outplayer"},{label:"VLC",value:"vlc"},{label:"Infuse",value:"infuse"}]}/>
+          </section>}
+          {installedWeb&&notificationPermission!=="unsupported"&&<section className="prisma-appearance" aria-label="Regresar desde el reproductor">
+            <div><h3>Regresar a Luma</h3><p>Deja un acceso silencioso en el Centro de notificaciones mientras ves un vídeo.</p></div>
+            <button type="button" className="secondary" disabled={notificationPermission==="granted"||notificationPermission==="denied"} onClick={()=>void Notification.requestPermission().then(setNotificationPermission)}>{notificationPermission==="granted"?"Activado":notificationPermission==="denied"?"Bloqueado en iOS":"Activar acceso"}</button>
           </section>}
           {!web&&<LumaDiscordSetting/>}
           <h3 className="settings-subheading">Herramientas</h3>

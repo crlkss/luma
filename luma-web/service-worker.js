@@ -40,3 +40,24 @@ self.addEventListener("fetch", event => {
     event.waitUntil(pending.then(({storage})=>storage).catch(()=>{}));
   }
 });
+
+// The installed web app can leave a silent, local notification before the
+// external player opens. Its tap focuses the same app's service worker client.
+self.addEventListener("message", event => {
+  if (event.data?.type !== "luma:playback-return-notification") return;
+  event.waitUntil(self.registration.showNotification("Volver a Luma", {
+    body: "Toca aquí para regresar a la aplicación.",
+    tag: "luma-playback-return", icon: new URL("icon-192.png",home).href,
+    silent: true, data: {type:"luma:playback-return"}
+  }).catch(()=>{}));
+});
+self.addEventListener("notificationclick", event => {
+  if(event.notification?.data?.type!=="luma:playback-return")return;
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+    const client=windows.find(item=>item.url.startsWith(home));
+    if(client){await client.focus();client.postMessage({type:"luma:playback-return"});}
+    else await self.clients.openWindow(home);
+  })());
+});

@@ -21,6 +21,7 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
   const dialog=useRef<HTMLDialogElement>(null);
   const standalone=window.matchMedia("(display-mode: standalone)").matches||(navigator as Navigator&{standalone?:boolean}).standalone===true;
   const [selection,setSelection]=useState(rememberedPlayer);
+  const [returnPermission,setReturnPermission]=useState(()=>typeof Notification!=="undefined"?Notification.permission:"unsupported");
   const [selectedSource,setSelectedSource]=useState<string>();
   const [fallback,setFallback]=useState(false);
   const [returned,setReturned]=useState(false);
@@ -87,18 +88,29 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
       }
       else if(result.status==="error")setReturnNotice("El reproductor no pudo abrir esta fuente.");
     }
+    function notificationReturn(event:MessageEvent){
+      if(event.data?.type!=="luma:playback-return")return;
+      setReturned(true);setFallback(true);
+    }
+    navigator.serviceWorker?.addEventListener("message",notificationReturn);
     document.addEventListener("visibilitychange",visible);
     window.addEventListener("luma:external-return",receive);
-    return()=>{document.removeEventListener("visibilitychange",visible);window.removeEventListener("luma:external-return",receive);};
+    return()=>{navigator.serviceWorker?.removeEventListener("message",notificationReturn);document.removeEventListener("visibilitychange",visible);window.removeEventListener("luma:external-return",receive);};
   },[playKey,profile]);
 
   function launch(player:ExternalPlayer){
     if(!source)return;
     const duration=episodeProgress?.find(entry=>entry.key===playKey)?.duration||(media.type==="movie"&&media.runtime?media.runtime*60:undefined);
-    const session=createExternalSession(profile,playKey,media,player,duration);
-    sessionId.current=session.id;
+    const session=standalone?undefined:createExternalSession(profile,playKey,media,player,duration);
+    sessionId.current=session?.id;
+    if(standalone&&typeof Notification!=="undefined"&&Notification.permission==="granted"){
+      const worker=navigator.serviceWorker;
+      const message={type:"luma:playback-return-notification"};
+      if(worker?.controller)worker.controller.postMessage(message);
+      else void worker?.ready.then(registration=>registration.active?.postMessage(message)).catch(()=>{});
+    }
     const appHome=new URL(import.meta.env.BASE_URL,window.location.origin).href;
-    const callback=(status:ExternalReturn["status"])=>externalCallbackUrl(session,status,appHome,standalone);
+    const callback=(status:ExternalReturn["status"])=>session?externalCallbackUrl(session,status,appHome):undefined;
     const address=externalPlayerLink(player,source.url,title,position,{filename,subtitle:selectedSubtitle,
       returnUrl:callback("success"),cancelUrl:callback("cancel"),errorUrl:callback("error")});
     launched.current=true;setFallback(false);setReturned(false);setReturnNotice("");
@@ -109,6 +121,11 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
   function choose(player:ExternalPlayer){
     try{localStorage.setItem(preferenceKey,player);}catch{}
     setSelection(player);if(source)launch(player);
+  }
+  async function enableReturn(){
+    if(typeof Notification==="undefined")return;
+    try{const permission=await Notification.requestPermission();setReturnPermission(permission);if(permission==="granted")setReturnNotice("Acceso de regreso activado. La próxima reproducción dejará una notificación de Luma.");}
+    catch{setReturnNotice("No se pudo activar el acceso de regreso.");}
   }
   function changePlayer(){
     window.clearTimeout(timeout.current);try{localStorage.removeItem(preferenceKey);}catch{}
@@ -128,7 +145,8 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
     </>}
     {!source&&(sourcesPending?<p role="status">Buscando fuente…</p>:<p role="alert">No hay enlaces directos disponibles.</p>)}
     {selection&&(fallback||!source&&!sourcesPending)&&<>
-      {standalone&&!returned&&<p>Luma intentará abrir la app instalada al cerrar el reproductor.</p>}
+      {standalone&&returnPermission!=="granted"&&returnPermission!=="unsupported"&&<button type="button" className="external-store" onClick={()=>void enableReturn()}>Activar acceso de regreso a Luma</button>}
+      {standalone&&returnPermission==="granted"&&<p>Al terminar, toca la notificación Volver a Luma en el Centro de notificaciones.</p>}
       {returnNotice&&<p role="status" className="external-return-notice">{returnNotice==="Progreso guardado"&&<Check size={16}/>} {returnNotice}</p>}
       {source&&<button type="button" className="external-open" onClick={()=>launch(selection)}><Play size={17}/>{returned?"Continuar en":"Abrir en"} {externalPlayerNames[selection]}</button>}
       {nextEpisode&&<button type="button" className="external-store" onClick={()=>void nextEpisode.play()}><SkipForward size={18}/> Siguiente episodio</button>}

@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect, useRef, useState, type FormEvent, type ReactNode} from "react";
-import {ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Pencil, Plus, Search, Settings, Send, Sparkles, Trash2, UsersRound, X} from "lucide-react";
+import {ChevronRight,ArrowLeft, Bookmark, Clock3, Film, Heart, MessageCircle, Pencil, Plus, Search, Settings, Send, Sparkles, Trash2, UsersRound, X} from "lucide-react";
 import {ProfileAvatar} from "./ProfileAvatar";
 import ProfileShowcase from "./ProfileShowcase";
 import {replyAsLumine} from "@/lib/luma/curator";
@@ -18,9 +18,17 @@ const episodeLabel = (media:CommunityMedia) => media.episode ? "T"+media.season+
 function MediaCard({media,onOpen,feature=false}:{media:CommunityMedia;onOpen:(media:CommunityMedia)=>void;feature?:boolean}){
   const backdrop=feature?media.backdrop:undefined;
   return <button type="button" className={"community-media"+(backdrop?" community-media-feature":"")} onClick={()=>onOpen(media)}>
-    {backdrop||media.poster?<img src={backdrop||media.poster} alt="" loading="lazy" decoding="async"/>:<Film size={24}/>}
+    {backdrop||media.poster?<img src={backdrop||media.poster} alt="" loading="lazy" decoding="async"/>:<span className="community-media-placeholder"><Film size={24}/></span>}
     <span><strong>{media.title}</strong><small>{[media.year,episodeLabel(media)].filter(Boolean).join(" · ")}</small>
       {media.seconds!==undefined&&<small><Clock3 size={13}/> Escena en {timeLabel(media.seconds)}</small>}</span>
+  </button>;
+}
+
+function AttachmentResult({media,onChoose}:{media:CommunityMedia;onChoose:()=>void}){
+  return <button type="button" className="community-title-result" onClick={onChoose}>
+    {media.poster?<img src={media.poster} alt="" loading="lazy" decoding="async"/>:<span className="community-title-placeholder"><Film size={19}/></span>}
+    <span className="community-title-copy"><strong>{media.title}</strong><small>{[media.year,episodeLabel(media)].filter(Boolean).join(" · ")}</small></span>
+    <ChevronRight size={16} aria-hidden="true"/>
   </button>;
 }
 
@@ -333,11 +341,12 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
         </div>}
         {showAttach&&<div className="community-attachment-menu">
           <label className="community-search"><Search size={17}/><input autoFocus type="search" value={titleQuery} placeholder="Buscar películas o series" aria-label="Buscar título para publicar" onChange={event=>setTitleQuery(event.target.value)}/></label>
-          {titleQuery.trim().length>=2?<>{titleLoading&&<p role="status">Buscando…</p>}{titleResults.map(media=><button className="community-title-result" key={media.type+media.id} type="button" onClick={()=>attach(communityMedia(media))}>{media.poster&&<img src={media.poster} alt="" loading="lazy"/>}<span>{media.title}<small>{media.year} · {media.type==="movie"?"Película":"Serie"}</small></span></button>)}{!titleLoading&&!titleResults.length&&<p>Sin resultados.</p>}</>:<>
-          {!!recentChoices.length&&<><h3>Vistos recientemente</h3>{recentChoices.map(record=><button key={record.key} type="button"
-            onClick={()=>attach({...communityMedia(record.media),season:record.season,episode:record.episode},record.seconds)}>{record.media.title}
-            <small>{episodeLabel({...communityMedia(record.media),season:record.season,episode:record.episode})}</small></button>)}</>}
-          {!!savedChoices.length&&<><h3>Mi lista</h3>{savedChoices.map(media=><button key={media.type+media.id} type="button" onClick={()=>attach(communityMedia(media))}>{media.title}</button>)}</>}
+          {titleQuery.trim().length>=2?<>{titleLoading&&<p role="status">Buscando…</p>}{titleResults.map(media=><AttachmentResult key={media.type+media.id} media={communityMedia(media)} onChoose={()=>attach(communityMedia(media))}/>)}{!titleLoading&&!titleResults.length&&<p>Sin resultados.</p>}</>:<>
+          {!!recentChoices.length&&<><h3>Vistos recientemente</h3>{recentChoices.map(record=>{
+            const media={...communityMedia(record.media),season:record.season,episode:record.episode};
+            return <AttachmentResult key={record.key} media={media} onChoose={()=>attach(media,record.seconds)}/>;
+          })}</>}
+          {!!savedChoices.length&&<><h3>Mi lista</h3>{savedChoices.map(media=><AttachmentResult key={media.type+media.id} media={communityMedia(media)} onChoose={()=>attach(communityMedia(media))}/>)}</>}
           {!recentChoices.length&&!savedChoices.length&&<p>Busca cualquier título del catálogo.</p>}</>}
         </div>}
         <footer><button type="button" className="community-quiet-action" aria-expanded={showAttach} onClick={()=>setShowAttach(!showAttach)}><Film size={17}/> Adjuntar título</button>

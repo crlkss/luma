@@ -7,6 +7,7 @@ import type {Media,ProviderConfig,Source} from "@/lib/types";
 import AddonBrowser from "../AddonBrowser";
 import AddonInstall from "../AddonInstall";
 import NuvioRepositories from "../NuvioRepositories";
+import MenuSelect from "../MenuSelect";
 import {api} from "./client";
 
 type Props={
@@ -74,13 +75,12 @@ export default function SourceSettings({web,providers,sourceFilter,setSourceFilt
           {p.setupNote&&<small className="connector-note">{p.setupNote}</small>}
         </div>
         <div className="settings-source-actions">
-          <label className="settings-source-priority">
+          <div className="settings-source-priority">
             Prioridad
-            <select aria-label={`Prioridad de ${p.name}`} value={p.priority} disabled={priority.saving.has(p.id)}
-              onChange={event=>void priority.change(p,Number(event.currentTarget.value))}>
-              {Array.from({length:11},(_,priority)=><option key={priority} value={priority}>{priority}</option>)}
-            </select>
-          </label>
+            <MenuSelect label={`Prioridad de ${p.name}`} value={p.priority} disabled={priority.saving.has(p.id)}
+              onChange={value=>void priority.change(p,Number(value))}
+              options={Array.from({length:11},(_,priority)=>({value:priority,label:String(priority)}))}/>
+          </div>
           {((p.kind!=="stremio"&&p.kind!=="nuvio-plugin")||p.url)&&<button type="button" onClick={async ()=>{
             try {
               await api("provider-toggle",{id:p.id,enabled:!p.enabled});

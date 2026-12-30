@@ -198,3 +198,25 @@
 @media (prefers-reduced-motion:reduce) { .community-thread,.community-response,.community-page .community-post footer .community-icon svg {animation:none!important;} }
 .luma-social-fab { overflow:visible; }
 .luma-social-fab > .luma-unread { position:absolute; z-index:1; top:-5px; right:-5px; min-width:20px; height:20px; border:2px solid #141417; padding-inline:4px; background:#e03242; font-weight:750; }
+/* Social title cards use the same fixed poster and one-line title rhythm. */
+.community-profile-grid { align-items:start; grid-auto-rows:auto; gap:15px 11px; }
+.community-profile-grid .community-media { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto; align-content:start; align-items:start; width:100%; max-width:100%; margin:0; padding:0; gap:7px; overflow:hidden; }
+.community-profile-grid .community-media :is(img,.community-media-placeholder) { display:block; width:100%; aspect-ratio:2/3; height:auto; border-radius:11px; object-fit:cover; }
+.community-media-placeholder { display:grid; place-items:center; width:54px; height:72px; background:#242427; border-radius:7px; flex:none; color:#9b9ba3; }
+.community-profile-grid .community-media .community-media-placeholder { display:grid; place-items:center; }
+.community-profile-grid .community-media > span:last-child { min-width:0; width:100%; display:grid; gap:1px; padding:0 2px; }
+.community-profile-grid .community-media > span:last-child > strong { display:block; min-width:0; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:14px; font-weight:740; line-height:1.35; }
+.community-profile-grid .community-media > span:last-child > small { display:block; min-width:0; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:12px; line-height:1.4; margin:0; }
+.community-attachment-menu { padding:7px; border-radius:18px; corner-shape:squircle; background:#171719; max-height:min(300px,40dvh); }
+.community-attachment-menu .community-search { position:sticky; top:0; z-index:1; margin:0 0 6px; padding:0 10px; min-height:42px; background:#171719; border:1px solid #38383c; border-radius:12px; }
+.community-attachment-menu .community-title-result { box-sizing:border-box; display:grid; grid-template-columns:40px minmax(0,1fr) 16px; gap:9px; align-items:center; justify-content:start; min-height:62px; margin:0 0 3px; padding:6px; border-radius:11px; background:transparent; }
+.community-attachment-menu .community-title-result :is(img,.community-title-placeholder) { display:block; width:40px; height:60px; object-fit:cover; border-radius:6px; flex:none; }
+.community-attachment-menu .community-title-placeholder { display:grid; place-items:center; background:#29292d; color:#b8b8bf; }
+.community-attachment-menu .community-title-copy { display:grid; min-width:0; gap:3px; text-align:left; }
+.community-attachment-menu .community-title-copy strong,.community-attachment-menu .community-title-copy small { display:block; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:1.3; }
+.community-attachment-menu .community-title-copy strong { font-size:14px; font-weight:700; }
+.community-attachment-menu .community-title-copy small { font-size:12px; font-weight:400; }
+.community-attachment-menu .community-title-result > svg { color:#8b8b92; }
+.community-attachment-menu .community-title-result:active { background:#323235; }
+@media(prefers-reduced-motion:no-preference){.community-attachment-menu{transform-origin:top;animation:community-attach-in 200ms cubic-bezier(.2,.78,.25,1) both}@keyframes community-attach-in{from{opacity:0;transform:translateY(-5px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}}
+@media(max-width:760px){.community-profile-grid{gap:13px 9px}.community-profile-grid .community-media > span:last-child > strong{font-size:13px}.community-attachment-menu .community-title-result{grid-template-columns:36px minmax(0,1fr) 14px;gap:8px;min-height:55px}.community-attachment-menu .community-title-result :is(img,.community-title-placeholder){width:36px;height:54px}}

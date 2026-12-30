@@ -23,7 +23,7 @@ export default function MenuSelect({label,value,options,onChange,disabled,varian
       const below=Math.min((view?.innerHeight??0),clip?.bottom??(view?.innerHeight??0))-box.bottom-8;
       const above=box.top-Math.max(0,clip?.top??0)-8;
       const up=below<200&&above>below;
-      setSpace({up,height:Math.max(82,Math.min(variant==="season"?380:260,up?above:below))});
+      setSpace({up,height:Math.max(44,Math.min(variant==="season"?380:260,up?above:below))});
     }
     setOpen(true);
   }
@@ -71,7 +71,7 @@ export default function MenuSelect({label,value,options,onChange,disabled,varian
         }
       }}>
       {options.map((option,i)=><button key={option.value} type="button" role="option" tabIndex={-1}
-        data-index={i} aria-selected={i===selected} onClick={()=>select(i)}>
+        data-index={i} aria-selected={i===selected} title={option.label} onClick={()=>select(i)}>
         <span>{option.label}</span>{i===selected&&<Check size={16}/>}
       </button>)}
     </div>
