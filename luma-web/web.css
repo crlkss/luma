@@ -289,3 +289,13 @@
 .external-open,.external-store { display:block;text-align:center;padding:14px;margin:8px 0;border-radius:12px;text-decoration:none; }
 .external-open { background:#eee;color:#111;font-weight:700; }
 .external-store { background:#242426;color:#eee; }
+.external-player-choices{display:grid;gap:9px;margin:20px 0}
+.external-player-choice{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.external-player-choice a{color:#b4b4b7;font-size:13px;padding:10px 4px;text-decoration:none}
+.luma-external-player button.external-open,.luma-external-player button.external-store{width:100%;display:flex;align-items:center;justify-content:center;gap:9px;border:0;min-height:44px;cursor:pointer;font:inherit;font-weight:650}
+.external-player-choice button.external-open,.external-player-choice button.external-store{justify-content:flex-start;padding:13px;margin:0}
+.external-player-choice button svg:last-child:not(:first-child){margin-left:auto}
+.external-field{display:grid;gap:5px;font-size:13px;color:#aaa;margin:12px 0}
+.external-field select{width:100%;min-width:0;padding:10px;background:#242426;border:1px solid #3b3b3e;color:#eee;border-radius:10px}
+.external-return-notice{display:flex;align-items:center;gap:7px}
+.external-episode-picker{max-height:36dvh;overflow:auto;min-width:0}

@@ -1,3 +1,4 @@
+import {pendingExternalProgress,acknowledgeExternalProgress} from "./external-session";
 import {mediaKey,type Media,type Profile,type Progress,type WatchNote} from "@/lib/types";
 import {subtitleVtt} from "@/lib/subtitles";
 import {browserCatalog} from "./browser-catalog";
@@ -61,6 +62,14 @@ export function installBrowserApi() {
             const profiles=roster();
             const profile=profiles.find(item=>item.id===params.get("profile"))||profiles[0];
             const items=profile.needsPin?emptyRecords():records(store,profile.id);
+            const returned=!profile.needsPin?pendingExternalProgress(profile.id):undefined;
+            if(returned){
+              try{
+                const previous=items.progress[returned.key];
+                if(!previous||Date.parse(previous.updatedAt)<Date.parse(returned.updatedAt))change(store,profile.id,"progress",returned.key,returned);
+                acknowledgeExternalProgress(profile.id,returned);
+              }catch{/* Keep the callback until the profile can be synchronized. */}
+            }
             return Response.json({profiles,profileId:profile.id,needsPin:!!profile.needsPin,
               setupPending:!store.seen,familyLinked:family.connected(),familyVersion:family.version(),
               providers:store.providers,library:[...store.library,...publicLibrary],
@@ -167,6 +176,7 @@ export function installBrowserApi() {
           return ok();
         }
         case "progress": {
+          await family.ready;
           const {profile,...entry}=body;
           if(Number.isFinite(entry.seconds)&&entry.duration>0){
             const key=entry.key;
