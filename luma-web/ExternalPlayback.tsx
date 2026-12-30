@@ -95,10 +95,12 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
   function launch(player:ExternalPlayer){
     if(!source)return;
     const duration=episodeProgress?.find(entry=>entry.key===playKey)?.duration||(media.type==="movie"&&media.runtime?media.runtime*60:undefined);
-    const session=standalone?undefined:createExternalSession(profile,playKey,media,player,duration);
-    sessionId.current=session?.id;
+    const session=createExternalSession(profile,playKey,media,player,duration);
+    sessionId.current=session.id;
+    const appHome=new URL(import.meta.env.BASE_URL,window.location.origin).href;
+    const callback=(status:ExternalReturn["status"])=>externalCallbackUrl(session,status,appHome,standalone);
     const address=externalPlayerLink(player,source.url,title,position,{filename,subtitle:selectedSubtitle,
-      ...(session?{returnUrl:externalCallbackUrl(session,"success"),cancelUrl:externalCallbackUrl(session,"cancel"),errorUrl:externalCallbackUrl(session,"error")}:{})});
+      returnUrl:callback("success"),cancelUrl:callback("cancel"),errorUrl:callback("error")});
     launched.current=true;setFallback(false);setReturned(false);setReturnNotice("");
     window.clearTimeout(timeout.current);timeout.current=window.setTimeout(()=>setFallback(true),1600);
     try{window.location.href=address;}catch{setFallback(true);}
@@ -126,7 +128,7 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
     </>}
     {!source&&(sourcesPending?<p role="status">Buscando fuente…</p>:<p role="alert">No hay enlaces directos disponibles.</p>)}
     {selection&&(fallback||!source&&!sourcesPending)&&<>
-      {standalone&&!returned&&<p>Para volver a Luma, cambia de aplicación desde el selector de iOS.</p>}
+      {standalone&&!returned&&<p>Luma intentará abrir la app instalada al cerrar el reproductor.</p>}
       {returnNotice&&<p role="status" className="external-return-notice">{returnNotice==="Progreso guardado"&&<Check size={16}/>} {returnNotice}</p>}
       {source&&<button type="button" className="external-open" onClick={()=>launch(selection)}><Play size={17}/>{returned?"Continuar en":"Abrir en"} {externalPlayerNames[selection]}</button>}
       {nextEpisode&&<button type="button" className="external-store" onClick={()=>void nextEpisode.play()}><SkipForward size={18}/> Siguiente episodio</button>}

@@ -21,10 +21,12 @@ export function createExternalSession(profile:string,key:string,media:Media,play
   return session;
 }
 
-export function externalCallbackUrl(session:ExternalSession,status:ExternalReturn["status"],base=window.location.href){
+export function externalCallbackUrl(session:ExternalSession,status:ExternalReturn["status"],base=window.location.href,standalone=false){
   const address=new URL(base);address.search="";
   address.hash=new URLSearchParams({lumaExternal:session.id,result:status}).toString();
-  return address.href;
+  // iOS can route webapp:// to an installed home-screen app. Using the
+  // HTTPS address here would move the user to Safari's separate storage.
+  return standalone?`webapp://${address.host}${address.pathname}${address.hash}`:address.href;
 }
 
 export function parseExternalReturn(address:string,lookup:(id:string)=>ExternalSession|undefined):ExternalReturn|undefined{
