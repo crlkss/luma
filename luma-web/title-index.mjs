@@ -18,9 +18,17 @@ const historical=[
       ["tv",3,{"first_air_date.gte":start,"first_air_date.lte":end,sort_by:"vote_count.desc"}]];
   }),
 ];
+const semantic=[
+  ...["movie","tv"].flatMap(type=>[["en",12],["es",8],["fr",4],["pt",4]].map(([language,pages])=>[type,pages,{with_original_language:language,sort_by:"vote_count.desc","vote_count.gte":"40"}])),
+  ["tv",22,{with_original_language:"ja",with_genres:"16",sort_by:"vote_count.desc","vote_count.gte":"25"}],
+  ["tv",20,{with_original_language:"ko",with_genres:"18",sort_by:"vote_count.desc","vote_count.gte":"20"}],
+  ...[16,35,80,18,10765,9648].map(genre=>["tv",8,{with_original_language:"en",with_genres:String(genre),sort_by:"vote_count.desc","vote_count.gte":"30"}]),
+  ...[16,28,35,27,878,10749,53,12].map(genre=>["movie",8,{with_original_language:"en",with_genres:String(genre),sort_by:"vote_count.desc","vote_count.gte":"50"}]),
+];
 const output=new URL("../multiverso-local/public/luma-title-index.v1.json",import.meta.url);
-const extend=process.argv.includes("--extend");
-const requests=(extend?historical:popular).flatMap(([type,pages,filters])=>Array.from({length:pages},(_,index)=>({type,
+const semanticMode=process.argv.includes("--semantic");
+const extend=process.argv.includes("--extend")||semanticMode;
+const requests=(semanticMode?semantic:extend?historical:popular).flatMap(([type,pages,filters])=>Array.from({length:pages},(_,index)=>({type,
   query:{source:"tmdb",path:"discover/"+type,language:"es-MX",sort_by:"popularity.desc",page:String(index+1),
     ...filters},
 })));
@@ -43,10 +51,14 @@ for(let offset=0;offset<requests.length;offset+=5){
         if(item.adult||!title||!item.poster_path||!Number.isSafeInteger(item.id))continue;
         if(type==="tv"&&item.genre_ids?.some(id=>[10763,10764,10767].includes(id)))continue;
         const key=type+":"+item.id;
-        if(titles.has(key))continue;
+        if(titles.has(key)){
+          const existing=titles.get(key);
+          if(!existing[13]&&item.overview){existing[13]=item.overview.slice(0,700);existing[15]=item.vote_count||0;}
+          continue;
+        }
         titles.set(key,[type==="tv"?1:0,item.id,title,original===title?"":original||"",
           (item.first_air_date||item.release_date||"").slice(0,4),Math.round((item.vote_average||0)*10),
-          item.poster_path,item.backdrop_path||"",item.original_language||"",item.genre_ids||[],...(prior.get(key)?.slice(10)??[])]);
+          item.poster_path,item.backdrop_path||"",item.original_language||"",item.genre_ids||[],...(prior.get(key)?.slice(10)??[[],[],[],(item.overview||"").slice(0,700),"",item.vote_count||0])]);
       }
     }catch(error){
       errors++;

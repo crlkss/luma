@@ -8,7 +8,7 @@ export default function MenuSelect({label,value,options,onChange,disabled,varian
   onChange:(value:string)=>void; disabled?:boolean; variant?:"season";
 }){
   const [open,setOpen]=useState(false);
-  const [space,setSpace]=useState({up:false,height:240});
+  const [space,setSpace]=useState<{up:boolean;height:number;width?:number;left?:number}>({up:false,height:240});
   const root=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   const list=useRef<HTMLDivElement>(null);
@@ -23,7 +23,11 @@ export default function MenuSelect({label,value,options,onChange,disabled,varian
       const below=Math.min((view?.innerHeight??0),clip?.bottom??(view?.innerHeight??0))-box.bottom-8;
       const above=box.top-Math.max(0,clip?.top??0)-8;
       const up=below<200&&above>below;
-      setSpace({up,height:Math.max(44,Math.min(variant==="season"?380:260,up?above:below))});
+      const leftEdge=Math.max(8,(clip?.left??0)+8);
+      const rightEdge=Math.min((view?.innerWidth??box.right)-8,(clip?.right??Infinity)-8);
+      const width=Math.min(Math.max(48,rightEdge-leftEdge),Math.max(box.width,220));
+      const left=Math.max(leftEdge,Math.min(box.left,rightEdge-width))-box.left;
+      setSpace({up,height:Math.max(44,Math.min(variant==="season"?380:260,up?above:below)),width,left});
     }
     setOpen(true);
   }
@@ -57,7 +61,7 @@ export default function MenuSelect({label,value,options,onChange,disabled,varian
       }}>
       <span>{options[selected]?.label??"Elegir"}</span><ChevronDown size={17}/>
     </button>
-    <div ref={list} className="prisma-select-options" id={id} role="listbox" aria-label={label} inert={!open} style={{maxHeight:space.height}}
+    <div ref={list} className="prisma-select-options" id={id} role="listbox" aria-label={label} inert={!open} style={{maxHeight:space.height,width:space.width,left:space.left,right:"auto",maxWidth:"none"}}
       onKeyDown={event=>{
         const index=Number((event.currentTarget.ownerDocument.activeElement as HTMLElement)?.dataset.index??selected);
         switch(event.key){

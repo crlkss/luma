@@ -319,3 +319,14 @@ dialog.modal.prisma-settings-modal[open] { display: grid; }
  @keyframes dropdown-section-in { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
 }
 @media(max-width:460px) { .prisma-settings-modal .prisma-appearance { grid-template-columns:minmax(0,1fr); gap:10px; } .prisma-settings-modal .prisma-appearance .prisma-select { width:100%; } }
+
+.prisma-select .prisma-select-trigger > span { flex:1 1 0; min-width:0; }
+.prisma-select .prisma-select-trigger > svg { flex:none; }
+.prisma-select .prisma-select-options > button[role=option] { display:flex; align-items:center; justify-content:space-between; }
+.prisma-select .prisma-select-options > button[role=option] > span { flex:1 1 0; width:auto; white-space:normal; overflow-wrap:anywhere; font-weight:700; }
+.prisma-select .prisma-select-options > button[role=option] > svg { flex:none; }
+
+.prisma-recommendations li { position:relative; }
+.prisma-recommendations .luma-recommendation-hide { position:absolute; top:8px; right:8px; z-index:3; display:grid; place-items:center; width:34px; height:34px; padding:0; border-radius:50%; background:#111c; color:#eee; border:1px solid #ffffff36; opacity:0; transition:opacity 140ms; }
+.prisma-recommendations li:hover .luma-recommendation-hide,.prisma-recommendations li:focus-within .luma-recommendation-hide { opacity:1; }
+@media(pointer:coarse){.prisma-recommendations .luma-recommendation-hide{opacity:.8;}}

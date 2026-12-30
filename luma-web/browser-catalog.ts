@@ -186,6 +186,16 @@ export function browserCatalog(fetcher:typeof fetch) {
       return {items:unique.sort((a,b)=>matchScore(b)-matchScore(a)),totalPages:1};
     },
     async related(type:Media["type"],id:number,params:URLSearchParams,signal:AbortSignal){
+      if(!cinemetaImdb(id)){
+        try{
+          const response=await gatewayRead("tmdb",type+"/"+id+"/recommendations",new URLSearchParams({language:"es-MX"}),3500);
+          if(response.ok&&!signal.aborted){
+            const data=await response.json();
+            const related=(data.results??[]).filter((item:any)=>!item.adult&&item.poster_path).map((item:any)=>normalizeTmdb(item,type)).filter((item:Media)=>!catalogProgram(item)&&hasReleased(item));
+            if(related.length)return related.slice(0,30);
+          }
+        }catch{}
+      }
       const {value}=await lookup(type,id,params,signal);
       const genre=value?.genres?.[0];
       if(!genre)return [];

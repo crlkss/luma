@@ -54,8 +54,8 @@ function ContactAvatar({person}:{person:SocialPerson}){
   return <ProfileAvatar className="luma-contact-avatar" profile={{...person,color:person.color??"#29292c"}}/>;
 }
 
-export default function LumaGroups({profile,initial=EMPTY_GROUPS,inbox=false,episode,openEpisode,fullPage=false,onClose}:{
-  profile:string;initial?:SocialGroup[];inbox?:boolean;episode?:SharedEpisode;fullPage?:boolean;onClose?:()=>void;
+export default function LumaGroups({profile,initial=EMPTY_GROUPS,inbox=false,episode,openEpisode,fullPage=false,onClose,onOpenProfile}:{
+  profile:string;initial?:SocialGroup[];inbox?:boolean;episode?:SharedEpisode;fullPage?:boolean;onClose?:()=>void;onOpenProfile?:(id:string)=>void;
   openEpisode:(episode:SharedEpisode)=>void;
 }){
   const [groups,setGroups]=useState(initial);
@@ -209,13 +209,14 @@ export default function LumaGroups({profile,initial=EMPTY_GROUPS,inbox=false,epi
     </>:<>
       <header className="luma-conversation-header">
         <button type="button" className="luma-chat-back" aria-label="Volver a contactos" onClick={()=>open()}><ArrowLeft size={22}/></button>
-        {peer?<ContactAvatar person={peer}/>:<span className="luma-group-avatar"><UsersRound size={21}/></span>}
-        <span className="luma-group-copy"><strong>{peer?.name||group?.name||"Conversación"}</strong>{peer?.loginName&&<small>@{peer.loginName}</small>}</span>
+        {peer?<button type="button" className="luma-conversation-person" disabled={!onOpenProfile} onClick={()=>onOpenProfile?.(peer.id)} aria-label={"Ver perfil de "+peer.name}>
+          <ContactAvatar person={peer}/><span className="luma-group-copy"><strong>{peer.name}</strong>{peer.loginName&&<small>@{peer.loginName}</small>}</span>
+        </button>:<><span className="luma-group-avatar"><UsersRound size={21}/></span><span className="luma-group-copy"><strong>{group?.name||"Conversación"}</strong></span></>}
         {group&&!group.direct&&(group.owner===profile?<button disabled={busy} type="button" aria-label="Invitar contactos" className="luma-chat-new" onClick={()=>setInviting(value=>!value)}><UserRoundPlus size={21}/></button>:<button disabled={busy} type="button" onClick={()=>void run(async()=>{await socialRequest(profile,"leave",{group:active});await refresh();open();})}>Salir</button>)}
       </header>
       {error&&<p className="family-feedback profile-error" role="alert">{error}</p>}
       {inviting&&<section aria-label="Invitar contactos" className="group-directory">{contacts?.map(person=><div className="group-room" key={person.id}><ContactAvatar person={person}/><span className="luma-group-copy"><strong>{person.name}</strong>{person.loginName&&<small>@{person.loginName}</small>}</span><button disabled={busy||sent.includes(person.id)} onClick={()=>void run(async()=>{await socialRequest(profile,"invite",{group:active,person:person.id});setSent(old=>[...old,person.id]);})}>{sent.includes(person.id)?<Check size={17}/>:"Invitar"}</button></div>)}</section>}
-      {waiting?<p role="status" className="muted">Abriendo conversación…</p>:<LumaChat key={active} profile={profile} messages={messages} episode={share} onRemoveEpisode={()=>setShare(undefined)} onEpisode={openEpisode}
+      {waiting?<p role="status" className="muted">Abriendo conversación…</p>:<LumaChat key={active} profile={profile} messages={messages} onOpenProfile={onOpenProfile} episode={share} onRemoveEpisode={()=>setShare(undefined)} onEpisode={openEpisode}
         react={async(message,emoji)=>{const data=await socialRequest(profile,"react",{group:active,message,emoji});messageVersion.current++;setMessages(data.messages??[]);}}
         send={async(text,reply)=>{const data=await socialRequest(profile,"send",{group:active,text,reply,episode:share});messageVersion.current++;setMessages(data.messages??[]);setShare(undefined);}}/>}
     </>}

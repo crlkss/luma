@@ -74,3 +74,13 @@ test("a recent partially watched drama replaces an old binge and an old watchlis
   assert(!taste.positive.some(seed=>seed.media.id===police.id));
   assert.equal(rankMexicanTitles([similarPolice,investigation,romance],taste)[0]?.id,romance.id);
 });
+
+test("adult animation stays separate from family animation",()=>{
+  const adult=series(400,"Space satire","en",[16,35,10765],"Adult animation about space and black comedy.");
+  const similar=series(401,"Galactic parody","en",[16,35,10765],"Adult animation, space satire and alien adventure.");
+  const kids=series(402,"Space children","en",[16,35,10751],"Family adventure and space.");
+  const signals=recommendationSignals([watched(adult,"2026-12-18")],[],[],clock);
+  assert.deepEqual(rankMexicanTitles([kids,similar],signals,{anchor:adult}).map(media=>media.id),[similar.id]);
+  const hidden=recommendationSignals([watched(adult,"2026-12-18")],[],[],clock,new Set(["tv:401"]));
+  assert.equal(rankMexicanTitles([similar],hidden).length,0);
+});

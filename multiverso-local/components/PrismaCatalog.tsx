@@ -2,7 +2,7 @@
 import {distinctShelf,shelfKeys} from "@/lib/luma/shelf-previews";
 
 import {memo,useCallback,useEffect,useMemo,useRef,useState,type CSSProperties} from "react";
-import {ArrowUpRight, Check, ChevronLeft, ChevronRight, Info, Play, Plus} from "lucide-react";
+import {ArrowUpRight, Check, ChevronLeft, ChevronRight, Info, Play, Plus, X} from "lucide-react";
 import {homeDiscoveryCategories,seasonalCollection,type HomeDiscoveryCategory} from "@/lib/home-discovery";
 import {type Media, type Platform, mediaKey, platforms} from "@/lib/types";
 import {Artwork} from "./Primitives";
@@ -310,8 +310,8 @@ export function CatalogContinuation({more,loading,error,load,unit="títulos",pag
 
 const noPagination:Pagination={more:false,loading:false,load:()=>{}};
 
-export function PosterShelf({title, items, onOpen, onMore, pagination=noPagination,ranked=false}: {
-  title: string; items: Media[]; onOpen: (media: Media) => void; onMore?: () => void; pagination?: Pagination; ranked?:boolean;
+export function PosterShelf({title, items, onOpen, onMore, pagination=noPagination,ranked=false,onHide}: {
+  title: string; items: Media[]; onOpen: (media: Media) => void; onMore?: () => void; pagination?: Pagination; ranked?:boolean;onHide?:(media:Media)=>void;
 }) {
   const rail=useRef<HTMLUListElement>(null);
   const openPoster=usePosterAction(onOpen);
@@ -395,7 +395,7 @@ export function PosterShelf({title, items, onOpen, onMore, pagination=noPaginati
       scroll(event.key==="ArrowLeft"?-1:1);
     }}>
       {items.filter(item=>!catalogProgram(item)).map((media,index)=><li key={mediaKey(media)} className={ranked?"ranked-poster":undefined}>
-        {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}<Poster media={media} onOpen={openPoster}/></li>)}
+        {ranked&&<span className="poster-rank" aria-label={`Puesto ${index+1}`}>{index+1}</span>}<Poster media={media} onOpen={openPoster}/>{onHide&&<button className="luma-recommendation-hide" type="button" aria-label={"No me interesa: "+media.title} title="No me interesa" onClick={()=>onHide(media)}><X size={15}/></button>}</li>)}
     </ul>
     {!television&&edges.left&&<button className="prisma-shelf-edge left" onClick={()=>scroll(-1)}
       aria-label={`Desplazar ${title} a la izquierda`}><ChevronLeft size={22}/></button>}

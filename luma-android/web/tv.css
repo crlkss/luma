@@ -217,7 +217,7 @@ html.luma-android.luma-tv .prisma-app .prisma-nav .tv-nav-links > button:active 
   text-shadow: 0 2px 18px #000a;
 }
 html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
-  max-width: min(34vw, 490px);
+  max-width: min(39vw, 540px);
   max-height: 100%;
 }
 .luma-tv .prisma-spotlight-title .tile-title { min-height: clamp(41px, 8.5svh, 105px); }
@@ -746,7 +746,7 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
 }
 /* A compact horizontal signature and low-cost remote feedback. */
 .luma-tv .prisma-app .prisma-nav .prisma-brand img.luma-tv-wordmark {
- width:clamp(104px,12vw,174px); height:auto; flex:none;
+ width:clamp(116px,13vw,190px); height:auto; flex:none;
 }
 .luma-tv .prisma-app .prisma-nav .prisma-brand { padding-inline:4px; }
 .luma-tv .prisma-app :is(.prisma-poster,.continue-card,.prisma-providers button,.prisma-spotlight-actions button):focus-visible {
@@ -756,7 +756,7 @@ html.luma-tv .prisma-app .prisma-spotlight .tile-wordmark {
  .luma-tv .prisma-app :is(.prisma-poster,.continue-card){transition:transform 165ms cubic-bezier(.2,.8,.2,1),border-color 130ms ease;}
  .luma-tv .prisma-app :is(.prisma-spotlight-actions button,.prisma-nav-tools button,.prisma-providers button):active { transform:scale(.965); }
 }
-@media(max-width:680px){.luma-tv .prisma-app .prisma-nav .prisma-brand img.luma-tv-wordmark{width:74px;}}
+@media(max-width:680px){.luma-tv .prisma-app .prisma-nav .prisma-brand img.luma-tv-wordmark{width:84px;}}
 
 /* Preserve focus geometry while offscreen poster artwork is released. */
 .luma-tv .prisma-recommendations > .prisma-shelf {contain-intrinsic-block-size:auto calc(var(--tv-poster) * 1.5 + 76px);}

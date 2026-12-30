@@ -851,6 +851,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   const View = platform&&theme!=="prisma" ? experiences[platform] : null;
   const [globalSearch,setGlobalSearch]=useState(false);
   const [homeTab,setHomeTab]=useState<HomeTab>("home");
+  const [communityPersonId,setCommunityPersonId]=useState<string>();
   const [castDialog,setCastDialog]=useState<{profile:string;sender?:{title:string;playback:()=>CastPlayback;onSent:()=>void}}>();
   const [iptv,setIptv]=useState<{profile:string;channels:LiveChannel[]}>();
   useLumaDiscord(!profileChosen||panel==="profiles"?null:
@@ -869,7 +870,13 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     setHero(0);
     window.scrollTo({top:0});
   }
+  function openChatProfile(id:string){
+    setPanel(null);
+    changeHomeTab("community");changePlatform(null,true);
+    setCommunityPersonId(id);
+  }
   function navigateHome(tab:HomeTab){
+    setCommunityPersonId(undefined);
     if(!globalSearch&&!platform&&!homeCategory&&(homeTab===tab||(tab==="movie"&&homeTab==="tv")))return;
     const change=()=>{changeHomeTab(tab);changePlatform(null,true);};
     if(television)change();
@@ -1150,7 +1157,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
         </>
       ) : !platform&&homeTab==="live"?<Suspense fallback={<p className="luma-live-loading" role="status">Abriendo TV…</p>}>
         <LiveTV key={profile} providers={providers} playlist={iptv?.profile===profile?iptv.channels:[]} onPlaylist={channels=>setIptv({profile,channels})} onSettings={()=>{setSettingsTab("sources");setPanel("settings");}} onPlay={playLiveChannel} playbackOpen={!!playing?.media.live}/>
-      </Suspense> : !platform&&homeTab==="messages"&&!television?<main className="luma-messages-page"><LumaGroups key={profile} profile={profile} fullPage onClose={()=>navigateHome("community")} initial={groupInbox?.groups} openEpisode={async entry=>{const [,id,season,episode]=entry.key.split(":");try{const media:Media=await api(`detail/tv/${Number(id)}`);await resolve(media,Number(season),Number(episode));}catch(error){notify((error as Error).message);}}}/></main> : !platform&&(homeTab==="community"||homeTab==="profile")&&activeProfile?<Suspense fallback={null}><Community key={profile+homeTab} profile={activeProfile} watchlist={watchlist}
+      </Suspense> : !platform&&homeTab==="messages"&&!television?<main className="luma-messages-page"><LumaGroups key={profile} profile={profile} onOpenProfile={openChatProfile} fullPage onClose={()=>navigateHome("community")} initial={groupInbox?.groups} openEpisode={async entry=>{const [,id,season,episode]=entry.key.split(":");try{const media:Media=await api(`detail/tv/${Number(id)}`);await resolve(media,Number(season),Number(episode));}catch(error){notify((error as Error).message);}}}/></main> : !platform&&(homeTab==="community"||homeTab==="profile")&&activeProfile?<Suspense fallback={null}><Community key={profile+homeTab+(communityPersonId??"")} initialPersonId={communityPersonId} profile={activeProfile} watchlist={watchlist}
         personal={homeTab==="profile"} socialDisabled={television} profileActions={homeTab==="profile"?profileActions:undefined}
         progress={progress} onProfiles={()=>navigateHome("profile")} onOpen={openCommunityMedia}/></Suspense>
         : platform||homeTab==="movie"||homeTab==="tv"?(()=>{
@@ -1224,7 +1231,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
                 </button>
               </section>}
               <ProvidersRow onOpen={enter}/>
-              <HomeDiscoveryRows key={profile} television={television} ready={discoveryReady}
+              <HomeDiscoveryRows key={profile} profile={profile} television={television} ready={discoveryReady}
                 personalized={profileReady&&(!television||socialReady)}
                 progress={progress} notes={watchnotes?.profile===profile?watchnotes.entries:[]} watchlist={watchlist}
                 discovery={discovery} continuing={continueWatching} onOpen={open}
@@ -1415,7 +1422,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
           <button onClick={()=>void partyRequest("party-accept",{person:room.host}).then(()=>playParty(room)).catch(error=>notify(error.message))}>Entrar</button>
           <button onClick={()=>void partyRequest("party-dismiss",{person:room.host}).catch(error=>notify(error.message))}>Descartar</button>
         </article>)}
-        <LumaGroups key={profile+panel} profile={profile} inbox={panel==="inbox"} initial={groupInbox?.groups} episode={panel==="groups"?shareEpisode:undefined}
+        <LumaGroups key={profile+panel} profile={profile} onOpenProfile={openChatProfile} inbox={panel==="inbox"} initial={groupInbox?.groups} episode={panel==="groups"?shareEpisode:undefined}
           openEpisode={async entry=>{
             const [,id,season,episode]=entry.key.split(":");
             try{

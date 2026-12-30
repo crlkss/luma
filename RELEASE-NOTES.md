@@ -1,3 +1,10 @@
+# Luma 1.0.50 · Android, Android TV, Windows y Web
+
+- Recomendaciones semánticas con MiniLM multilingüe, 3.692 vectores de 128 dimensiones, intereses recientes, candidatos de TMDB y clasificación por afinidad y diversidad.
+- Contraste de mensajes corregido y acceso al perfil desde el encabezado y los autores del chat.
+- Desplegables con espacio para etiquetas, logos de TV y canales más visibles.
+- Botón No me interesa en las recomendaciones.
+
 # Luma 1.0.49 · Android, Android TV, Windows y Web
 
 - Mensajes privados entre contactos, con nombres de usuario, avatares y grupos creados desde la misma lista.

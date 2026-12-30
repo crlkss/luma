@@ -5,6 +5,9 @@ import {Send,Shuffle,Sparkles,X} from "lucide-react";
 import {type Media,type Progress,type WatchNote} from "@/lib/types";
 import {chatWithLumine,curatorCandidate,type LumineMessage} from "@/lib/luma/curator";
 import {lumineFeeds,rememberSuggestions,retrieveRecommendationPool,shuffleCandidates} from "@/lib/luma/mexican-recommendations";
+import {readHiddenRecommendations} from "@/lib/luma/recommendation-feedback";
+import {relatedCandidates} from "@/lib/luma/related-candidates";
+import {semanticCandidates} from "@/lib/luma/semantic-recommendations";
 import {rankMexicanTitles,recommendationSignals,referencedTitle,titleAliases} from "@/lib/luma/taste-ranking";
 import {fuzzyTitleScore} from "@/lib/luma/catalog-search";
 import {findTitles} from "@/lib/luma/find-title";
@@ -52,7 +55,7 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
     setHistory(turns);
     setPrompt("");
     setBusy(true);
-    const signals=recommendationSignals(progress,notes,watchlist);
+    const signals=recommendationSignals(progress,notes,watchlist,Date.now(),readHiddenRecommendations(profile));
     const query=lumineRequest(value,history);
     let answer="";
     let shown:Media[]=[];
@@ -67,8 +70,8 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
       let picks:Media[]=[];
       if(query.suggestions){
         const feeds=lumineFeeds(query.prompt,signals,round.current++,relatedAnchor);
-        const pool=await retrieveRecommendationPool(feeds,run.signal).catch(()=>[]);
-        picks=rankMexicanTitles(pool,signals,{anchor:relatedAnchor,prompt:query.prompt,excluded:query.exclude,limit:12});
+        const [pool,neighbors,related]=await Promise.all([retrieveRecommendationPool(feeds,run.signal).catch(()=>[]),semanticCandidates(signals,run.signal,relatedAnchor),relatedCandidates(signals,run.signal,relatedAnchor)]);
+        picks=rankMexicanTitles([...pool,...related,...neighbors.items],signals,{anchor:relatedAnchor,prompt:query.prompt,excluded:query.exclude,limit:12,semantic:neighbors.scores});
       }
       if(run.signal.aborted)return;
       const candidates=query.suggestions?picks:anchor?[anchor]:[];
@@ -107,7 +110,7 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
     request.current=run;
     setBusy(true);
     setStatus("");
-    const signals=recommendationSignals(progress,notes,watchlist);
+    const signals=recommendationSignals(progress,notes,watchlist,Date.now(),readHiddenRecommendations(profile));
     if(!recent.current){
       let stored:unknown;
       try{stored=JSON.parse(sessionStorage.getItem(recentKey)||"[]");}catch{}
@@ -115,9 +118,10 @@ export default function Lumine({profile,television,progress,notes,watchlist,onOp
     }
     const turn=round.current++;
     try{
-      let pool=await shuffleCandidates(signals,turn,run.signal);
+      const [live,neighbors,related]=await Promise.all([shuffleCandidates(signals,turn,run.signal).catch(()=>[]),semanticCandidates(signals,run.signal),relatedCandidates(signals,run.signal)]);
+      let pool=[...live,...related,...neighbors.items];
       const rank=(excluded?:ReadonlySet<string>)=>rankMexicanTitles(pool,signals,
-        {excluded,recent:recent.current,round:turn,shuffle:true,limit:12});
+        {excluded,recent:recent.current,round:turn,shuffle:true,limit:12,semantic:neighbors.scores});
       let shown=rank(recent.current);
       if(shown.length<8&&recent.current.size){
         const extra=await shuffleCandidates(signals,turn+1,run.signal).catch(()=>[]);

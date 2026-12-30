@@ -30,7 +30,7 @@ export function lumineRequest(value:string,history:Turn[]){
 }
 
 export function lumineTaste(signals:ReturnType<typeof recommendationSignals>){
-  const labels={anime:"Anime",kdrama:"K-dramas",movie:"Películas",tv:"Series"};
+  const labels={anime:"Anime",kdrama:"K-dramas",movie:"Películas",tv:"Series","adult-animation":"Animación adulta","family-animation":"Animación familiar",animation:"Animación"};
   const scores=new Map<keyof typeof labels,number>();
   for(const {media,weight} of signals.positive){
     const family=recommendationFamily(media);

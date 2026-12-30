@@ -39,13 +39,14 @@ type Props = {
   onProfiles:()=>void;
   onOpen:(media:CommunityMedia)=>void;
   personal?:boolean;
+  initialPersonId?:string;
   profileActions?:ReactNode;
   socialDisabled?:boolean;
 };
 
-export default function Community({profile,watchlist,progress,onProfiles,onOpen,personal=false,profileActions,socialDisabled=false}:Props){
+export default function Community({profile,watchlist,progress,onProfiles,onOpen,personal=false,profileActions,socialDisabled=false,initialPersonId}:Props){
   const [tab,setTab]=useState<Tab>(personal?"mine":"activity");
-  const [viewId,setViewId]=useState<string|undefined>(personal?profile.id:undefined);
+  const [viewId,setViewId]=useState<string|undefined>(initialPersonId??(personal?profile.id:undefined));
   const [person,setPerson]=useState<CommunityPerson>();
   const [people,setPeople]=useState<CommunityUser[]>([]);
   const [scope,setScope]=useState<"followers"|"following">();

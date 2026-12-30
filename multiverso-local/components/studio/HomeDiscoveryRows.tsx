@@ -11,7 +11,7 @@ import RecommendationShelves from "../RecommendationShelves";
 const MexicanDiscovery=lazy(()=>import("../MexicanDiscovery"));
 const tvHighlights=homeDiscoveryCategories.filter(category=>["top-100-movies","top-100-shows","seasonal","true-stories","anime","kdrama"].includes(category.id));
 type Props={
-  television:boolean;ready:boolean;personalized:boolean;
+  profile:string;television:boolean;ready:boolean;personalized:boolean;
   progress:Progress[];notes:WatchNote[];watchlist:Media[];
   discovery:Record<Media["type"],{items:Media[]}>;continuing:Progress[];
   leadingRows?:ReactNode;
@@ -19,7 +19,7 @@ type Props={
   onBrowse:(category:HomeDiscoveryCategory,shelf:DiscoveryShelf)=>void;
 };
 
-export default function HomeDiscoveryRows({television,ready,personalized,progress,notes,watchlist,discovery,continuing,leadingRows,onOpen,onBrowse}:Props){
+export default function HomeDiscoveryRows({profile,television,ready,personalized,progress,notes,watchlist,discovery,continuing,leadingRows,onOpen,onBrowse}:Props){
   const [recommendations,setRecommendations]=useState<Media[]>([]);
   const [orderedCategories]=useState(()=>{
     const preferred=recommendationSignals(progress,notes,watchlist).positive.slice(0,5).map(({media})=>seedFeed(media));
@@ -38,7 +38,7 @@ export default function HomeDiscoveryRows({television,ready,personalized,progres
   const curated=useMemo(()=>new Set([...reserved,...shelfKeys(recommendations)]),[reserved,recommendations]);
   const tvReserved=useMemo(()=>new Set([...curated,...shelfKeys(collections)]),[curated,collections]);
   return <>
-    {personalized&&<RecommendationShelves progress={progress} notes={notes} watchlist={watchlist}
+    {personalized&&<RecommendationShelves profile={profile} progress={progress} notes={notes} watchlist={watchlist}
       excluded={reserved} onPreview={setRecommendations} onOpen={onOpen}/>}
     {leadingRows}
     {ready&&<DiscoveryShelves categories={orderedCategories} reserved={curated} onPreview={setCollections} onComplete={setCollectionsDone}

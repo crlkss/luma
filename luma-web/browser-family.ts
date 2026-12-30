@@ -1,8 +1,7 @@
+import {supabasePublicUrl as server,supabasePublicKey as publicKey} from "@/lib/luma/public-catalog-config";
 import type {Media,Profile,Progress,WatchNote} from "@/lib/types";
 import {readDeviceRecord,writeDeviceRecord} from "@/lib/luma/device-vault";
 
-const server="https://simmoxdguvnigzulgpbf.supabase.co";
-const publicKey="sb_publishable_bzm0bq9HzD9hIUbseKdmTQ_0MtnKUBV";
 const endpoint=server+"/rest/v1/rpc/prisma_family_sync";
 type DocumentSet={progress:Record<string,Progress>;watchlist:Record<string,Media>;watchnotes:Record<string,WatchNote>};
 export type DocumentKind=keyof DocumentSet;

@@ -101,8 +101,8 @@
 .luma-tv .luma-live-group-heading small { margin-top: 6px; font-size: 14px; }
 .luma-tv .luma-live-group-heading > span { min-width: 34px; height: 30px; font-size: 13px; }
 .luma-tv .luma-live-channels { grid-template-columns: minmax(0,1fr); gap: 9px; }
-.luma-tv .luma-live-channel { grid-template-columns: 56px minmax(0,1fr) auto; min-height: 68px; gap: 13px; padding: 9px 13px; border-radius:14px; }
-.luma-tv .luma-live-logo { width:55px; height:48px; border-radius:10px; }
+.luma-tv .luma-live-channel { grid-template-columns: 68px minmax(0,1fr) auto; min-height: 74px; gap: 13px; padding: 9px 13px; border-radius:14px; }
+.luma-tv .luma-live-logo { width:68px; height:56px; border-radius:10px; }
 .luma-tv .luma-live-logo svg { width: 27px; height: 27px; }
 .luma-tv .luma-live-channel-copy strong { font-size: 18px; }
 .luma-tv .luma-live-channel-copy small { font-size: 13px; }

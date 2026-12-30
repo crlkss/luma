@@ -19,9 +19,9 @@ function Gif({id}:{id:string}){
   return <img className="luma-chat-gif" src={reduced?gif.still:gif.src} alt={gif.title} loading="lazy" referrerPolicy="no-referrer"/>;
 }
 
-export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpisode,send,react}:{
+export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpisode,send,react,onOpenProfile}:{
   profile:string;messages:SocialMessage[];episode?:SharedEpisode;
-  onRemoveEpisode?:()=>void;onEpisode?:(item:SharedEpisode)=>void;
+  onOpenProfile?:(id:string)=>void;onRemoveEpisode?:()=>void;onEpisode?:(item:SharedEpisode)=>void;
   send:(body:string,reply?:string)=>Promise<void>;
   react?:(id:string,emoji:string)=>Promise<void>;
 }){
@@ -97,7 +97,7 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
       {messages.map(message=>{
         const {gif:id,text:body}=readChatBody(message.text);
         return <article className="luma-chat-message" key={message.id} data-own={message.author===profile}>
-          <div className="luma-chat-author">{message.name} · {new Date(message.at).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"})}
+          <div className="luma-chat-author">{onOpenProfile?<button type="button" className="luma-chat-author-name" onClick={()=>onOpenProfile(message.author)}>{message.name}</button>:message.name} · {new Date(message.at).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"})}
             <button type="button" aria-label={`Responder a ${message.name}`} onClick={()=>startReply(message)}><Reply size={14}/></button>
             {react&&<button type="button" aria-label={`Reaccionar al mensaje de ${message.name}`} aria-expanded={reactionMenu===message.id}
               onClick={()=>setReactionMenu(previous=>previous===message.id?undefined:message.id)}><SmilePlus size={14}/></button>}
