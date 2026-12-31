@@ -35,7 +35,7 @@ final class UpdateApk {
         }
     }
 
-    static File prepare(Context context,Call call,LumaUpdates.Release release,IntConsumer progress) throws Exception {
+    static File prepare(Context context,Call call,Call delta,LumaUpdates.Release release,IntConsumer progress) throws Exception {
         File directory=new File(context.getCacheDir(),"updates");
         if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("No hay espacio para guardar la actualización.");
         File apk=new File(directory,"Luma-"+release.code()+".apk");
@@ -49,7 +49,17 @@ final class UpdateApk {
         if(previous!=null)for(File old:previous)if(!old.equals(apk))old.delete();
         File partial=File.createTempFile("luma-",".part.apk",directory);
         try{
-            byte[] digest=transfer(call,partial,release.size(),progress);
+            byte[] digest=null;
+            if(delta!=null&&release.sha256()!=null&&release.size()>0){
+                try{
+                    digest=OtaDelta.reconstruct(new File(context.getApplicationInfo().sourceDir),partial,delta,call,release.size(),progress);
+                    verify(context,partial,release,digest);
+                }catch(Exception invalid){
+                    if(call.isCanceled())throw new InterruptedIOException();
+                    digest=null;
+                }
+            }
+            if(digest==null)digest=transfer(call,partial,release.size(),progress);
             if(call.isCanceled())throw new InterruptedIOException();
             verify(context,partial,release,digest);
             if(call.isCanceled())throw new InterruptedIOException();
@@ -87,7 +97,7 @@ final class UpdateApk {
         return digest.digest();
     }
 
-    private static byte[] hash(File apk) throws Exception {
+    static byte[] hash(File apk) throws Exception {
         var digest=MessageDigest.getInstance("SHA-256");
         try(var input=new DigestInputStream(new FileInputStream(apk),digest)){
             byte[] buffer=new byte[64*1024];

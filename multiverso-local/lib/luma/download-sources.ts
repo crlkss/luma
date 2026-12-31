@@ -18,3 +18,11 @@ export function downloadAddress(source:Source){
   if(source.kind==="torrent"&&!/^magnet:/i.test(source.url))return "magnet:?xt=urn:btih:"+source.infoHash;
   return source.url;
 }
+
+// Prefer immediately accessible files; rank peer sources by estimated transfer time.
+export function fastestDownload(sources:Source[]){
+  const score=(source:Source)=>source.kind==="http"
+    ? 1e9-(source.latency??500)
+    : (source.seeders??0)*1e6/Math.max(1,(source.sizeBytes??1e9)/1e9);
+  return sources.filter(source=>downloadableSource(source)&&!(source.kind==="torrent"&&source.episodePack)).sort((a,b)=>score(b)-score(a)||a.priority-b.priority)[0];
+}

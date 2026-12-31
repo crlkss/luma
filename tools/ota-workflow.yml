@@ -1,0 +1,36 @@
+name: OTA differential packages
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    if: ${{ !github.event.release.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch adjacent release artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 10 --json tagName --jq '.[].tagName' | awk -v current="$CURRENT" '$0 != current {print; exit}')
+          if [[ -z "$previous" ]]; then exit 0; fi
+          mkdir -p ota/previous ota/current
+          for pair in "previous:$previous" "current:$CURRENT"; do
+            directory=${pair%%:*}
+            tag=${pair#*:}
+            gh release download "$tag" --dir "ota/$directory" --pattern 'luma-desktop.json' --pattern 'luma-android.json' --pattern 'luma-*-Instalador.exe' --pattern 'Luma-Android.apk' --pattern 'Luma-Fire-TV.apk'
+          done
+          node tools/prepare-ota.cjs ota/previous ota/current
+          shopt -s nullglob
+          patches=(ota/current/*.delta)
+          if (( ${#patches[@]} )); then gh release upload "$CURRENT" "${patches[@]}" --clobber; fi

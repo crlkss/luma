@@ -112,7 +112,7 @@ test("Scary Movie recommendations retain Mexican audience and the horror-comedy 
 });
 
 test("download source policy allows torrent and TorBox but excludes Nuve and Primer Latino",async()=>{
-  const {downloadableSource,downloadAddress,downloadProvider}=await import("../lib/luma/download-sources");
+  const {downloadableSource,downloadAddress,downloadProvider,fastestDownload}=await import("../lib/luma/download-sources");
   const hash="a".repeat(40);
   const source={id:"one",name:"Authorized test",url:"magnet:?xt=urn:btih:"+hash,kind:"torrent" as const,provider:"Torrentio",priority:1};
   assert.equal(downloadableSource(source),true);
@@ -123,4 +123,10 @@ test("download source policy allows torrent and TorBox but excludes Nuve and Pri
   assert.equal(downloadProvider({name:"TorBox · AIOStreams",kind:"stremio"}),true);
   assert.equal(downloadableSource({...source,kind:"http",provider:"TorBox",url:"https://example.test/movie.mp4"}),true);
   assert.equal(downloadableSource({...source,kind:"http",provider:"TorBox",url:"https://example.test/video.m3u8"}),false);
+  const fast={...source,id:"fast",seeders:40,sizeBytes:1e9};
+  const slow={...source,id:"slow",seeders:20,sizeBytes:2e9};
+  const direct={...source,id:"direct",kind:"http" as const,provider:"TorBox",url:"https://example.test/movie.mp4"};
+  assert.equal(fastestDownload([slow,fast])?.id,"fast");
+  assert.equal(fastestDownload([fast,direct])?.id,"direct");
+  assert.equal(fastestDownload([{...fast,episodePack:true}]),undefined);
 });

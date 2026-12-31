@@ -35,6 +35,7 @@ final class LumaUpdates {
     private boolean manualCheck;
     private boolean returningFromSettings;
     private Call downloadCall;
+    private Call deltaCall;
     private Release pending;
     private Prepared installOnResume;
     private AlertDialog dialog;
@@ -68,6 +69,7 @@ final class LumaUpdates {
     void close() {
         pause();
         if(downloadCall!=null)downloadCall.cancel();
+        if(deltaCall!=null)deltaCall.cancel();
         dismiss();
     }
 
@@ -167,6 +169,15 @@ final class LumaUpdates {
         Call call=client.newCall(new Request.Builder().url(Net.https(assetUrl(BuildConfig.UPDATE_FEED_URL,release)))
             .header("Accept-Encoding","identity").build());
         downloadCall=call;
+        Call candidate=null;
+        if(release.sha256()!=null&&release.size()>0){
+            try{
+                String variant=OtaDelta.variant(new File(activity.getApplicationInfo().sourceDir));
+                String url=assetUrl(BuildConfig.UPDATE_FEED_URL,release).replace("Luma-Android.apk","luma-android-from-"+BuildConfig.VERSION_CODE+"-"+variant+".delta");
+                candidate=client.newCall(new Request.Builder().url(Net.https(url)).header("Accept-Encoding","identity").build());
+            }catch(Exception ignored){}
+        }
+        final Call patch=candidate;deltaCall=patch;
         dismiss();
         var body=new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -180,13 +191,13 @@ final class LumaUpdates {
         progress.setIndeterminate(true);
         body.addView(progress,new LinearLayout.LayoutParams(-1,PlayerControls.dp(activity,26)));
         show(prompt().setTitle("Descargando Luma "+release.name).setView(body).setCancelable(false)
-            .setNegativeButton("Cancelar",(popup,which)->call.cancel()));
+            .setNegativeButton("Cancelar",(popup,which)->{call.cancel();if(patch!=null)patch.cancel();}));
         var context=activity.getApplicationContext();
         services.io.execute(()->{
             File apk=null;
             String failure=null;
             try{
-                apk=UpdateApk.prepare(context,call,release,percent->handler.post(()->{
+                apk=UpdateApk.prepare(context,call,patch,release,percent->handler.post(()->{
                     if(downloadCall!=call||call.isCanceled())return;
                     progress.setIndeterminate(percent<0);
                     if(percent>=0)progress.setProgress(percent);
@@ -198,7 +209,7 @@ final class LumaUpdates {
             File ready=apk;
             String reason=failure;
             handler.post(()->{
-                downloadCall=null;
+                downloadCall=null;deltaCall=null;
                 if(activity.isDestroyed()||activity.isFinishing())return;
                 dismiss();
                 if(call.isCanceled()){offeredVersion=0;schedule(3000);return;}

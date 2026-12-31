@@ -6,6 +6,7 @@ const {once} = require('node:events');
 const {pipeline} = require('node:stream/promises');
 const {gt, valid} = require('semver');
 const {installerName, parseManifest} = require('./update-manifest.cjs');
+const {reconstruct}=require('./ota.cjs');
 
 const releaseBase = 'https://github.com/crlkss/luma/releases';
 const manifestUrl = releaseBase + '/latest/download/luma-desktop.json';
@@ -77,6 +78,23 @@ async function downloadInstaller(release, directory, onProgress, signal, request
   }
 }
 
+async function downloadDelta(release,current,directory,onProgress,signal,request=fetch){
+  const base=path.join(directory,installerName(current));
+  if(!fs.existsSync(base))return null;
+  const delta=path.join(directory,'update.delta.part'),target=path.join(directory,installerName(release.version)),partial=target+'.part';
+  try{
+    const response=await request(`${releaseBase}/download/v${release.version}/luma-desktop-from-${current}.delta`,{signal:AbortSignal.any([signal,AbortSignal.timeout(120000)]),headers:{'Accept-Encoding':'identity'}});
+    const size=Number(response.headers.get('content-length'));
+    if(!response.ok||!response.body||!size||size>=release.size*.9)return null;
+    let received=0;
+    await pipeline(response.body,async function*(chunks){for await(const chunk of chunks){received+=chunk.byteLength;if(received>size)throw Error('Delta demasiado grande');onProgress(Math.min(95,Math.floor(received/size*95)));yield chunk;}},fs.createWriteStream(delta,{flags:'wx'}),{signal});
+    if(received!==size)throw Error('Delta incompleto');
+    await reconstruct(base,delta,partial,release,signal);
+    await fs.promises.rename(partial,target);onProgress(99);return target;
+  }catch(error){if(signal.aborted)throw error;return null;}
+  finally{await Promise.allSettled([fs.promises.unlink(delta),fs.promises.unlink(partial)]);}
+}
+
 async function launchInstaller(file) {
   const installer = spawn(file, ['--updated', '/S', '--force-run'], {
     detached:true, stdio:'ignore', windowsHide:true,
@@ -133,7 +151,7 @@ function startUpdates(window, restart, report) {
   }
 
   const directory = path.join(app.getPath('userData'), 'installer-cache');
-  const cleanup = supported ? clearInstallerCache(directory) : Promise.resolve();
+  const cleanup = supported ? clearInstallerCache(directory,app.getVersion()) : Promise.resolve();
   let release;
   let checking;
   const check = () => {
@@ -179,7 +197,7 @@ function startUpdates(window, restart, report) {
       } else {
         await cleanup;
         await fs.promises.mkdir(directory, {recursive:true});
-        const file = await downloadInstaller(release, directory, progress, lifetime.signal);
+        const file = await downloadDelta(release,app.getVersion(),directory,progress,lifetime.signal) || await downloadInstaller(release, directory, progress, lifetime.signal);
         launch = () => launchInstaller(file);
       }
       lifetime.signal.throwIfAborted();
@@ -208,10 +226,10 @@ function startUpdates(window, restart, report) {
   return {check, install, status:() => state};
 }
 
-async function clearInstallerCache(directory) {
+async function clearInstallerCache(directory,current) {
   const files = await fs.promises.readdir(directory).catch(() => []);
-  await Promise.all(files.filter(name => /^luma-\d+\.\d+\.\d+-Instalador\.exe(?:\.part)?$/.test(name))
+  await Promise.all(files.filter(name => name!==installerName(current)&&(/^luma-\d+\.\d+\.\d+-Instalador\.exe(?:\.part)?$/.test(name)||name==='update.delta.part'))
     .map(name => fs.promises.unlink(path.join(directory, name)).catch(() => {})));
 }
 
-module.exports = {downloadInstaller, installedRelease, readPublicRelease, startUpdates};
+module.exports = {downloadDelta, downloadInstaller, installedRelease, readPublicRelease, startUpdates};

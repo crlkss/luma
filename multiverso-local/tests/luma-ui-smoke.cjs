@@ -204,6 +204,9 @@ async function main(){
   await eventually(()=>clickSelector('dialog[open] header button[aria-label="Cerrar"]'));
   await eventually(()=>evaluate('!document.querySelector("dialog[open] .detail")'));
   await eventually(()=>clickSelector('button[aria-label="Tu perfil"]'));
+  const cover=await eventually(()=>evaluate(`(()=>{const banner=document.querySelector('.profile-hero-banner'),profile=document.querySelector('.luma-profile-page'),nav=document.querySelector('.prisma-nav');if(!banner||!profile||!nav)return null;window.scrollTo(0,0);return {padding:parseFloat(getComputedStyle(profile).paddingTop),gap:Math.round(banner.getBoundingClientRect().top-nav.getBoundingClientRect().bottom)};})()`));
+  assert.equal(cover.padding,0,"profile does not reserve navigation twice");
+  assert.ok(cover.gap<=2,"profile cover begins directly below navigation");
   await eventually(()=>clickSelector('.luma-profile-settings summary'));
   for(const width of [320,390,1440]){
     await cdp("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<600});

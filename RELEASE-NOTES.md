@@ -1,3 +1,9 @@
+# Luma 1.0.54 · Android, Android TV, Windows y Web
+
+- Actualizaciones OTA diferenciales con reconstrucción verificada del instalador o APK y alternativa completa cuando no exista un parche compatible.
+- Banner del perfil sin espacio superior duplicado.
+- Descarga automática desde la flecha de cada episodio, con prioridad para archivos directos y torrents con más disponibilidad.
+
 # Luma 1.0.53 · Android, Android TV, Windows y Web
 
 - Comunidad y respuestas con mayor amplitud, acciones alineadas y contadores estables al dar Me gusta.

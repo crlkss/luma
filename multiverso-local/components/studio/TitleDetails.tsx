@@ -8,7 +8,7 @@ import MenuSelect from "../MenuSelect";
 import {Artwork} from "../Primitives";
 import {DetailPreview} from "../PrismaPreview";
 import Modal from "./Modal";
-import DownloadPanel from "./DownloadPanel";
+import DownloadButton from "./DownloadPanel";
 import type {Theme} from "./SettingsModal";
 
 type Props={
@@ -93,12 +93,13 @@ export default function TitleDetails({details,theme,openingRect,television,showP
               onClick={toggleRoom}>
               <UsersRound size={17}/> Ver juntos
             </button>}
+            {!television&&details.type==="movie"&&<DownloadButton key={mediaKey(details)} media={details}/>}
             {recommendation&&<button type="button" className="secondary detail-recommendation-action" aria-pressed={recommendation.hidden} onClick={recommendation.toggle}>
               {recommendation.hidden?<Eye size={18}/>:<EyeOff size={18}/>}
               {recommendation.hidden?"Volver a mostrar":"No me interesa"}
             </button>}
           </div>
-          {!television&&<DownloadPanel key={mediaKey(details)+":"+episodeList.season} media={details} episodes={episodes} season={episodeList.season}/>}
+
           {(details.cast?.length || details.directors?.length) ? <details className="detail-credits"><summary>Reparto y equipo</summary>{details.cast?.length ? <p><strong>Reparto:</strong> {details.cast.join(", ")}</p> : null}{details.directors?.length ? <p><strong>Dirección:</strong> {details.directors.join(", ")}</p> : null}</details> : null}
           {details.type === "tv" && (
             <div className="episodes" id="party-episode-picker">
@@ -143,6 +144,7 @@ export default function TitleDetails({details,theme,openingRect,television,showP
                   title={watched?"Visto":"Marcar como visto"} onClick={()=>episodeList.markWatched(ep,record)}>
                   {watched?<CheckCircle2 size={18}/>:<Check size={17}/>}
                 </button>}
+                {!television&&aired&&!inPartyPicker&&<DownloadButton media={details} episode={ep}/>}
                 {room.available&&episodeList.share&&aired&&!inPartyPicker&&
                   <button type="button" className="episode-share-group" title="Compartir episodio"
                     aria-label={`Compartir episodio ${ep.episode_number} en un grupo`}

@@ -1,7 +1,12 @@
 {
-  "latest": "1.0.53",
-  "updatedAt": "2026-12-31T08:31:25.453Z",
+  "latest": "1.0.54",
+  "updatedAt": "2026-12-31T10:05:43.910Z",
   "versions": {
+    "1.0.54": [
+      "Actualizaciones OTA diferenciales con reconstrucción verificada del instalador o APK y alternativa completa cuando no exista un parche compatible.",
+      "Banner del perfil sin espacio superior duplicado.",
+      "Descarga automática desde la flecha de cada episodio, con prioridad para archivos directos y torrents con más disponibilidad."
+    ],
     "1.0.53": [
       "Comunidad y respuestas con mayor amplitud, acciones alineadas y contadores estables al dar Me gusta.",
       "Chats con compositor compacto, mensajes más legibles y respuestas integradas.",

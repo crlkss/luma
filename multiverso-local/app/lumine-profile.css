@@ -133,3 +133,6 @@
  .luma-profile-page .luma-profile-tools button,.luma-profile-page .luma-profile-edit-trigger {width:41px;min-height:41px;}
  .luma-profile-page .luma-profile-shortcuts{gap:6px;}
 }
+
+/* The sticky navigation already occupies its own height in the document. */
+.community-page.luma-profile-page:has(> .profile-hero-banner){padding-top:0;}
