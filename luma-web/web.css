@@ -299,3 +299,5 @@
 .external-field select{width:100%;min-width:0;padding:10px;background:#242426;border:1px solid #3b3b3e;color:#eee;border-radius:10px}
 .external-return-notice{display:flex;align-items:center;gap:7px}
 .external-episode-picker{max-height:36dvh;overflow:auto;min-width:0}
+
+@media(pointer:coarse),(max-width:700px){.luma-web .prisma-app .prisma-nav .touch-nav-links:has(button[aria-label="Descargas"]){width:min(390px,calc(100% - var(--luma-safe-left) - var(--luma-safe-right) - 16px));}}

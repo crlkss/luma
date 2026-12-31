@@ -7,7 +7,7 @@ const APPLICATION_ID = '1576827010569740358';
 const IPC_PREFIX = '\\\\.\\pipe\\discord-ipc-';
 const SECTIONS = {
   home: 'Explorando Inicio', films: 'Explorando películas', series: 'Explorando series',
-  search: 'Buscando en el catálogo', list: 'Consultando Mi lista', history: 'Consultando el historial',
+  search: 'Buscando en el catálogo', list: 'Consultando Mi lista', downloads: 'Consultando Descargas', history: 'Consultando el historial',
   library: 'Explorando la biblioteca', details: 'Consultando una ficha', party: 'En Ver juntos',
   settings: 'En Ajustes', catalog: 'Explorando el catálogo',
 };

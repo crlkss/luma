@@ -1,7 +1,12 @@
 {
-  "latest": "1.0.55",
-  "updatedAt": "2026-12-31T10:35:54.420Z",
+  "latest": "1.0.56",
+  "updatedAt": "2026-12-31T10:46:02.658Z",
   "versions": {
+    "1.0.56": [
+      "Descargas tiene su propia sección en la navegación principal de los dispositivos compatibles.",
+      "Mi lista y Actividad muestran una ficha por título y el último episodio visto, conservando todo el progreso individual.",
+      "Continuar recupera el punto exacto incluso si el catálogo presenta identificadores alternativos."
+    ],
     "1.0.55": [
       "Biblioteca de descargas por perfil con progreso, pausa, cancelación y reproducción local.",
       "Búsqueda de archivos directos autorizados de TorBox y Nuve Debrid, con selección automática.",

@@ -30,7 +30,7 @@ import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,touchWeb} from "./CatalogMotion";
 import TitleDetails from "./studio/TitleDetails";
 import DownloadsPanel from "./studio/DownloadsPanel";
-import {offlinePlaybackUrl,supportsOfflineDownloads} from "./studio/offline-client";
+import {offlinePlaybackUrl,supportsOfflineDownloads,type DownloadEntry} from "./studio/offline-client";
 import {ArrowDownToLine} from "lucide-react";
 import LibraryModal from "./studio/LibraryModal";
 import ContinueWatching from "./studio/ContinueWatching";
@@ -67,7 +67,7 @@ import {PlaybackPending} from "./PlaybackLoading";
 import {useLumaDiscord} from "./LumaDiscord";
 import PrismaSounds from "./PrismaSounds";
 import {mergeDiscoveredSources,useSourceSearch} from "./studio/useSourceSearch";
-import {isFinished,latestByTitle,progressTimestamp} from "@/lib/watch-progress";
+import {episodePosition,isFinished,latestByTitle,progressTimestamp,sameLibraryTitle,uniqueLibraryTitles} from "@/lib/watch-progress";
 import {findNextEpisode} from "./next-episode";
 import {episodeHasAired,watchEpisodeUpdates} from "./episode-refresh";
 import {compareSources} from "@/lib/source-ranking";
@@ -83,7 +83,7 @@ const Player=lazy(()=>import("./Playback"));
 const Lumine=lazy(()=>import("./Lumine"));
 
 type CatalogType = Media["type"];
-type HomeTab = "home" | "history" | "list" | "community" | "messages" | "live" | "profile" | CatalogType;
+type HomeTab = "home" | "history" | "list" | "downloads" | "community" | "messages" | "live" | "profile" | CatalogType;
 const themeKey = "prisma:theme";
 const experiences = {
   netflix: lazy(()=>import("./experiences/Netflix")),
@@ -108,7 +108,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     [items, setItems] = useState<Media[]>(demo),
     [search, setSearch] = useState(""),
     [panel, setPanel] = useState<
-      "settings" | "profiles" | "library" | "downloads" | "references" | "party" | "groups" | "inbox" | null
+      "settings" | "profiles" | "library" | "references" | "party" | "groups" | "inbox" | null
     >(null),
     [selected, setSelected] = useState<Media | null>(null),
     [details, setDetails] = useState<Media | null>(null),
@@ -573,7 +573,8 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     setSelected(m);
     setDetails(m);
     setSourceErrors([]);
-    setSeason(progress.find(p=>mediaKey(p.media)===mediaKey(m))?.season || 1);
+    const resume=detailProgress(m);
+    setSeason((resume&&episodePosition(resume)?.season)??1);
     if (m.id > 1e12) return;
     try {
       const d = await api(metadataPath(`detail/${m.type}/${m.id}`,m));
@@ -585,8 +586,15 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   }
   async function save(m: Media) {
     try {
-      const exists = watchlist.some((x) => mediaKey(x) === mediaKey(m));
-      await api("watchlist", { profile, media: m, remove: exists });
+      const matches=watchlist.filter(item=>sameLibraryTitle(item,m));
+      const exists=matches.length>0;
+      if(exists){
+        const unique=new Map(matches.map(item=>[mediaKey(item),item]));
+        await Promise.all([...unique.values()].map(media=>api("watchlist",{profile,media,remove:true})));
+      }else{
+        const {playbackEpisode:_,...title}=m;
+        await api("watchlist",{profile,media:title,remove:false});
+      }
       await loadState();
       notify(exists ? "Eliminado de Mi lista" : "Guardado en Mi lista");
     } catch (e) {
@@ -890,6 +898,14 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     if(television)change();
     else navigateWithMotion(change);
   }
+  async function playDownload(entry:DownloadEntry){
+    try{
+      const url=await offlinePlaybackUrl(entry.id);
+      setPanel(null);setSelected(null);setDetails(null);setPlayKey(entry.key);
+      const source:Source={id:entry.id,offlineId:entry.id,name:"Archivo descargado",provider:"Descargas",url,filename:entry.name,kind:"http",priority:100,...(url.startsWith("blob:")&&/\.mkv$/i.test(entry.name)?{webPlayback:"matroska" as const}:{})};
+      setPlaying({media:entry.media,sources:[source],key:entry.key,preferredSourceId:source.id});
+    }catch(error){notify((error as Error).message);}
+  }
   function playLiveChannel(channel:LiveChannel,sources:Source[]){
     const digest=Array.from(channel.provider.id+":"+channel.id).reduce((hash,character)=>(Math.imul(hash,31)+character.charCodeAt(0))>>>0,7);
     setWatchingParty(undefined);
@@ -966,7 +982,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     window.scrollTo({top:0});
   }
   const profileActions=<nav className="luma-profile-tools" aria-label="Accesos del perfil">
-      {!television&&supportsOfflineDownloads()&&<button type="button" aria-label="Descargas" title="Descargas" onClick={()=>setPanel("downloads")}><span className="profile-menu-label">Descargas</span><ArrowDownToLine size={20}/></button>}
+      {!television&&supportsOfflineDownloads()&&<button type="button" aria-label="Descargas" title="Descargas" onClick={()=>navigateHome("downloads")}><span className="profile-menu-label">Descargas</span><ArrowDownToLine size={20}/></button>}
       <button type="button" data-tv-initial aria-label="Ajustes" title="Ajustes" onClick={()=>setPanel("settings")}><span className="profile-menu-label">Ajustes</span><Settings2 size={20} aria-hidden="true"/></button>
       <button type="button" aria-label="Historial" title="Historial" onClick={()=>navigateHome("history")}><span className="profile-menu-label">Historial</span><History size={20} aria-hidden="true"/></button>
       <button type="button" aria-label="Cambiar de perfil" title="Cambiar de perfil" onClick={()=>setPanel("profiles")}><span className="profile-menu-label">Cambiar de perfil</span><UserRound size={20} aria-hidden="true"/></button>
@@ -996,7 +1012,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     return media.platform??(globalSearch?undefined:platform??undefined);
   }
   function detailProgress(media:Media){
-    return latestByTitle(progress.filter(record=>record.seconds>0&&mediaKey(record.media)===mediaKey(media)))[0];
+    return latestByTitle(progress.filter(record=>sameLibraryTitle(record.media,media)))[0];
   }
   function playDetail(media:Media){
     if(media.type!=="tv"||detailProgress(media))return resolve(media);
@@ -1029,7 +1045,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   const detailTheme=theme==="prisma"?"prisma":selected?.platform||platform||theme;
   const historyItems=useMemo(()=>recentHistory.filter(record=>titleMatches(record.media)&&
     (!onlyInProgress||!isFinished(record,record.media.type))),[recentHistory,onlyInProgress,term]);
-  const listItems=useMemo(()=>watchlist.filter(titleMatches),[watchlist,term]);
+  const listItems=useMemo(()=>uniqueLibraryTitles(watchlist,media=>media).filter(titleMatches),[watchlist,term]);
   function playHistory(record:Progress,restart=false){
     const [, , season,episode]=record.key.split(":");
     void resolve(record.media,record.season??(season?Number(season):undefined),
@@ -1095,7 +1111,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
         <button className="prisma-brand" aria-label="Volver al inicio de Luma" onClick={()=>navigateHome("home")}>
           <img src="/prisma-mark.svg" width={27} height={27} alt=""/><span>luma.</span>
         </button>}
-        <PrismaNavigation television={television} active={globalSearch||homeCategory?.fromSearch?"search":!platform&&!homeCategory?(homeTab==="tv"?"movie":homeTab):undefined}
+        <PrismaNavigation television={television} downloads={supportsOfflineDownloads()} active={globalSearch||homeCategory?.fromSearch?"search":!platform&&!homeCategory?(homeTab==="tv"?"movie":homeTab):undefined}
           onSelect={tab=>tab==="search"?focusHomeSearch():navigateHome(tab)}/>
         <div className="prisma-nav-tools">
           <button className="prisma-profile luma-inbox-button" title="Tu perfil" aria-label="Tu perfil"
@@ -1164,7 +1180,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
             )}
           </div>
         </>
-      ) : !platform&&homeTab==="live"?<Suspense fallback={<p className="luma-live-loading" role="status">Abriendo TV…</p>}>
+      ) : !platform&&homeTab==="downloads"?<main className="luma-downloads-page"><DownloadsPanel key={profile} profile={profile} onPlay={playDownload} fullPage/></main> : !platform&&homeTab==="live"?<Suspense fallback={<p className="luma-live-loading" role="status">Abriendo TV…</p>}>
         <LiveTV key={profile} providers={providers} playlist={iptv?.profile===profile?iptv.channels:[]} onPlaylist={channels=>setIptv({profile,channels})} onSettings={()=>{setSettingsTab("sources");setPanel("settings");}} onPlay={playLiveChannel} playbackOpen={!!playing?.media.live}/>
       </Suspense> : !platform&&homeTab==="messages"&&!television?<main className="luma-messages-page"><LumaGroups key={profile} profile={profile} onOpenProfile={openChatProfile} fullPage onClose={()=>navigateHome("community")} initial={groupInbox?.groups} openEpisode={async entry=>{const [,id,season,episode]=entry.key.split(":");try{const media:Media=await api(`detail/tv/${Number(id)}`);await resolve(media,Number(season),Number(episode));}catch(error){notify((error as Error).message);}}}/></main> : !platform&&(homeTab==="community"||homeTab==="profile")&&activeProfile?<Suspense fallback={null}><Community key={profile+homeTab+(communityPersonId??"")} initialPersonId={communityPersonId} profile={activeProfile} watchlist={watchlist}
         personal={homeTab==="profile"} socialDisabled={television} profileActions={homeTab==="profile"?profileActions:undefined}
@@ -1263,7 +1279,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
                 </div>
               </details>
               </div>
-            </>:homeTab==="list"?<WatchList key={profile} items={listItems} noteEntries={watchnotes?.profile===profile?watchnotes.entries:[]}
+            </>:homeTab==="list"?<WatchList key={profile} items={listItems} progress={recentHistory} noteEntries={watchnotes?.profile===profile?watchnotes.entries:[]}
                 query={collectionQuery} setQuery={setCollectionQuery} onOpen={open} onRemove={save} onSave={async entry=>{
                   await api("watchnote",{profile,...entry});
                   setWatchnotes(previous=>previous?.profile===profile?{profile,entries:[
@@ -1349,14 +1365,6 @@ function StudioContent({web=false}:{web?:boolean}={}) {
           </button>
         </div>
       )}
-      {panel==="downloads"&&<Modal title="Descargas" close={()=>setPanel(null)} wide><DownloadsPanel profile={profile} onPlay={async entry=>{
-        try{
-          const url=await offlinePlaybackUrl(entry.id);
-          setPanel(null);setSelected(null);setDetails(null);setPlayKey(entry.key);
-          const source:Source={id:entry.id,offlineId:entry.id,name:"Archivo descargado",provider:"Descargas",url,filename:entry.name,kind:"http",priority:100,...(url.startsWith("blob:")&&/\.mkv$/i.test(entry.name)?{webPlayback:"matroska" as const}:{})};
-          setPlaying({media:entry.media,sources:[source],key:entry.key,preferredSourceId:source.id});
-        }catch(error){notify((error as Error).message);}
-      }}/></Modal>}
       {panel === "profiles" && (
         <Modal title="Perfiles" className="social-modal social-profiles" close={()=>setPanel(null)} wide>
           <ProfilePicker profiles={profiles} active={profile} onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
@@ -1586,7 +1594,10 @@ function StudioContent({web=false}:{web?:boolean}={}) {
             mediaKey(record.media)===mediaKey(playing.media)):undefined}
           playKey={playing.key}
           resume={(()=>{if(activeParty?.playKey===playing.key)return Math.max(0,activeParty.seconds);
-            if(playing.startAt!==undefined)return playing.startAt;if(playing.restart)return 0;const record=progress.find(p=>p.key===playing.key);return record && !isFinished(record,playing.media.type) ? record.seconds : 0;})()}
+            if(playing.startAt!==undefined)return playing.startAt;if(playing.restart)return 0;
+            const [, ,season,episode]=playing.key.split(":");
+            const record=progress.find(p=>p.key===playing.key||sameLibraryTitle(p.media,playing.media)&&(playing.media.type==="movie"||episodePosition(p)?.season===Number(season)&&episodePosition(p)?.episode===Number(episode)));
+            return record && !isFinished(record,playing.media.type) ? record.seconds : 0;})()}
           onProgress={(record)=>setProgress(prev=>[record,...prev.filter(p=>p.key!==record.key)])}
           onClose={() => {
             resolveVersion.current++;

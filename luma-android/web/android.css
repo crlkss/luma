@@ -114,3 +114,5 @@
 
 
 @keyframes luma-hero-copy { from { opacity:.45; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+
+.luma-android:not(.luma-tv) .prisma-nav .prisma-nav-links:has(button[aria-label="Descargas"]){width:min(100% - 16px,390px);}

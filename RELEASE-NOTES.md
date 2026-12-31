@@ -1,3 +1,9 @@
+# Luma 1.0.56 · Android, Android TV, Windows y Web
+
+- Descargas tiene su propia sección en la navegación principal de los dispositivos compatibles.
+- Mi lista y Actividad muestran una ficha por título y el último episodio visto, conservando todo el progreso individual.
+- Continuar recupera el punto exacto incluso si el catálogo presenta identificadores alternativos.
+
 # Luma 1.0.55 · Android, Android TV, Windows y Web
 
 - Biblioteca de descargas por perfil con progreso, pausa, cancelación y reproducción local.

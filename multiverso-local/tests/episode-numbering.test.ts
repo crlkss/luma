@@ -112,7 +112,7 @@ test("Wano resolves an alternate addon ID and requires proof of the returned epi
   }finally{globalThis.fetch=originalFetch;}
 });
 
-import {latestByTitle} from "../lib/watch-progress";
+import {episodePosition,latestByTitle,uniqueLibraryTitles} from "../lib/watch-progress";
 import type {Progress} from "../lib/types";
 
 test("cross-platform resume follows actual playback time including Android fractional timestamps",()=>{
@@ -125,4 +125,17 @@ test("cross-platform resume follows actual playback time including Android fract
   const [latest]=latestByTitle(records);
   assert.equal(latest.key,"tv:42:1:5");
   assert.equal(latest.seconds,21.725);
+});
+
+
+test("profile activity and saved titles collapse episodes and preserve the latest exact position",()=>{
+  const series={id:21,type:"tv" as const,title:"Fixture",year:"2020",poster:"",backdrop:"",overview:"",rating:0,imdb:"tt0000021"};
+  const old={key:"tv:21:1:1",media:series,seconds:120,duration:1800,updatedAt:"2026-01-01T00:00:00Z"};
+  const recent={key:"tv:99:2:9",media:{...series,id:99,tmdbId:21},seconds:640,duration:1800,updatedAt:"2026-01-02T00:00:00Z"};
+  const other={...old,key:"tv:22:1:1",media:{...series,id:22,imdb:"tt0000022"}};
+  const activity=latestByTitle([old,other,recent]);
+  assert.equal(activity.length,2);
+  assert.equal(activity[0].seconds,640);
+  assert.deepEqual(episodePosition(activity[0]),{season:2,episode:9});
+  assert.equal(uniqueLibraryTitles([series,recent.media,other.media],media=>media).length,2);
 });

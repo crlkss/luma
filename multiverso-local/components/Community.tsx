@@ -7,6 +7,7 @@ import ProfileShowcase from "./ProfileShowcase";
 import {replyAsLumine} from "@/lib/luma/curator";
 import {communityMedia, communityRequest, type CommunityMedia, type CommunityPerson, type CommunityPost, type CommunityUser} from "@/lib/luma/community";
 import {findTitles} from "@/lib/luma/find-title";
+import {episodePosition,latestByTitle,latestPositionFor,uniqueLibraryTitles} from "@/lib/watch-progress";
 import type {Media, Profile, Progress} from "@/lib/types";
 
 const tabs = [{value:"activity",label:"Para ti"},{value:"following",label:"Siguiendo"}] as const;
@@ -234,21 +235,27 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
   const viewingPeople=Boolean(scope)||(tab==="people"&&!viewId);
   const writing=visible&&composerOpen&&(tab==="activity"||tab==="following")&&!viewId&&!replyPost;
   const ownCard=viewId===profile.id;
-  const savedChoices=watchlist.slice(0,24);
-  const recentChoices=progress.filter(record=>record.media.type==="movie"||(record.episode&&record.season!==undefined)).slice(0,15);
+  const savedTitles=uniqueLibraryTitles(watchlist,media=>media);
+  const recentTitles=latestByTitle(progress.filter(record=>record.media.type==="movie"||!!episodePosition(record)));
+  const savedChoices=savedTitles.slice(0,24);
+  const recentChoices=recentTitles.slice(0,15);
+  const savedCard=(media:Media):CommunityMedia=>{
+    const record=latestPositionFor(media,recentTitles);
+    return {...communityMedia(media),...(record?{id:record.media.id,imdb:record.media.imdb??media.imdb,metadataSource:record.media.metadataSource,...episodePosition(record)}:undefined)};
+  };
 
   const account=person??(ownCard?{
-    ...profile,followers:0,following:0,bio,watchlist:watchlist.map(communityMedia),isFollowing:false,
+    ...profile,followers:0,following:0,bio,watchlist:savedTitles.map(savedCard),isFollowing:false,
   }:undefined);
-  const shownList=ownCard?watchlist.map(communityMedia):account?.watchlist;
+  const shownList=ownCard?savedTitles.map(savedCard):account?.watchlist?uniqueLibraryTitles(account.watchlist,media=>media):undefined;
 
   return <main className={`community-page${personal?" luma-profile-page":""}${replyPost?" community-thread-page":""}`}>
     {personal&&ownCard&&!scope&&!replyPost&&<ProfileShowcase active={profile} profiles={[profile]} bannerOnly/>}
     {personal&&ownCard&&!canUse&&<section className="community-profile luma-personal-profile">
       <div className="community-profile-top"><ProfileAvatar profile={profile}/><div><h1>{profile.name}</h1>{profile.loginName&&<p>@{profile.loginName}</p>}</div></div>
       <details className="luma-profile-settings"><summary aria-label="Ajustes del perfil"><Settings size={20}/></summary><div className="luma-profile-settings-menu" onClick={event=>{if((event.target as Element).closest("button"))event.currentTarget.closest("details")?.removeAttribute("open");}}>{profileActions}</div></details>
-      <details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{watchlist.length}</small></summary>
-        {watchlist.length?<div>{watchlist.map(media=><MediaCard key={media.type+media.id} media={communityMedia(media)} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en tu lista.</p>}</details>
+      <details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{savedTitles.length}</small></summary>
+        {savedTitles.length?<div>{savedTitles.map(media=><MediaCard key={media.type+media.id} media={savedCard(media)} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en tu lista.</p>}</details>
     </section>}
     {!personal&&!replyPost&&<header className="community-heading">
       <div className="community-heading-title"><h1>Comunidad</h1><p>Lo que ves, compartido con tu gente.</p></div>
@@ -290,7 +297,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
         {account.bio&&<div className="community-profile-description">{account.bio}</div>}
         {ownCard&&<details className="luma-profile-settings"><summary aria-label="Ajustes del perfil" title="Ajustes"><Settings size={20}/></summary><div className="luma-profile-settings-menu" onClick={event=>{if((event.target as Element).closest("button"))event.currentTarget.closest("details")?.removeAttribute("open");}}>{profileActions}<button type="button" className="community-quiet-action" aria-label="Editar perfil y privacidad" title="Editar perfil y privacidad" onClick={()=>profileEditor.current?.showModal()}><span className="profile-menu-label">Editar perfil y privacidad</span><Pencil size={20} aria-hidden="true"/></button></div></details>}
         <nav className="community-profile-sections" aria-label="Secciones del perfil">{([['posts','Publicaciones'],['list','Mi lista'],...(ownCard?[['activity','Actividad']]:[])] as const).map(([id,label])=><button key={id} type="button" aria-current={profileSection===id?"page":undefined} onClick={()=>setProfileSection(id as typeof profileSection)}>{label}</button>)}</nav>
-        {profileSection==="activity"&&ownCard&&<div className="community-profile-grid">{recentChoices.map(record=><MediaCard key={record.key} media={{...communityMedia(record.media),season:record.season,episode:record.episode}} onOpen={onOpen}/>)}</div>}
+        {profileSection==="activity"&&ownCard&&<div className="community-profile-grid">{recentChoices.map(record=><MediaCard key={record.key} media={{...communityMedia(record.media),...episodePosition(record)}} onOpen={onOpen}/>)}</div>}
         {ownCard&&<dialog className="luma-profile-editor" ref={profileEditor} aria-labelledby="luma-profile-editor-title"
           onClose={()=>setEditingBio(false)}>
           <header><h2 id="luma-profile-editor-title">Perfil y privacidad</h2>
@@ -345,7 +352,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
           <label className="community-search"><Search size={17}/><input autoFocus type="search" value={titleQuery} placeholder="Buscar películas o series" aria-label="Buscar título para publicar" onChange={event=>setTitleQuery(event.target.value)}/></label>
           {titleQuery.trim().length>=2?<>{titleLoading&&<p role="status">Buscando…</p>}{titleResults.map(media=><AttachmentResult key={media.type+media.id} media={communityMedia(media)} onChoose={()=>attach(communityMedia(media))}/>)}{!titleLoading&&!titleResults.length&&<p>Sin resultados.</p>}</>:<>
           {!!recentChoices.length&&<><h3>Vistos recientemente</h3>{recentChoices.map(record=>{
-            const media={...communityMedia(record.media),season:record.season,episode:record.episode};
+            const media={...communityMedia(record.media),...episodePosition(record)};
             return <AttachmentResult key={record.key} media={media} onChoose={()=>attach(media,record.seconds)}/>;
           })}</>}
           {!!savedChoices.length&&<><h3>Mi lista</h3>{savedChoices.map(media=><AttachmentResult key={media.type+media.id} media={communityMedia(media)} onChoose={()=>attach(communityMedia(media))}/>)}</>}

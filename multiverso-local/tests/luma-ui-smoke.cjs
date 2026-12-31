@@ -120,6 +120,9 @@ async function main(){
  add("profiles","default",{id:"default",name:"Perfil de prueba",loginName:"perfil-prueba",color:"#607de5"});
  const media = {id:874,type:"tv",title:"Serie de prueba",overview:"Sinopsis de prueba",year:2024,rating:7,genres:[]};
  add("progress:default","tv:874:1:2",{key:"tv:874:1:2",season:1,episode:2,seconds:90,duration:1800,media,updatedAt:new Date().toISOString()});
+ add("progress:default","tv:874:1:1",{key:"tv:874:1:1",season:1,episode:1,seconds:1800,duration:1800,media,updatedAt:new Date(Date.now()-86400000).toISOString()});
+ add("watchlist:default","tv:874",media);
+ add("watchlist:default","tv:874:1:1",{...media,playbackEpisode:{season_number:1,episode_number:1,name:"Episodio antiguo",overview:""}});
  database.close();
  const web=path.join(root,"web");
  const app=spawn(path.join(root,"runtime","node.exe"),[path.join(web,"server.js")],{
@@ -233,6 +236,13 @@ async function main(){
   await eventually(()=>evaluate('!!document.querySelector("dialog[open] .library-content form")'));
   await eventually(()=>clickSelector('dialog[open][aria-label="Mi biblioteca"] header button[aria-label="Cerrar"]'));
   await eventually(()=>evaluate('!document.querySelector("dialog[open]")'));
+  await eventually(()=>clickSelector('.prisma-nav-links button[aria-label="Descargas"]'));
+  await eventually(()=>evaluate('document.querySelector(".luma-downloads-page h1")?.textContent==="Descargas"'));
+  await eventually(()=>clickSelector('.prisma-nav-links button[aria-label="Mi lista"]'));
+  const list=await eventually(()=>evaluate(`(()=>{const cards=[...document.querySelectorAll(".watchlist-card")];if(!cards.length)return null;return {count:cards.length,episode:cards[0].querySelector(".watchlist-meta")?.textContent};})()`));
+  assert.equal(list.count,1,"one saved card per series");
+  assert.ok(list.episode.includes("T1 · E2"),"the saved card shows the most recent episode");
+
   await evaluate(`(()=>{const surface=document.createElement("div");surface.id="luma-episode-layout-fixture";surface.className="cinema-player";surface.style.cssText="position:fixed;left:0;top:0;width:560px;height:340px;z-index:10000";surface.innerHTML='<div class="player-menu" style="position:relative;width:520px"><div class="episode-picker-row" data-expanded="false"><button class="episode-picker-item"><span class="episode-picker-number">3</span><span class="episode-picker-copy"><strong>Instinto Béthico</strong></span><progress class="episode-picker-progress" max="100" value="25"></progress><svg width="16" height="16"></svg></button><div class="episode-picker-preview"><div class="episode-picker-clip"><div class="episode-picker-detail"><span class="episode-picker-art"></span><div><p>Sinopsis de prueba.</p></div></div></div></div></div></div>';document.body.append(surface);})()`);
   const episodeMeasure=()=>evaluate(`(()=>{const row=document.querySelector("#luma-episode-layout-fixture .episode-picker-row"),bar=row.querySelector("progress"),title=row.querySelector("strong"),preview=row.querySelector(".episode-picker-preview"),art=row.querySelector(".episode-picker-art");const b=bar.getBoundingClientRect(),r=row.querySelector("button").getBoundingClientRect(),t=title.getBoundingClientRect();return {ratio:b.width/r.width,title:t.width/r.width,preview:preview.getBoundingClientRect().height,art:art.getBoundingClientRect().height};})()`);
   const collapsed=await episodeMeasure();

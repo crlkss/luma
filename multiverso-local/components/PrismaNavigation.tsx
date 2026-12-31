@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Film, Home, Search, Tv, UsersRound } from "lucide-react";
+import { ArrowDownToLine, Bookmark, Film, Home, Search, Tv, UsersRound } from "lucide-react";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
 const tabs = [
@@ -8,20 +8,23 @@ const tabs = [
   ["movie", "Catálogo", Film],
   ["live", "TV", Tv],
   ["list", "Mi lista", Bookmark],
+  ["downloads", "Descargas", ArrowDownToLine],
   ["community", "Comunidad", UsersRound],
   ["search", "Buscar", Search],
 ] as const;
 
 type Tab = (typeof tabs)[number][0];
 
-export default function PrismaNavigation({ active, onSelect, television = false }: {
+export default function PrismaNavigation({ active, onSelect, television = false, downloads = false }: {
   active?: string;
   onSelect: (tab: Tab) => void;
   television?: boolean;
+  downloads?: boolean;
 }) {
   const touchWeb=typeof document!=="undefined"&&document.documentElement.classList.contains("luma-web")&&matchMedia("(pointer: coarse), (max-width: 700px)").matches;
+  const visibleTabs=tabs.filter(([value])=>(value!=="downloads"||downloads&&!television)&&(!television||value!=="community"));
   if(television||touchWeb)return <nav className={"prisma-nav-links "+(television?"tv-nav-links":"touch-nav-links")} aria-label="Principal">
-    {tabs.filter(([value])=>!television||value!=="community").map(([value,label,Icon])=><button key={value} type="button" aria-label={label}
+    {visibleTabs.map(([value,label,Icon])=><button key={value} type="button" aria-label={label}
       aria-current={active===value?"page":undefined} onClick={()=>onSelect(value)}>
       <Icon aria-hidden="true"/><span className="prisma-nav-label">{label}</span>
     </button>)}
@@ -29,7 +32,7 @@ export default function PrismaNavigation({ active, onSelect, television = false 
 
   return (
     <LiquidSwitch as="nav" className="prisma-nav-links" label="Principal" value={active}
-      options={tabs.map(([value, label, Icon])=>({value, label, icon:<Icon size={17} aria-hidden="true" />}))}
+      options={visibleTabs.map(([value, label, Icon])=>({value, label, icon:<Icon size={17} aria-hidden="true" />}))}
       onChange={onSelect}/>
   );
 }

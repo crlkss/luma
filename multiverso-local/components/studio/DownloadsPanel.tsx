@@ -3,11 +3,12 @@ import {ArrowDownToLine,Pause,Play,Trash2,X} from "lucide-react";
 import {Artwork} from "../Primitives";
 import {listOfflineDownloads,offlineAction,type DownloadEntry} from "./offline-client";
 const bytes=(value:number)=>value>=1e9?`${(value/1e9).toFixed(1)} GB`:`${(value/1e6).toFixed(1)} MB`;
-export default function DownloadsPanel({profile,onPlay}:{profile:string;onPlay:(entry:DownloadEntry)=>void}){
+export default function DownloadsPanel({profile,onPlay,fullPage=false}:{profile:string;fullPage?:boolean;onPlay:(entry:DownloadEntry)=>void}){
   const [items,setItems]=useState<DownloadEntry[]>([]);const [error,setError]=useState("");
   useEffect(()=>{let active=true;let timer:ReturnType<typeof setTimeout>;async function poll(){try{const rows=await listOfflineDownloads(profile);if(active)setItems(rows.sort((a,b)=>b.createdAt-a.createdAt));}catch{if(active)setError("No se pudieron consultar las descargas.");}finally{if(active)timer=setTimeout(poll,1250);}}void poll();return()=>{active=false;clearTimeout(timer);};},[profile]);
   async function action(id:string,command:"pause"|"resume"|"cancel"|"remove"){try{setError("");setItems(await offlineAction(profile,id,command));}catch(e){setError((e as Error).message);}}
-  return <div className="offline-library">
+  return <div className={`offline-library${fullPage?" offline-library-page":""}`}>
+    {fullPage&&<header className="offline-library-heading"><h1>Descargas</h1>{items.length>0&&<span>{items.filter(item=>item.state==="ready").length} disponibles · {bytes(items.reduce((sum,item)=>sum+item.received,0))}</span>}</header>}
     {error&&<p role="alert">{error}</p>}
     {!items.length&&<div className="offline-empty"><ArrowDownToLine size={36}/><h3>Tus descargas</h3><p>Descarga una película o episodio desde su ficha para verlo sin conexión.</p></div>}
     {items.map(item=><article key={item.id} className="offline-item">

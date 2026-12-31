@@ -1,8 +1,9 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {Bookmark,ChevronRight,Pencil,Search,Star,X} from "lucide-react";
-import {mediaKey,type Media,type WatchNote} from "@/lib/types";
+import {mediaKey,type Media,type WatchNote,type Progress} from "@/lib/types";
 import {Artwork} from "./Primitives";
+import {episodePosition,latestPositionFor} from "@/lib/watch-progress";
 
 function RatingStars({value,editable=false,onChange,disabled=false}:{
  value:number|null;editable?:boolean;onChange?:(value:number|null)=>void;disabled?:boolean;
@@ -35,8 +36,8 @@ function RatingStars({value,editable=false,onChange,disabled=false}:{
  </span>;
 }
 
-export default function WatchList({items,noteEntries,query,setQuery,onOpen,onRemove,onSave}:{
- items:Media[];noteEntries:WatchNote[];query:string;setQuery:(value:string)=>void;
+export default function WatchList({items,progress,noteEntries,query,setQuery,onOpen,onRemove,onSave}:{
+ items:Media[];progress:Progress[];noteEntries:WatchNote[];query:string;setQuery:(value:string)=>void;
  onOpen:(media:Media)=>void;onRemove:(media:Media)=>Promise<unknown>;onSave:(entry:WatchNote)=>Promise<void>;
 }){
  const notes=new Map(noteEntries.map(entry=>[entry.key,entry]));
@@ -74,6 +75,7 @@ export default function WatchList({items,noteEntries,query,setQuery,onOpen,onRem
   </header>
   {items.length?<ul className="watchlist-grid">{items.map((media,index)=>{
    const entry=notes.get(mediaKey(media));
+   const record=latestPositionFor(media,progress),position=record?episodePosition(record):undefined;
    return <li className="watchlist-card" key={mediaKey(media)} style={{animationDelay:`${Math.min(index,8)*25}ms`}}>
     <button className="watchlist-art" onClick={()=>onOpen(media)} aria-label={`Abrir ${media.title}`}>
      <Artwork src={media.poster||media.backdrop}/>
@@ -82,7 +84,7 @@ export default function WatchList({items,noteEntries,query,setQuery,onOpen,onRem
     <div className="watchlist-copy">
      <button className="watchlist-title" onClick={()=>onOpen(media)} title={media.title}>{media.title}</button>
      <div className="watchlist-meta">
-      <span>{[media.type==="tv"?"Serie":"Película",media.year].filter(Boolean).join(" · ")}</span>
+      <span>{[position?`T${position.season} · E${position.episode}`:media.type==="tv"?"Serie":"Película",media.year].filter(Boolean).join(" · ")}</span>
       {entry?.rating!=null&&<RatingStars value={entry.rating}/>}
      </div>
      <p className="watchlist-note">{entry?.note}</p>
