@@ -40,3 +40,10 @@ test("resolves direct sources without a gateway or synchronized profile",async()
   assert.equal(result.sources[0].url,"https://media.example.org/movie.mkv");
   assert.deepEqual(calls,["https://addon.example.org/stream/movie/tt0000001.json"]);
 });
+
+test("offline resolution preserves a debrid direct URL even when its torrent hash is present",async()=>{
+  const provider:WebProvider={id:"torbox-test",name:"TorBox",kind:"stremio",enabled:true,priority:5,url:"https://addon.example.org/manifest.json"};
+  const fetcher:typeof fetch=async()=>Response.json({streams:[{name:"1080p",infoHash:"a".repeat(40),url:"https://media.example.org/fixture.mkv"}]});
+  const result=await browserSources(fetcher).resolve({key:"movie:2",type:"movie",imdb:"tt0000001",purpose:"download"},new AbortController().signal,undefined,[provider]);
+  assert.equal(result.sources.length,1);assert.equal(result.sources[0].kind,"http");assert.equal(result.sources[0].url,"https://media.example.org/fixture.mkv");
+});
