@@ -19,6 +19,12 @@ public class DeviceSmokeTest {
             LumaUpdates.assetUrl("https://updates.example.com/tv",release));
     }
 
+    @Test public void armUpdatesSelectTheSmallerFirePackage() throws Exception {
+        var release=LumaUpdates.parse("{\"versionCode\":1000147,\"versionName\":\"1.0.54\",\"size\":92000000,\"fire\":{\"size\":46000000}}",1000146,true);
+        assertEquals(46000000L,release.size());
+        assertEquals("https://github.com/crlkss/luma/releases/download/v1.0.54/Luma-Fire-TV.apk",LumaUpdates.assetUrl("https://github.com/crlkss/luma/releases/latest/download",release));
+    }
+
     @Test public void catalogEncodesQueriesOnOlderAndroid() {
         assertEquals("Canci%C3%B3n%20%26%20%2B%20%2F%3F",Catalog.encode("Canción & + /?"));
         assertEquals("tt1748166",Catalog.encode("tt1748166"));

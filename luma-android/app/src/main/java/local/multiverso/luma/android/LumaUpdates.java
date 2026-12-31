@@ -99,7 +99,7 @@ final class LumaUpdates {
             try {
                 UpdateApk.clean(activity.getApplicationContext(),BuildConfig.VERSION_CODE);
                 String body = services.net.getFresh(BuildConfig.UPDATE_FEED_URL + "/luma-android.json", 7000);
-                release = parse(body, BuildConfig.VERSION_CODE);
+                release = parse(body, BuildConfig.VERSION_CODE, "arm".equals(OtaDelta.variant(new File(activity.getApplicationInfo().sourceDir))));
                 succeeded = true;
             } catch (Exception ignored) {
                 // A missing feed or an offline device should not interrupt Luma.
@@ -122,22 +122,27 @@ final class LumaUpdates {
         });
     }
 
-    static Release parse(String body, long installedVersion) throws Exception {
+    static Release parse(String body, long installedVersion) throws Exception {return parse(body,installedVersion,false);}
+
+    static Release parse(String body, long installedVersion,boolean arm) throws Exception {
         JSONObject json = new JSONObject(body);
         long code = json.getLong("versionCode");
         String name = json.getString("versionName");
         if (code <= installedVersion || code > 2100000000
                 || !name.matches("[0-9][a-zA-Z0-9.+-]{0,63}")) return null;
-        long size=json.optLong("size",0);
-        String hash=json.optString("sha256","");
-        if((json.has("size")&&(size<=0||size>UpdateApk.MAX_BYTES))||
-            (json.has("sha256")&&!hash.matches("[0-9a-fA-F]{64}")))return null;
+        JSONObject variant=arm?json.optJSONObject("fire"):null;
+        boolean fire=variant!=null;
+        JSONObject asset=fire?variant:json;
+        long size=asset.optLong("size",0);
+        String hash=asset.optString("sha256","");
+        if((asset.has("size")&&(size<=0||size>UpdateApk.MAX_BYTES))||
+            (asset.has("sha256")&&!hash.matches("[0-9a-fA-F]{64}")))return null;
         byte[] digest=null;
         if(!hash.isEmpty()){
             digest=new byte[32];
             for(int i=0;i<digest.length;i++)digest[i]=(byte)Integer.parseInt(hash.substring(i*2,i*2+2),16);
         }
-        return new Release(code,name,size,digest);
+        return new Release(code,name,size,digest,fire);
     }
 
     private void offer() {
@@ -156,9 +161,10 @@ final class LumaUpdates {
         var base=Net.https(feed);
         boolean githubLatest=base.host().equals("github.com")&&base.port()==443&&
             base.encodedPath().matches("/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/releases/latest/download");
-        if(!githubLatest)return feed+"/Luma-Android.apk";
+        String filename=release.fire?"Luma-Fire-TV.apk":"Luma-Android.apk";
+        if(!githubLatest)return feed+"/"+filename;
         return base.newBuilder().encodedPath(base.encodedPath().replace("/latest/download","/download"))
-            .addPathSegment("v"+release.name).addPathSegment("Luma-Android.apk").build().toString();
+            .addPathSegment("v"+release.name).addPathSegment(filename).build().toString();
     }
 
     private void download(Release release){
@@ -173,7 +179,7 @@ final class LumaUpdates {
         if(release.sha256()!=null&&release.size()>0){
             try{
                 String variant=OtaDelta.variant(new File(activity.getApplicationInfo().sourceDir));
-                String url=assetUrl(BuildConfig.UPDATE_FEED_URL,release).replace("Luma-Android.apk","luma-android-from-"+BuildConfig.VERSION_CODE+"-"+variant+".delta");
+                String url=assetUrl(BuildConfig.UPDATE_FEED_URL,release).replace(release.fire?"Luma-Fire-TV.apk":"Luma-Android.apk","luma-android-from-"+BuildConfig.VERSION_CODE+"-"+variant+".delta");
                 candidate=client.newCall(new Request.Builder().url(Net.https(url)).header("Accept-Encoding","identity").build());
             }catch(Exception ignored){}
         }
@@ -248,7 +254,7 @@ final class LumaUpdates {
         Release release=prepared.release;
         // Changing this permission can restart the app while settings is open.
         // Persist the trusted release and revalidate the cached APK after returning.
-        handoff().edit().putLong("code",release.code).putString("name",release.name).putLong("size",release.size)
+        handoff().edit().putLong("code",release.code).putString("name",release.name).putLong("size",release.size).putBoolean("fire",release.fire)
             .putString("sha256",release.sha256==null?"":Base64.encodeToString(release.sha256,Base64.NO_WRAP)).commit();
         Intent settings=new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.fromParts("package",activity.getPackageName(),null));
         try {
@@ -290,7 +296,7 @@ final class LumaUpdates {
         String hash=saved.getString("sha256","");
         try{
             return new Release(code,saved.getString("name",""),saved.getLong("size",0),
-                hash.isEmpty()?null:Base64.decode(hash,Base64.DEFAULT));
+                hash.isEmpty()?null:Base64.decode(hash,Base64.DEFAULT),saved.getBoolean("fire",false));
         }catch(IllegalArgumentException invalid){
             clearHandoff();
             return null;
@@ -326,6 +332,6 @@ final class LumaUpdates {
         Toast.makeText(activity,message,Toast.LENGTH_LONG).show();
     }
 
-    record Release(long code,String name,long size,byte[] sha256) {}
+    record Release(long code,String name,long size,byte[] sha256,boolean fire) {}
     private record Prepared(Release release,File apk) {}
 }

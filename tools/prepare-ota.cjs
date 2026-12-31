@@ -1,6 +1,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
 const {reconstruct}=require('../multiverso-local/desktop/app/ota.cjs');
 const [previous,current]=process.argv.slice(2);
 if(!previous||!current)throw Error('Usage: node tools/prepare-ota.cjs previous-release-directory current-release-directory');
@@ -19,9 +20,14 @@ async function main(){
   const old=read(previous,'luma-desktop.json'),next=read(current,'luma-desktop.json');
   await build(path.join(previous,`luma-${old.version}-Instalador.exe`),path.join(current,`luma-${next.version}-Instalador.exe`),`luma-desktop-from-${old.version}.delta`,next);
   const oldAndroid=read(previous,'luma-android.json'),android=read(current,'luma-android.json');
-  // Android's existing public feed targets the universal, signed APK.
+  // A separate signed ABI-specific APK keeps Fire TV updates compact.
   const target=path.join(current,'Luma-Android.apk');
   await build(path.join(previous,'Luma-Android.apk'),target,`luma-android-from-${oldAndroid.versionCode}-universal.delta`,android);
-  await build(path.join(previous,'Luma-Fire-TV.apk'),target,`luma-android-from-${oldAndroid.versionCode}-arm.delta`,android);
+  const fire=path.join(current,'Luma-Fire-TV.apk');
+  if(fs.existsSync(fire)){
+    const bytes=fs.readFileSync(fire);android.fire={size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+    fs.writeFileSync(path.join(current,'luma-android.json'),JSON.stringify(android)+'\n');
+    await build(path.join(previous,'Luma-Fire-TV.apk'),fire,`luma-android-from-${oldAndroid.versionCode}-arm.delta`,android.fire);
+  }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
