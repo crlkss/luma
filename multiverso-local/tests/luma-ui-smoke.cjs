@@ -110,6 +110,8 @@ async function main(){
  const root=path.resolve(process.argv[2]), browser=process.argv[3], expected=process.argv[4]||"luma.";
  const social=process.argv.includes("--social");
  const release=process.argv.includes("--release");
+ const releaseManifest=JSON.parse(await fs.readFile(path.join(__dirname,"../lib/luma/generated/release-notes.json"),"utf8"));
+ const releaseVersion=releaseManifest.latest;
  const folder=await fs.mkdtemp(path.join(os.tmpdir(),"luma-ui-fixture-"));
  const p=await port(), debug=await port(), origin="http://127.0.0.1:"+p;
  const database=new DatabaseSync(path.join(folder,"multiverso.sqlite"));
@@ -148,7 +150,7 @@ async function main(){
   });
   const evaluate=async expression=>(await cdp("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true})).result.value;
   const mockRelease=()=>evaluate(`(()=>{
-    window.multiversoDesktop={releaseInfo:async()=>({version:"1.0.0-rc.74.14",updatedAt:"2026-12-02T12:00:00Z"})};
+    window.multiversoDesktop={releaseInfo:async()=>({version:${JSON.stringify(releaseVersion)},updatedAt:"2026-12-02T12:00:00Z"})};
     window.releaseSoundCount=0;
     window.addEventListener("luma:release-sound",()=>window.releaseSoundCount++);
    })()`);
@@ -159,9 +161,15 @@ async function main(){
   }
   await evaluate(`document.querySelector('.profile-enter').click()`);
   await eventually(()=>evaluate(`document.querySelector('.prisma-brand span')?.textContent===${JSON.stringify(expected)}`));
+  if(!release){
+    await eventually(()=>evaluate("document.querySelector('.luma-release-notice')?.open"));
+    await evaluate("document.querySelector('.luma-release-notice button').click()");
+    await eventually(()=>evaluate("!document.querySelector('.luma-release-notice')"));
+  }
   if(release){
    await eventually(()=>evaluate("document.querySelector('.luma-release-notice')?.open"));
-   assert.equal(await evaluate("document.querySelectorAll('.luma-release-notice li').length"),3);
+   assert.equal(await evaluate("document.querySelectorAll('.luma-release-notice li').length"),releaseManifest.versions[releaseVersion].length);
+   assert.ok(await evaluate(`document.querySelector('.luma-release-notice').textContent.includes(${JSON.stringify(releaseManifest.versions[releaseVersion][0])})`));
    assert.equal(await evaluate("window.releaseSoundCount"),1);
    for(const [width,height] of [[1280,800],[393,765]]){
     await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
@@ -171,7 +179,7 @@ async function main(){
     })()`));
    }
    await evaluate("document.querySelector('.luma-release-notice button').click()");
-   assert.equal(await evaluate("localStorage.getItem('luma:seen-release')"),"1.0.0-rc.74.14");
+   assert.equal(await evaluate("localStorage.getItem('luma:seen-release')"),releaseVersion);
    await eventually(()=>evaluate("!document.querySelector('.luma-release-notice')"));
    await cdp("Page.navigate",{url:address+"/?release-reload=1"});
    await eventually(()=>evaluate("location.search.includes('release-reload=1') && !!document.querySelector('.profile-enter')"));
@@ -222,6 +230,13 @@ async function main(){
   await eventually(()=>evaluate('!!document.querySelector("dialog[open] .library-content form")'));
   await eventually(()=>clickSelector('dialog[open][aria-label="Mi biblioteca"] header button[aria-label="Cerrar"]'));
   await eventually(()=>evaluate('!document.querySelector("dialog[open]")'));
+  await evaluate(`(()=>{const surface=document.createElement("div");surface.id="luma-episode-layout-fixture";surface.className="cinema-player";surface.style.cssText="position:fixed;left:0;top:0;width:560px;height:340px;z-index:10000";surface.innerHTML='<div class="player-menu" style="position:relative;width:520px"><div class="episode-picker-row" data-expanded="false"><button class="episode-picker-item"><span class="episode-picker-number">3</span><span class="episode-picker-copy"><strong>Instinto Béthico</strong></span><progress class="episode-picker-progress" max="100" value="25"></progress><svg width="16" height="16"></svg></button><div class="episode-picker-preview"><div class="episode-picker-clip"><div class="episode-picker-detail"><span class="episode-picker-art"></span><div><p>Sinopsis de prueba.</p></div></div></div></div></div></div>';document.body.append(surface);})()`);
+  const episodeMeasure=()=>evaluate(`(()=>{const row=document.querySelector("#luma-episode-layout-fixture .episode-picker-row"),bar=row.querySelector("progress"),title=row.querySelector("strong"),preview=row.querySelector(".episode-picker-preview"),art=row.querySelector(".episode-picker-art");const b=bar.getBoundingClientRect(),r=row.querySelector("button").getBoundingClientRect(),t=title.getBoundingClientRect();return {ratio:b.width/r.width,title:t.width/r.width,preview:preview.getBoundingClientRect().height,art:art.getBoundingClientRect().height};})()`);
+  const collapsed=await episodeMeasure();
+  assert.ok(collapsed.ratio>.17&&collapsed.ratio<.23&&collapsed.title>.55&&collapsed.preview<2,"collapsed episode geometry");
+  await evaluate('document.querySelector("#luma-episode-layout-fixture .episode-picker-row").dataset.expanded="true"');
+  await eventually(async()=>{const expanded=await episodeMeasure();return expanded.ratio>.9&&expanded.preview>30&&expanded.art>30;});
+  await evaluate('document.querySelector("#luma-episode-layout-fixture").remove()');
   await cdp("Emulation.setDeviceMetricsOverride",{width:960,height:600,deviceScaleFactor:1,mobile:false});
   await evaluate('document.documentElement.classList.add("luma-tv")');
   await eventually(()=>clickSelector('nav button[aria-label="Buscar"]'));
@@ -245,3 +260,4 @@ async function main(){
  }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
+
