@@ -195,7 +195,8 @@ final class MobileProviders {
         String tmdbLookup = addonTmdbId(key);
         boolean imdbAvailable = imdb.matches("tt[0-9]{7,10}");
         var tasks = new ArrayList<Callable<JSONArray>>();
-        if(app.plex.connected())tasks.add(()->app.plex.resolve(body));
+        boolean downloading="download".equals(body.optString("purpose"));
+        if(!downloading&&app.plex.connected())tasks.add(()->app.plex.resolve(body));
         JSONArray list=list();
         JSONArray found = new JSONArray();
         var ordered = new ArrayList<JSONObject>(list.length());
@@ -205,6 +206,7 @@ final class MobileProviders {
         for (JSONObject provider : ordered) {
             String address=provider.optString("url");
             if (!provider.optBoolean("enabled")) continue;
+            if(downloading){String name=provider.optString("name").toLowerCase(Locale.ROOT);if(name.matches(".*(?:nuve|primer\\s*latino).*")||!(name.contains("torrent")||name.contains("torbox")||name.contains("prowlarr")))continue;}
             if (LIBRARY_ID.equals(provider.optString("id"))) {
                 JSONArray editions=mediaLibrary.optJSONArray(key);
                 if(editions==null) {

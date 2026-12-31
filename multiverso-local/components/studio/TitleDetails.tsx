@@ -1,4 +1,4 @@
-import {Check,CheckCircle2,Link2,Play,Plus,Send,UsersRound} from "lucide-react";
+import {Check,CheckCircle2,Link2,Play,Plus,Send,UsersRound,EyeOff,Eye} from "lucide-react";
 import {episodeImage,mediaKey,type Episode,type Media,type Progress} from "@/lib/types";
 import {isFinished} from "@/lib/watch-progress";
 import {episodeHasAired} from "../episode-refresh";
@@ -8,6 +8,7 @@ import MenuSelect from "../MenuSelect";
 import {Artwork} from "../Primitives";
 import {DetailPreview} from "../PrismaPreview";
 import Modal from "./Modal";
+import DownloadPanel from "./DownloadPanel";
 import type {Theme} from "./SettingsModal";
 
 type Props={
@@ -19,6 +20,7 @@ type Props={
   close:()=>void;
   playback:{busy:boolean;hasProgress:boolean;play:()=>void;errors:string[];key:string;openSettings:()=>void};
   watchlist:{saved:boolean;toggle:()=>void};
+  recommendation?:{hidden:boolean;toggle:()=>void};
   room:{available:boolean;creating:boolean;picking:boolean;toggle:()=>void};
   episodeList:{
     items:Episode[];season:number;setSeason:(season:number)=>void;
@@ -29,7 +31,7 @@ type Props={
   };
 };
 
-export default function TitleDetails({details,theme,openingRect,television,showPreview,close,playback,watchlist,room,episodeList}:Props){
+export default function TitleDetails({details,theme,openingRect,television,showPreview,close,playback,watchlist,recommendation,room,episodeList}:Props){
   const episodes=episodeList.items;
 
   function toggleRoom(){
@@ -91,7 +93,12 @@ export default function TitleDetails({details,theme,openingRect,television,showP
               onClick={toggleRoom}>
               <UsersRound size={17}/> Ver juntos
             </button>}
+            {recommendation&&<button type="button" className="secondary detail-recommendation-action" aria-pressed={recommendation.hidden} onClick={recommendation.toggle}>
+              {recommendation.hidden?<Eye size={18}/>:<EyeOff size={18}/>}
+              {recommendation.hidden?"Volver a mostrar":"No me interesa"}
+            </button>}
           </div>
+          {!television&&<DownloadPanel key={mediaKey(details)+":"+episodeList.season} media={details} episodes={episodes} season={episodeList.season}/>}
           {(details.cast?.length || details.directors?.length) ? <details className="detail-credits"><summary>Reparto y equipo</summary>{details.cast?.length ? <p><strong>Reparto:</strong> {details.cast.join(", ")}</p> : null}{details.directors?.length ? <p><strong>Dirección:</strong> {details.directors.join(", ")}</p> : null}</details> : null}
           {details.type === "tv" && (
             <div className="episodes" id="party-episode-picker">

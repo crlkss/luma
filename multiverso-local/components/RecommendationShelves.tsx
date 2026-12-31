@@ -7,7 +7,7 @@ import {rankMexicanTitles,recommendationSignals,titleAliases} from "@/lib/luma/t
 import {relatedCandidates} from "@/lib/luma/related-candidates";
 import {semanticCandidates} from "@/lib/luma/semantic-recommendations";
 import {readTitleIndex} from "@/lib/luma/title-index";
-import {readHiddenRecommendations,hideRecommendation} from "@/lib/luma/recommendation-feedback";
+import {readHiddenRecommendations} from "@/lib/luma/recommendation-feedback";
 import {PosterShelf,PosterSkeleton} from "./PrismaCatalog";
 
 const empty:Media[]=[];
@@ -21,6 +21,7 @@ export default function RecommendationShelves({profile,progress,notes,watchlist,
   const [pool,setPool]=useState<{plan:string;items:Media[];semantic?:ReadonlyMap<string,number>;signals?:ReturnType<typeof recommendationSignals>;anchors?:ReturnType<typeof recommendationSignals>["positive"]}>({plan:"",items:[]});
   const anchor=useRef<HTMLDivElement>(null);
   const [hidden,setHidden]=useState(()=>readHiddenRecommendations(profile));
+  useEffect(()=>{const refresh=()=>setHidden(readHiddenRecommendations(profile));window.addEventListener("luma:recommendation-feedback",refresh);return()=>window.removeEventListener("luma:recommendation-feedback",refresh);},[profile]);
   const signature=JSON.stringify([
     progress.slice(0,650).map(row=>[row.key,Math.floor((Date.parse(row.updatedAt)||0)/86400000),row.seconds>=90, row.seconds>=120,
       row.duration>0?Math.floor(Math.min(1,row.seconds/row.duration)*10):0]),
@@ -109,6 +110,6 @@ export default function RecommendationShelves({profile,progress,notes,watchlist,
   },[rows,onPreview]);
   return <div ref={anchor} className="prisma-recommendations">
     {loading&&!rows.length&&<section className="prisma-shelf"><header><h2>Para ti</h2></header><PosterSkeleton rail/></section>}
-    {rows.map(row=><PosterShelf key={row.id} title={row.title} items={row.items} onOpen={onOpen} onHide={media=>setHidden(hideRecommendation(profile,media))}/>)}
+    {rows.map(row=><PosterShelf key={row.id} title={row.title} items={row.items} onOpen={onOpen}/>)}
   </div>;
 }

@@ -94,6 +94,24 @@ final class MobileApi {
         switch(route) {
             case "plex-library" -> {return app.plex.configure(body);}
             case "resolve" -> {return new JSONObject().put("done",true).put("sources",providers.resolve(body)).put("errors",new JSONArray());}
+            case "download-media" -> {
+                String raw=body.optString("url"),provider=body.optString("provider").toLowerCase(Locale.ROOT);
+                Uri uri=Uri.parse(raw);
+                if(provider.contains("nuve")||provider.matches(".*primer\\s*latino.*"))throw new IllegalArgumentException("Proveedor no permitido para descargar.");
+                if("magnet".equalsIgnoreCase(uri.getScheme())&&raw.startsWith("magnet:?xt=urn:btih:")){
+                    var intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try{context.startActivity(intent);}catch(android.content.ActivityNotFoundException e){throw new IllegalStateException("Instala un cliente Torrent para descargar el enlace.");}
+                }else{
+                    if(!"https".equalsIgnoreCase(uri.getScheme())||!provider.contains("torbox")||uri.getUserInfo()!=null)throw new IllegalArgumentException("Solo se permiten archivos HTTPS de TorBox.");
+                    String path=uri.getPath()==null?"":uri.getPath().toLowerCase(Locale.ROOT);
+                    if(path.endsWith(".m3u8")||path.endsWith(".mpd"))throw new IllegalArgumentException("Se necesita un archivo de vídeo directo.");
+                    String filename=body.optString("name","Luma-video").replaceAll("[^\\p{L}\\p{N} ._-]","_");
+                    var request=new android.app.DownloadManager.Request(uri).setTitle(filename).setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,filename);
+                    ((android.app.DownloadManager)context.getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
+                }
+                return ok();
+            }
             case "addon" -> {return providers.addon(body);}
             case "provider","provider-url","provider-toggle","provider-priority" -> providers.change(route,body);
             case "setup-guide" -> app.store.put("setup-guide","welcome",ok());

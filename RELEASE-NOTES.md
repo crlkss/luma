@@ -1,3 +1,10 @@
+# Luma 1.0.53 · Android, Android TV, Windows y Web
+
+- Comunidad y respuestas con mayor amplitud, acciones alineadas y contadores estables al dar Me gusta.
+- Chats con compositor compacto, mensajes más legibles y respuestas integradas.
+- No me interesa disponible en la ficha de cada título, con opción de revertir.
+- Preparación de descargas por episodio y temporada, filtradas a Torrent y TorBox. Los torrents se entregan al cliente instalado y los archivos directos al gestor de descargas.
+
 # Luma 1.0.52 · Android, Android TV, Windows y Web
 
 - Novedades vinculadas a la versión instalada y generadas desde el historial de cambios.

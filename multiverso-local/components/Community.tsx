@@ -55,7 +55,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
   const [botReplies,setBotReplies]=useState<CommunityPost[]>([]);
   const [lumineStatus,setLumineStatus]=useState("");
   const [replyPost,setReplyPost]=useState<CommunityPost>();
-  const threadReturn=useRef<{posts:CommunityPost[];botReplies:CommunityPost[];more:boolean}|undefined>(undefined);
+  const threadReturn=useRef<{posts:CommunityPost[];botReplies:CommunityPost[];more:boolean;scroll:number}|undefined>(undefined);
   const [cursor,setCursor]=useState<string>();
   const [hasMore,setHasMore]=useState(false);
   const [revision,refresh]=useState(0);
@@ -189,7 +189,8 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
     setSceneTime(seconds===undefined?"":timeLabel(Math.min(99999,Math.floor(seconds))));
   }
   function showThread(post:CommunityPost){
-    threadReturn.current={posts,botReplies,more:hasMore};setReplyPost(post);setReplyBody("");setCursor(undefined);setHasMore(false);setError("");setPosts([]);
+    threadReturn.current={posts,botReplies,more:hasMore,scroll:window.scrollY};
+    window.scrollTo({top:0,behavior:"instant"});setReplyPost(post);setReplyBody("");setCursor(undefined);setHasMore(false);setError("");setPosts([]);
   }
   function updatePost(post:CommunityPost,operation:"like"|"unlike"|"remove"){
     if(operation==="remove"){
@@ -222,10 +223,10 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
       <p>{post.text}</p>
       {post.media&&<MediaCard media={post.media} onOpen={onOpen} feature/>}
       {<footer>
-        <button type="button" className="community-icon" aria-label={post.liked?"Quitar Me gusta":"Me gusta"} aria-pressed={post.liked}
-          disabled={busy||!visible} onClick={()=>updatePost(post,post.liked?"unlike":"like")}><Heart size={19} fill={post.liked?"currentColor":"none"}/>{post.likes||""}</button>
+        <button type="button" className="community-icon" aria-label={`${post.liked?"Quitar Me gusta":"Me gusta"} · ${post.likes}`} aria-pressed={post.liked}
+          disabled={busy||!visible} onClick={()=>updatePost(post,post.liked?"unlike":"like")}><Heart size={20} fill={post.liked?"currentColor":"none"}/><span className="community-action-count" aria-hidden="true">{post.likes||""}</span></button>
         {!replyPost&&<button type="button" className="community-icon" aria-label={post.replies+" respuestas"}
-          onClick={()=>showThread(post)}><MessageCircle size={19}/>{post.replies||""}</button>}
+          onClick={()=>showThread(post)}><MessageCircle size={20}/><span className="community-action-count" aria-hidden="true">{post.replies||""}</span></button>}
       </footer>}
     </article>;
   }
@@ -241,7 +242,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
   }:undefined);
   const shownList=ownCard?watchlist.map(communityMedia):account?.watchlist;
 
-  return <main className={`community-page${personal?" luma-profile-page":""}`}>
+  return <main className={`community-page${personal?" luma-profile-page":""}${replyPost?" community-thread-page":""}`}>
     {personal&&ownCard&&!scope&&!replyPost&&<ProfileShowcase active={profile} profiles={[profile]} bannerOnly/>}
     {personal&&ownCard&&!canUse&&<section className="community-profile luma-personal-profile">
       <div className="community-profile-top"><ProfileAvatar profile={profile}/><div><h1>{profile.name}</h1>{profile.loginName&&<p>@{profile.loginName}</p>}</div></div>
@@ -249,7 +250,7 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
       <details className="community-list"><summary><Bookmark size={17}/> Mi lista <small>{watchlist.length}</small></summary>
         {watchlist.length?<div>{watchlist.map(media=><MediaCard key={media.type+media.id} media={communityMedia(media)} onOpen={onOpen}/>)}</div>:<p>Todavía no hay títulos en tu lista.</p>}</details>
     </section>}
-    {!personal&&<header className="community-heading">
+    {!personal&&!replyPost&&<header className="community-heading">
       <div className="community-heading-title"><h1>Comunidad</h1><p>Lo que ves, compartido con tu gente.</p></div>
       {canUse&&<div className="community-heading-actions">
         <button type="button" className="community-icon" aria-label="Buscar personas" onClick={()=>navigate("people")}><Search size={19}/></button>
@@ -273,9 +274,9 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
       </section>}
       {(replyPost||scope||(viewId&&!ownCard))&&<button type="button" className="community-button secondary community-back" onClick={()=>{
         if(scope){setScope(undefined);setQuery("");return;}
-        if(replyPost){const previous=threadReturn.current;setPosts(previous?.posts.map(post=>post.id===replyPost.id?replyPost:post)??[]);setBotReplies(previous?.botReplies??[]);setHasMore(previous?.more??false);setReplyPost(undefined);setCursor(undefined);return;}
+        if(replyPost){const previous=threadReturn.current;setPosts(previous?.posts.map(post=>post.id===replyPost.id?replyPost:post)??[]);setBotReplies(previous?.botReplies??[]);setHasMore(previous?.more??false);setReplyPost(undefined);setCursor(undefined);requestAnimationFrame(()=>window.scrollTo({top:previous?.scroll??0,behavior:"instant"}));return;}
         navigate(personal?"mine":"people");
-      }}><ArrowLeft size={18}/> Volver</button>}
+      }}><ArrowLeft size={18}/><span>Volver</span></button>}
       {viewId&&account&&!scope&&!replyPost&&<section className={`community-profile${personal&&ownCard?" luma-personal-profile":""}`}>
         <div className="community-profile-top">
           <ProfileAvatar profile={account}/><div><h1>{account.name}</h1>{account.loginName&&<p>@{account.loginName}</p>}</div>
@@ -355,9 +356,9 @@ export default function Community({profile,watchlist,progress,onProfiles,onOpen,
         </form>
       </div>}
       {replyPost&&<section className="community-thread">{renderPost(replyPost)}
-        {visible&&<form className="community-reply" onSubmit={event=>publish(event,true)}><ProfileAvatar profile={profile}/><textarea rows={1} aria-label="Escribe una respuesta" placeholder="Añade una respuesta"
+        {visible&&<form className="community-reply" onSubmit={event=>publish(event,true)}><ProfileAvatar profile={profile}/><div className="community-reply-field"><textarea rows={1} aria-label="Escribe una respuesta" placeholder="Añade una respuesta"
           value={replyBody} maxLength={600} onChange={event=>setReplyBody(event.target.value)}/>
-          <button className="community-button" aria-label="Enviar respuesta" disabled={busy||!replyBody.trim()}><Send size={18}/></button></form>}
+          <button className="community-button" aria-label="Enviar respuesta" disabled={busy||!replyBody.trim()}><Send size={18}/></button></div></form>}
       </section>}
       {!viewingPeople&&(!viewId||replyPost||profileSection==="posts")&&<section className="community-feed" aria-label={replyPost?"Respuestas":"Publicaciones"}>
 

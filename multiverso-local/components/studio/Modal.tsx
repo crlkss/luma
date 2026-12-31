@@ -37,6 +37,7 @@ export default function Modal({
     if(!el)return;
     const previousFocus=document.activeElement;
     el.showModal();
+    el.scrollTop=0;
     const initial=el.querySelector<HTMLButtonElement>("button[data-tv-initial]:enabled");
     if(initial){initial.focus({preventScroll:true});el.scrollTop=0;}
     const art=el.querySelector<HTMLElement>(".detail-art");

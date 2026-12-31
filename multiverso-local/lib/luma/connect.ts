@@ -7,4 +7,5 @@ export type ResolveRequest = ProviderLookup & {
   localOrigin?:string;
   maxQuality?:number;
   preferredLanguage?:string;
+  purpose?:"download";
 };

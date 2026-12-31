@@ -237,6 +237,11 @@ async function main(){
   await evaluate('document.querySelector("#luma-episode-layout-fixture .episode-picker-row").dataset.expanded="true"');
   await eventually(async()=>{const expanded=await episodeMeasure();return expanded.ratio>.9&&expanded.preview>30&&expanded.art>30;});
   await evaluate('document.querySelector("#luma-episode-layout-fixture").remove()');
+  for(const width of [390,1440]){
+    await cdp("Emulation.setDeviceMetricsOverride",{width,height:820,deviceScaleFactor:1,mobile:false});
+    const layout=await evaluate(`(()=>{const fixture=document.createElement("main");fixture.className="community-page community-thread-page";fixture.style.cssText="position:fixed;inset:0;z-index:10000";fixture.innerHTML='<button class="community-back">← <span>Volver</span></button><article class="community-post"><footer><button class="community-icon"><svg></svg><span class="community-action-count"></span></button><button class="community-icon"><svg></svg><span class="community-action-count">2</span></button></footer></article><article class="community-post community-response">Respuesta</article>';document.body.append(fixture);const buttons=fixture.querySelectorAll("footer button"),before=buttons[1].getBoundingClientRect().x;buttons[0].querySelector("span").textContent="1";const after=buttons[1].getBoundingClientRect().x,back=getComputedStyle(fixture.querySelector(".community-back")),response=getComputedStyle(fixture.querySelector(".community-response"));const result={shift:after-before,padding:parseFloat(back.paddingLeft),line:parseFloat(response.borderLeftWidth)};fixture.remove();return result;})()`);
+    assert.deepEqual(layout,{shift:0,padding:15,line:0},"community reply geometry and stable action position");
+  }
   await cdp("Emulation.setDeviceMetricsOverride",{width:960,height:600,deviceScaleFactor:1,mobile:false});
   await evaluate('document.documentElement.classList.add("luma-tv")');
   await eventually(()=>clickSelector('nav button[aria-label="Buscar"]'));

@@ -3,6 +3,7 @@ let latestPlayerState={};
 ipcRenderer.on('player:state',(_,state)=>{if(state&&typeof state==='object')latestPlayerState=state;});
 contextBridge.exposeInMainWorld('multiversoDesktop',Object.freeze({
  releaseInfo:()=>ipcRenderer.invoke('luma:release-info'),
+ downloadMedia:(request)=>ipcRenderer.invoke("luma:download-media",request),
  updateStatus:()=>ipcRenderer.invoke('luma:update-status'),
  checkForUpdate:()=>ipcRenderer.invoke('luma:check-for-update'),
  installUpdate:()=>ipcRenderer.invoke('luma:install-update'),

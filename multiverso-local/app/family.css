@@ -500,3 +500,35 @@ dialog.modal.social-modal :is(input,select,textarea):focus-visible { border-colo
 .luma-chat .luma-chat-message .luma-chat-bubble p {color:inherit!important;}
 .luma-conversation-header .luma-conversation-person {display:flex;align-items:center;gap:10px;min-width:0;flex:1;background:transparent;border:0;padding:0;text-align:left;color:inherit;}
 .luma-chat-author .luma-chat-author-name {width:auto;height:auto;padding:0;background:transparent;border:0;color:inherit;font-size:inherit;font-weight:600;}
+
+/* Messaging has a single flexible scroll region and one integrated composer. */
+.luma-messages-page .luma-chat,.social-modal .luma-chat {display:flex;flex-direction:column;min-height:0;gap:0;}
+.luma-messages-page:not(:has(.luma-chat)) .luma-groups {min-height:0;}
+.luma-messages-page .luma-chat-log,.social-modal .luma-chat-log {flex:1;min-height:0;max-height:none;gap:12px;padding:12px 8px 16px;overscroll-behavior:contain;scrollbar-width:thin;}
+.social-modal:has(.luma-chat) {width:min(780px,calc(100% - 24px));}
+.social-modal .luma-chat-log {height:clamp(340px,58dvh,650px);}
+.luma-chat .luma-chat-message {max-width:min(85%,560px);gap:3px;}
+.luma-chat .luma-chat-bubble {padding:10px 13px;border-radius:17px;font-size:15px;line-height:1.45;}
+.luma-chat .luma-chat-author {padding-inline:3px;font-size:12px!important;gap:4px;}
+.luma-chat .luma-chat-controls {display:flex;flex-direction:column;gap:4px;background:transparent;padding:3px 0 0;min-width:0;}
+.luma-chat-controls .luma-chat-composer {display:flex;align-items:center;gap:3px;padding:4px 5px 4px 12px;border:1px solid #ffffff20;border-radius:24px;background:#1c1c20;box-sizing:border-box;}
+.luma-chat-controls .luma-chat-composer input {flex:1;min-width:0;min-height:39px;padding:5px 1px;background:transparent;border:0;border-radius:0;outline:none;box-shadow:none;}
+.luma-chat-controls .luma-chat-composer:focus-within {border-color:#ffffff55;}
+.luma-chat-controls .luma-chat-composer button {background:transparent;display:grid;place-items:center;flex:none;min-width:36px;width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;border:0;color:#ebebee;}
+.luma-chat-controls .luma-chat-composer button[type=submit] {min-width:36px;width:36px;background:#eee;color:#171719;}
+.luma-chat-controls .luma-chat-context {display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px 3px;color:#aaa;justify-content:flex-start;border-radius:10px;}
+.luma-chat-controls .luma-chat-context > span {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.luma-chat-controls .luma-chat-context strong,.luma-chat-controls .luma-chat-context small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:1.35;}
+.luma-chat-controls .luma-chat-context strong{color:#f0f0f2;}
+.luma-chat-controls .luma-chat-context > button {display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;background:transparent;border-radius:50%;flex:none;color:#bbb;}
+.luma-chat-controls .luma-chat-latest {position:relative;align-self:center;margin-bottom:3px;}
+@media(max-width:760px),(pointer:coarse){
+ .luma-messages-page {padding:6px max(12px,env(safe-area-inset-right)) 4px max(12px,env(safe-area-inset-left));}
+ .luma-messages-page .luma-chat-log {padding:12px 3px 14px;}
+ .luma-messages-page .luma-chat-controls {background:transparent;padding:0;gap:3px;}
+ .luma-messages-page .luma-chat-controls .luma-chat-composer {gap:2px;}
+ .luma-messages-page .luma-chat-controls .luma-chat-composer button {min-width:36px;padding:0;}
+ .luma-messages-page .luma-chat-message {max-width:88%;}
+}
+
+@media(min-width:761px) and (pointer:fine){.luma-messages-page{max-width:900px;}.luma-messages-page .luma-chat-log{height:clamp(320px,calc(100dvh - 235px),760px);}}

@@ -327,6 +327,5 @@ dialog.modal.prisma-settings-modal[open] { display: grid; }
 .prisma-select .prisma-select-options > button[role=option] > svg { flex:none; }
 
 .prisma-recommendations li { position:relative; }
-.prisma-recommendations .luma-recommendation-hide { position:absolute; top:8px; right:8px; z-index:3; display:grid; place-items:center; width:34px; height:34px; padding:0; border-radius:50%; background:#111c; color:#eee; border:1px solid #ffffff36; opacity:0; transition:opacity 140ms; }
-.prisma-recommendations li:hover .luma-recommendation-hide,.prisma-recommendations li:focus-within .luma-recommendation-hide { opacity:1; }
-@media(pointer:coarse){.prisma-recommendations .luma-recommendation-hide{opacity:.8;}}
+
+.detail-downloads{margin:12px 0 0;display:grid;gap:8px}.detail-download-toggle{justify-self:start;display:flex;align-items:center;gap:8px;min-height:44px}.detail-download-panel{display:grid;gap:10px;padding:12px;background:#19191b;border:1px solid #ffffff18;border-radius:16px}.detail-download-panel p{margin:0;font-size:13px;color:#b9b9bf}.detail-download-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.detail-download-panel select{min-width:0;max-width:100%;min-height:42px;background:#232326;color:#eee;border:1px solid #444;border-radius:12px;padding:8px}.detail-download-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 0;border-top:1px solid #ffffff13}.detail-download-row strong{flex:1 0 100%;}.detail-download-row small{color:#aaa}.detail-download-row button{display:flex;align-items:center;gap:5px;min-height:40px;font-size:12px;}

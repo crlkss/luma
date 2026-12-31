@@ -12,6 +12,7 @@ export type SourceRequest={
   episode?:number;
   maxQuality:number;
   preferredLanguage?:string;
+  purpose?:"download";
 };
 type SourceResult={sources:Source[];errors:{provider:string;message:string}[]};
 

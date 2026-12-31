@@ -134,8 +134,8 @@ export default function LumaChat({profile,messages,episode,onRemoveEpisode,onEpi
     </div>
     <div className="luma-chat-controls">
     {error&&<p role="alert">{error}</p>}
-    {reply&&<div className="luma-chat-context">Respondiendo a {reply.name}<button aria-label="Cancelar respuesta" onClick={()=>setReply(undefined)}><X size={15}/></button></div>}
-    {episode&&<div className="luma-chat-context">{episode.title} · {episode.name}<button aria-label="Quitar episodio" onClick={onRemoveEpisode}><X size={15}/></button></div>}
+    {reply&&<div className="luma-chat-context luma-chat-reply-context"><Reply size={16}/><span><strong>{reply.name}</strong><small>{readChatBody(reply.text).text||"Mensaje"}</small></span><button aria-label="Cancelar respuesta" onClick={()=>setReply(undefined)}><X size={15}/></button></div>}
+    {episode&&<div className="luma-chat-context"><span className="luma-chat-context-title">{episode.title} · {episode.name}</span><button aria-label="Quitar episodio" onClick={onRemoveEpisode}><X size={15}/></button></div>}
     {picker==="emoji"&&<LumaEmojiPicker select={emoji=>{
       const position=input.current?.selectionStart??text.length;
       const end=input.current?.selectionEnd??position;

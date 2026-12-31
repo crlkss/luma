@@ -1,3 +1,4 @@
+import {downloadProvider,downloadableSource} from "@/lib/luma/download-sources";
 import type {Media, ProviderConfig, Source} from "@/lib/types";
 import type {AddonResource,WebProvider} from "./stremio-settings";
 import {cinemetaImdb} from "@/lib/cinemeta-format";
@@ -123,7 +124,7 @@ export function browserSources(fetcher:typeof fetch) {
       name:data.name.trim().slice(0,80),addonResources:resources,addonTypes:stringList(data.types),
       addonPrefixes:stringList(data.idPrefixes),addonCatalogs:Array.isArray(data.catalogs)&&data.catalogs.length>0};
   }
-  async function addon(config:WebProvider,resource:string,type:string,id:string,signal:AbortSignal,extra?:Record<string,string>) {
+  async function addon(config:WebProvider,resource:string,type:string,id:string,signal:AbortSignal,extra?:Record<string,string>,download=false) {
     if(resource==="manifest")return (await request(manifestUrl(config.url),signal)).data;
     if(!["catalog","meta","stream","subtitles"].includes(resource)||!type||typeof id!=="string"||!id)
       throw Error("Recurso del complemento no válido.");
@@ -142,6 +143,10 @@ export function browserSources(fetcher:typeof fetch) {
     const sources=entries.flatMap((stream:any,index:number)=>{
       const description=[stream?.name,stream?.description||stream?.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim();
+      if(download&&typeof stream?.infoHash==="string"&&/^[a-f0-9]{40}$/i.test(stream.infoHash)){
+        const hash=stream.infoHash.toLowerCase();
+        return [{id:config.id+":"+index,name:description||config.name,url:"magnet:?xt=urn:btih:"+hash,kind:"torrent",infoHash:hash,fileIdx:stream.fileIdx,provider:config.name,providerId:config.id,priority:config.priority} satisfies Source];
+      }
       if(primer&&/\bactualiza tu plan para reproducir\b/i.test(description)){
         planNotices++;
         return [];
@@ -194,7 +199,7 @@ export function browserSources(fetcher:typeof fetch) {
       "El complemento devolvió enlaces externos o fuentes para un reproductor nativo.":"";
     return {sources,message,externalOnly:entries.some((entry:any)=>!!entry?.externalUrl)&&!sources.length};
   }
-  async function resolve(query:{key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
+  async function resolve(query:{purpose?:"download";key:string;imdb?:string;tmdbId?:number;type:Media["type"];season?:number;episode?:number;maxQuality?:number;preferredLanguage?:string},
     signal:AbortSignal,session?:MediaSession,providers:WebProvider[]=[],onEarly?:(sources:Source[])=>void) {
     const catalogId=Number(query.key.split(":")[1]);
     const tmdbId=query.tmdbId??catalogId;
@@ -206,14 +211,14 @@ export function browserSources(fetcher:typeof fetch) {
     const results:Source[]=[];
     const errors:{provider:string;message:string}[]=[];
     const seen=new Set<string>();
-    await Promise.all(providers.filter(provider=>provider.enabled&&provider.kind==="stremio"&&provider.url).map(async provider=>{
+    await Promise.all(providers.filter(provider=>provider.enabled&&provider.kind==="stremio"&&provider.url&&(query.purpose!=="download"||downloadProvider(provider))).map(async provider=>{
       try{
         for(const id of ids){
           const type=addonType(provider,id,types);
           if(!type)continue;
-          const reply=await addon(provider,"stream",type,id,signal);
+          const reply=await addon(provider,"stream",type,id,signal,undefined,query.purpose==="download");
           if(reply.sources.length){
-            for(const source of reply.sources as Source[]){if(!seen.has(source.url)){seen.add(source.url);results.push(source);}}
+            for(const source of reply.sources as Source[]){if(query.purpose==="download"&&!downloadableSource(source))continue;if(!seen.has(source.url)){seen.add(source.url);results.push(source);}}
             onEarly?.([...results].sort((a,b)=>b.priority-a.priority));
             return;
           }

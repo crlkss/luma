@@ -1,7 +1,13 @@
 {
-  "latest": "1.0.52",
-  "updatedAt": "2026-12-30T23:38:15.055Z",
+  "latest": "1.0.53",
+  "updatedAt": "2026-12-31T08:31:25.453Z",
   "versions": {
+    "1.0.53": [
+      "Comunidad y respuestas con mayor amplitud, acciones alineadas y contadores estables al dar Me gusta.",
+      "Chats con compositor compacto, mensajes más legibles y respuestas integradas.",
+      "No me interesa disponible en la ficha de cada título, con opción de revertir.",
+      "Preparación de descargas por episodio y temporada, filtradas a Torrent y TorBox. Los torrents se entregan al cliente instalado y los archivos directos al gestor de descargas."
+    ],
     "1.0.52": [
       "Novedades vinculadas a la versión instalada y generadas desde el historial de cambios.",
       "Inicio más estable: las filas de recomendaciones ya no se sustituyen durante cada consulta o actualización de progreso.",

@@ -516,6 +516,17 @@ function waitFor(url,process,timeout=STARTUP_TIMEOUT,method='HEAD',headers,statu
 
 function trusted(event){if(event.sender!==win?.webContents||new URL(event.senderFrame.url).origin!==ORIGIN)throw new Error('Origen no permitido');}
 ipcMain.handle('luma:release-info',event=>{trusted(event);return releaseInfo;});
+ipcMain.handle("luma:download-media",async(event,request)=>{
+ trusted(event);
+ const url=new URL(String(request?.url||""));
+ if(url.protocol==="magnet:"&&/^magnet:\?xt=urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})(?:&|$)/i.test(url.href)){
+   await shell.openExternal(url.href);return {kind:"external"};
+ }
+ if(url.protocol!=="https:"||url.username||url.password||/nuve|primerlatino/i.test(url.hostname)||/\.(m3u8|mpd)$/i.test(url.pathname))throw new Error("Solo se admiten archivos HTTPS o enlaces magnet.");
+ if(!/torbox/i.test(String(request?.provider||""))||/nuve|primer\s*latino/i.test(String(request?.provider||"")))throw new Error("La descarga HTTPS debe proceder de TorBox.");
+ win.webContents.downloadURL(url.href);
+ return {kind:"download"};
+});
 ipcMain.handle('luma:update-status',event=>{trusted(event);return updater.status();});
 ipcMain.handle('luma:check-for-update',event=>{trusted(event);return updater.check();});
 ipcMain.handle('luma:install-update',event=>{trusted(event);return updater.install();});

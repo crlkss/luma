@@ -205,6 +205,7 @@ async function handle(req: NextRequest) {
               alternateTitles:z.array(z.string().max(300)).max(8).optional(),
               absolute:z.number().int().positive().optional(),
               preferredLanguage: z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,3})?$/i).optional(),
+                purpose:z.literal("download").optional(),
             })
             .parse(body);
         const operation={...query,operationId:diagnosticOperation(req),localOrigin:new URL(req.url).origin};

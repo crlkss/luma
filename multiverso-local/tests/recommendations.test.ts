@@ -110,3 +110,17 @@ test("Scary Movie recommendations retain Mexican audience and the horror-comedy 
   const picks=rankMexicanTitles([comedy,parasite,foreign,gem,sequel,ghosts],signals,{anchor:scary,limit:10});
   assert.deepEqual(picks.map(media=>media.id),[ghosts.id,sequel.id,gem.id]);
 });
+
+test("download source policy allows torrent and TorBox but excludes Nuve and Primer Latino",async()=>{
+  const {downloadableSource,downloadAddress,downloadProvider}=await import("../lib/luma/download-sources");
+  const hash="a".repeat(40);
+  const source={id:"one",name:"Authorized test",url:"magnet:?xt=urn:btih:"+hash,kind:"torrent" as const,provider:"Torrentio",priority:1};
+  assert.equal(downloadableSource(source),true);
+  assert.equal(downloadAddress(source),source.url);
+  assert.equal(downloadableSource({...source,provider:"Nuve Plus"}),false);
+  assert.equal(downloadableSource({...source,provider:"Primer Latino"}),false);
+  assert.equal(downloadProvider({name:"Nuve Plus",kind:"stremio"}),false);
+  assert.equal(downloadProvider({name:"TorBox · AIOStreams",kind:"stremio"}),true);
+  assert.equal(downloadableSource({...source,kind:"http",provider:"TorBox",url:"https://example.test/movie.mp4"}),true);
+  assert.equal(downloadableSource({...source,kind:"http",provider:"TorBox",url:"https://example.test/video.m3u8"}),false);
+});

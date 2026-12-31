@@ -1,3 +1,4 @@
+import {downloadProvider,downloadableSource} from "../luma/download-sources";
 import {getProviders} from "../default-providers";
 import {providerHealth} from "../db";
 import {ProviderHttpError} from "../security";
@@ -43,6 +44,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
   const result = () => {
     const start=performance.now();
     const sources=rankSources([...lists.values()].flat().filter(source=>{
+      if(q.purpose==="download"&&!downloadableSource(source))return false;
       if(q.type!=="tv"||q.season===undefined||q.episode===undefined)return true;
       const names=[source.name,source.filename||""];
       if(names.some(name=>conflictsWithSeries(name,Number(q.tmdbId??q.key.split(":")[1]),q.season)))return false;
@@ -60,7 +62,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
     }
     return {sources,errors:[...errors]};
   };
-  const enabled=(await getProviders()).filter(c=>c.enabled&&(c.id===libraryId||
+  const enabled=(await getProviders()).filter(c=>c.enabled&&(q.purpose!=="download"||downloadProvider(c))&&(c.id===libraryId||
     c.url&&(c.kind!=="direct"||c.mediaKey===q.key)));
   const searchTimes = health?.searchTimes();
   enabled.sort((a,b)=>b.priority-a.priority || (searchTimes?.get(a.id)??1500)-(searchTimes?.get(b.id)??1500));
@@ -129,7 +131,7 @@ export async function resolveSources(q: ResolveRequest, onPartial?: (result: {so
     }
   };
   const pool=createPool(6,name=>name==="local"?1:name==="nuvio"?2:3);
-  const origin=q.localOrigin;
+  const origin=q.purpose==="download"?undefined:q.localOrigin;
   const personal=origin?jellyfinSources(q,origin,signal).then(sources=>{
     if(!signal?.aborted&&sources.length){lists.set("jellyfin-library",sources);onPartial?.(result());}
   }).catch(()=>{

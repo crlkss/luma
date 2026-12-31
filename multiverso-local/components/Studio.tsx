@@ -1,4 +1,7 @@
 "use client";
+
+import {readHiddenRecommendations,hideRecommendation,restoreRecommendation} from "@/lib/luma/recommendation-feedback";
+import {titleAliases as recommendationAliases} from "@/lib/luma/taste-ranking";
 import {api,resolveFast,currentSources} from "./studio/client";
 import Modal from "./studio/Modal";
 import SettingsModal,{type SettingsTab,type Theme} from "./studio/SettingsModal";
@@ -1513,6 +1516,11 @@ function StudioContent({web=false}:{web?:boolean}={}) {
         playback={{busy,hasProgress:!!detailProgress(details),play:()=>void playDetail(details),errors:sourceErrors,key:playKey,
           openSettings:()=>{setSelected(null);setSettingsTab("sources");setPanel("settings");}}}
         watchlist={{saved:saved.has(mediaKey(selected)),toggle:()=>void save(selected)}}
+        recommendation={{hidden:recommendationAliases(details).some(alias=>readHiddenRecommendations(profile).has(alias)),toggle:()=>{
+          const hidden=recommendationAliases(details).some(alias=>readHiddenRecommendations(profile).has(alias));
+          if(hidden){restoreRecommendation(profile,details);notify("Título disponible en recomendaciones.");}
+          else {hideRecommendation(profile,details);notify("La recomendación se ha ocultado.");}
+        }}}
         room={{available:!!ownCloudProfile,creating:creatingParty,picking:partyDraft===mediaKey(details),
           toggle:()=>{
             if(details.type==="movie"){void makeParty(details);return;}
