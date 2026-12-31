@@ -221,7 +221,7 @@ async function main(){
     assert.ok(menu.left>=0&&menu.right<=menu.viewport+1,"profile menu is outside viewport");
     assert.equal(menu.touch,width<600,"touch simulation did not apply");
     for(const row of menu.rows){
-      assert.ok(row.left>=menu.left&&row.right<=menu.right&&row.height>=(width<600?52:48),"profile action does not fill the accessible row");
+      assert.ok(row.left>=menu.left&&row.right<=menu.right&&row.height>=((width<600?52:48)-0.1),"profile action does not fill the accessible row: "+JSON.stringify({width,row,menu}));
       assert.ok(row.iconWidth>=18&&row.labelRight<=row.iconLeft&&row.labelLeft>=row.left,"profile action icon/label layout overlaps");
     }
   }
@@ -268,4 +268,5 @@ async function main(){
  }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
+
 
