@@ -516,6 +516,34 @@ function waitFor(url,process,timeout=STARTUP_TIMEOUT,method='HEAD',headers,statu
 
 function trusted(event){if(event.sender!==win?.webContents||new URL(event.senderFrame.url).origin!==ORIGIN)throw new Error('Origen no permitido');}
 ipcMain.handle('luma:release-info',event=>{trusted(event);return releaseInfo;});
+const pendingMediaDownloads=new Set();
+const mediaDownloadPaths=new Set();
+function downloadMediaFile(contents,url,requestedName){
+ if(pendingMediaDownloads.has(url))throw Error("Ya se está preparando esta descarga.");
+ const folder=path.join(app.getPath('downloads'),'Luma');
+ fs.mkdirSync(folder,{recursive:true});
+ return new Promise((resolve,reject)=>{
+  const session=contents.session;
+  const cleanup=()=>{clearTimeout(timeout);session.removeListener('will-download',started);pendingMediaDownloads.delete(url);};
+  const timeout=setTimeout(()=>{cleanup();reject(Error('No se pudo iniciar la descarga.'));},30000);
+  function started(_event,item,source){
+   if(source!==contents||!item.getURLChain().includes(url))return;
+   cleanup();
+   const proposed=String(requestedName||item.getFilename()||'Luma.video').replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/^[. ]+|[. ]+$/g,'').slice(0,150)||'Luma.video';
+   const actualExtension=path.extname(item.getFilename());
+   const filename=proposed.endsWith('.video')&&/^\.(mkv|mp4|avi|webm|mov|m4v)$/i.test(actualExtension)?proposed.slice(0,-6)+actualExtension:proposed;
+   const extension=path.extname(filename),stem=filename.slice(0,filename.length-extension.length);
+   let destination=path.join(folder,filename),suffix=2;
+   while(fs.existsSync(destination)||mediaDownloadPaths.has(destination))destination=path.join(folder,`${stem} (${suffix++})${extension}`);
+   mediaDownloadPaths.add(destination);
+   item.setSavePath(destination);
+   item.once('done',()=>mediaDownloadPaths.delete(destination));
+   resolve({kind:'download'});
+  }
+  pendingMediaDownloads.add(url);session.on('will-download',started);
+  try{contents.downloadURL(url);}catch(error){cleanup();reject(error);}
+ });
+}
 ipcMain.handle("luma:download-media",async(event,request)=>{
  trusted(event);
  const url=new URL(String(request?.url||""));
@@ -524,8 +552,7 @@ ipcMain.handle("luma:download-media",async(event,request)=>{
  }
  if(url.protocol!=="https:"||url.username||url.password||/nuve|primerlatino/i.test(url.hostname)||/\.(m3u8|mpd)$/i.test(url.pathname))throw new Error("Solo se admiten archivos HTTPS o enlaces magnet.");
  if(!/torbox/i.test(String(request?.provider||""))||/nuve|primer\s*latino/i.test(String(request?.provider||"")))throw new Error("La descarga HTTPS debe proceder de TorBox.");
- win.webContents.downloadURL(url.href);
- return {kind:"download"};
+ return downloadMediaFile(win.webContents,url.href,request?.name);
 });
 ipcMain.handle('luma:update-status',event=>{trusted(event);return updater.status();});
 ipcMain.handle('luma:check-for-update',event=>{trusted(event);return updater.check();});
