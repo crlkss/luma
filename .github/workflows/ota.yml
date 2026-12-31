@@ -34,3 +34,5 @@ jobs:
           shopt -s nullglob
           patches=(ota/current/*.delta)
           if (( ${#patches[@]} )); then gh release upload "$CURRENT" "${patches[@]}" --clobber; fi
+
+          gh release upload "$CURRENT" ota/current/luma-android.json --clobber
