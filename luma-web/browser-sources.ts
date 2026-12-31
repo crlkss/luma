@@ -143,7 +143,7 @@ export function browserSources(fetcher:typeof fetch) {
     const sources=entries.flatMap((stream:any,index:number)=>{
       const description=[stream?.name,stream?.description||stream?.title].filter(item=>typeof item==="string"&&item.trim())
         .join(" · ").replace(/\s+/g," ").trim();
-      if(download&&typeof stream?.infoHash==="string"&&/^[a-f0-9]{40}$/i.test(stream.infoHash)){
+      if(download&&!stream?.url&&typeof stream?.infoHash==="string"&&/^[a-f0-9]{40}$/i.test(stream.infoHash)){
         const hash=stream.infoHash.toLowerCase();
         return [{id:config.id+":"+index,name:description||config.name,url:"magnet:?xt=urn:btih:"+hash,kind:"torrent",infoHash:hash,fileIdx:stream.fileIdx,provider:config.name,providerId:config.id,priority:config.priority} satisfies Source];
       }
@@ -165,7 +165,7 @@ export function browserSources(fetcher:typeof fetch) {
       const headers=stream?.behaviorHints?.proxyHeaders?.request;
       const requestHeaders=Object.entries(headers??{});
       const supportedHeaders=requestHeaders.every(([name,value])=>
-        ["accept","accept-language","authorization"].includes(name.toLowerCase())&&
+        (download?["accept","accept-language","authorization","user-agent","referer","origin"]:["accept","accept-language","authorization"]).includes(name.toLowerCase())&&
         typeof value==="string"&&value.length<=4096&&!/[\r\n\0]/.test(value));
       if(!supportedHeaders){requiresHeaders++;return [];}
       const webRequestHeaders=requestHeaders.length?Object.fromEntries(requestHeaders) as Record<string,string>:undefined;
@@ -181,7 +181,7 @@ export function browserSources(fetcher:typeof fetch) {
       const knownNative=/\.(mp4|m4v|mov)$/i.test(address.pathname)||/\.(mp4|m4v|mov)$/i.test(filename||"")||mime==="video/mp4";
       const webPlayback=format==="hls"||format==="dash"?undefined:matroska||mime==="video/x-matroska"||mime==="video/matroska"?"matroska":
         (webRequestHeaders||nuve&&!knownNative||primer&&!knownNative||multiAudio||!format&&!knownNative)?"probe-matroska":undefined;
-      if(stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
+      if(!download&&stream.behaviorHints?.notWebReady&&!format&&!webPlayback)return [];
       const edition=[name,filename,stream.resolution,stream.quality].filter(value=>typeof value==="string"||typeof value==="number").join(" ");
       const quality=Number(edition.match(/(?:^|[^\d])(480|720|1080|1440|2160)(?:p\d{0,2}\b|\b)/i)?.[1])||(/\b(?:4K|UHD)\b/i.test(edition)?2160:undefined);
       return [{id:`${config.id}:${index}`,name,url:address.href,kind:format||"http",provider:primer?"Primer Latino":config.name,
@@ -218,9 +218,9 @@ export function browserSources(fetcher:typeof fetch) {
           if(!type)continue;
           const reply=await addon(provider,"stream",type,id,signal,undefined,query.purpose==="download");
           if(reply.sources.length){
-            for(const source of reply.sources as Source[]){if(query.purpose==="download"&&!downloadableSource(source))continue;if(!seen.has(source.url)){seen.add(source.url);results.push(source);}}
-            onEarly?.([...results].sort((a,b)=>b.priority-a.priority));
-            return;
+            const eligible=(reply.sources as Source[]).filter(source=>query.purpose!=="download"||downloadableSource(source)&&source.kind==="http");
+            for(const source of eligible){if(!seen.has(source.url)){seen.add(source.url);results.push(source);}}
+            if(eligible.length){onEarly?.([...results].sort((a,b)=>b.priority-a.priority));return;}
           }
           if(reply.message)errors.push({provider:provider.name,message:reply.message});
         }

@@ -33,7 +33,7 @@ export async function resolveFast(body:SourceRequest,onSources:(sources:Source[]
  if(!response.ok)throw new Error("No se pudieron consultar las fuentes");
  const reader=response.body?.getReader();if(!reader)throw new Error("No se recibió respuesta");
  const decoder=new TextDecoder();let buffer="",result:SourceResult={sources:[],errors:[]};
- while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value,{stream:!done});const lines=buffer.split("\n");buffer=lines.pop()||"";for(const line of lines){if(!line.trim())continue;const update=JSON.parse(line);if(update.error)throw new Error(update.error);if(update.sources)update.sources=update.sources.map((source:Source)=>({...source,operationId}));result=update;if(update.sources?.length)onSources(update.sources);}if(done)break;}
+ while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value,{stream:!done});const lines=buffer.split("\n");buffer=lines.pop()||"";if(done&&buffer.trim())lines.push(buffer);for(const line of lines){if(!line.trim())continue;const update=JSON.parse(line);if(update.error)throw new Error(update.error);if(update.sources)update.sources=update.sources.map((source:Source)=>({...source,operationId}));result=update;if(update.sources?.length)onSources(update.sources);}if(done)break;}
  return result;
 }
 export function currentSources(sources:Source[]){

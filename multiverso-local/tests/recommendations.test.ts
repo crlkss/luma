@@ -111,7 +111,7 @@ test("Scary Movie recommendations retain Mexican audience and the horror-comedy 
   assert.deepEqual(picks.map(media=>media.id),[ghosts.id,sequel.id,gem.id]);
 });
 
-test("download source policy allows torrent and TorBox but excludes Nuve and Primer Latino",async()=>{
+test("download source policy allows TorBox and Nuve Debrid and excludes streaming-only services",async()=>{
   const {downloadableSource,downloadAddress,downloadProvider,fastestDownload}=await import("../lib/luma/download-sources");
   const hash="a".repeat(40);
   const source={id:"one",name:"Authorized test",url:"magnet:?xt=urn:btih:"+hash,kind:"torrent" as const,provider:"Torrentio",priority:1};
@@ -120,6 +120,9 @@ test("download source policy allows torrent and TorBox but excludes Nuve and Pri
   assert.equal(downloadableSource({...source,provider:"Nuve Plus"}),false);
   assert.equal(downloadableSource({...source,provider:"Primer Latino"}),false);
   assert.equal(downloadProvider({name:"Nuve Plus",kind:"stremio"}),false);
+  assert.equal(downloadProvider({name:"Nuve Debrid",kind:"stremio"}),true);
+  assert.equal(downloadableSource({...source,kind:"http",provider:"Nuve Debrid",url:"https://example.test/movie.mkv"}),true);
+  assert.equal(downloadableSource({...source,kind:"http",provider:"Nuve Deluxe",url:"https://example.test/movie.mkv"}),false);
   assert.equal(downloadProvider({name:"TorBox · AIOStreams",kind:"stremio"}),true);
   assert.equal(downloadableSource({...source,kind:"http",provider:"TorBox",url:"https://example.test/movie.mp4"}),true);
   assert.equal(downloadableSource({...source,kind:"http",provider:"TorBox",url:"https://example.test/video.m3u8"}),false);

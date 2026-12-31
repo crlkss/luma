@@ -516,44 +516,10 @@ function waitFor(url,process,timeout=STARTUP_TIMEOUT,method='HEAD',headers,statu
 
 function trusted(event){if(event.sender!==win?.webContents||new URL(event.senderFrame.url).origin!==ORIGIN)throw new Error('Origen no permitido');}
 ipcMain.handle('luma:release-info',event=>{trusted(event);return releaseInfo;});
-const pendingMediaDownloads=new Set();
-const mediaDownloadPaths=new Set();
-function downloadMediaFile(contents,url,requestedName){
- if(pendingMediaDownloads.has(url))throw Error("Ya se está preparando esta descarga.");
- const folder=path.join(app.getPath('downloads'),'Luma');
- fs.mkdirSync(folder,{recursive:true});
- return new Promise((resolve,reject)=>{
-  const session=contents.session;
-  const cleanup=()=>{clearTimeout(timeout);session.removeListener('will-download',started);pendingMediaDownloads.delete(url);};
-  const timeout=setTimeout(()=>{cleanup();reject(Error('No se pudo iniciar la descarga.'));},30000);
-  function started(_event,item,source){
-   if(source!==contents||!item.getURLChain().includes(url))return;
-   cleanup();
-   const proposed=String(requestedName||item.getFilename()||'Luma.video').replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/^[. ]+|[. ]+$/g,'').slice(0,150)||'Luma.video';
-   const actualExtension=path.extname(item.getFilename());
-   const filename=proposed.endsWith('.video')&&/^\.(mkv|mp4|avi|webm|mov|m4v)$/i.test(actualExtension)?proposed.slice(0,-6)+actualExtension:proposed;
-   const extension=path.extname(filename),stem=filename.slice(0,filename.length-extension.length);
-   let destination=path.join(folder,filename),suffix=2;
-   while(fs.existsSync(destination)||mediaDownloadPaths.has(destination))destination=path.join(folder,`${stem} (${suffix++})${extension}`);
-   mediaDownloadPaths.add(destination);
-   item.setSavePath(destination);
-   item.once('done',()=>mediaDownloadPaths.delete(destination));
-   resolve({kind:'download'});
-  }
-  pendingMediaDownloads.add(url);session.on('will-download',started);
-  try{contents.downloadURL(url);}catch(error){cleanup();reject(error);}
- });
-}
-ipcMain.handle("luma:download-media",async(event,request)=>{
- trusted(event);
- const url=new URL(String(request?.url||""));
- if(url.protocol==="magnet:"&&/^magnet:\?xt=urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})(?:&|$)/i.test(url.href)){
-   await shell.openExternal(url.href);return {kind:"external"};
- }
- if(url.protocol!=="https:"||url.username||url.password||/nuve|primerlatino/i.test(url.hostname)||/\.(m3u8|mpd)$/i.test(url.pathname))throw new Error("Solo se admiten archivos HTTPS o enlaces magnet.");
- if(!/torbox/i.test(String(request?.provider||""))||/nuve|primer\s*latino/i.test(String(request?.provider||"")))throw new Error("La descarga HTTPS debe proceder de TorBox.");
- return downloadMediaFile(win.webContents,url.href,request?.name);
-});
+const offlineDownloads=require('./offline-downloads.cjs').createOfflineDownloads(path.join(DATA,'offline-downloads'));
+ipcMain.handle('luma:download-media',(event,request)=>{trusted(event);return offlineDownloads.start(win.webContents,request);});
+ipcMain.handle('luma:download-list',(event,profile)=>{trusted(event);return offlineDownloads.list(profile);});
+ipcMain.handle('luma:download-action',(event,request)=>{trusted(event);return offlineDownloads.action(request.profile,request.id,request.command);});
 ipcMain.handle('luma:update-status',event=>{trusted(event);return updater.status();});
 ipcMain.handle('luma:check-for-update',event=>{trusted(event);return updater.check();});
 ipcMain.handle('luma:install-update',event=>{trusted(event);return updater.install();});
@@ -708,7 +674,7 @@ async function play(payload){
  if(operations.size>80)operations.delete(operations.keys().next().value);
  logStreamSync("play-start",{generation,season:payload.season,episode:payload.episode,cause:payload.startupCause,infoHash:payload.source?.infoHash});currentState={generation,startupToken:payload.startupToken,fullscreen:win.isFullScreen(),pip:!!pipRestore,phase:'resolving',time:Number(payload.resume)||0,duration:0,tracks:[]};publish(currentState);
 
- let source=payload.source;if(!source||typeof source.url!=='string')throw new Error('Fuente inválida');let url;const torrentSubs=[];
+ let source=payload.source;if(!source||typeof source.url!=='string')throw new Error('Fuente inválida');let url=source.offlineId?offlineDownloads.playback(source.offlineId):undefined;const torrentSubs=[];
 
  const abort=new AbortController();
  startupJob=abort;
@@ -729,7 +695,7 @@ async function play(payload){
  const earlyPlayer=source.kind==='torrent'?null:spawnPlayer();
  const manualPeer=source.kind==='torrent'&&payload.engine==='stream-server';
  let startup,httpPlayback;
- if(source.kind!=="torrent"){
+ if(!url&&source.kind!=="torrent"){
    httpPlayback=warmedHttp.take(source,payload,abort.signal);
    if(httpPlayback)logStreamSync("playback-preload-reused",{generation,transport:"http",format:httpPlayback.format});
  }
@@ -745,7 +711,7 @@ async function play(payload){
    startup={source,result:warmTorrent.result};
    logStreamSync('playback-preload-reused',{generation,transport:'torrent'});
  }
- if(!manualPeer&&!startup&&!httpPlayback&&require('./startup-race.cjs').needsVerification(payload)){
+ if(!url&&!manualPeer&&!startup&&!httpPlayback&&require('./startup-race.cjs').needsVerification(payload)){
    const race=startSourceRace(payload,abort.signal,generation);
    if(startupSession)startupSession.race=race;
    race.add([source,...suppliedSources]);

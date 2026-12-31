@@ -14,6 +14,6 @@ export default function WebPlayback(props:ComponentProps<typeof Player>){
   const needsAdapter=props.sources.some(source=>source.webPlayback==="matroska"||source.webPlayback==="probe-matroska");
   useEffect(()=>{if(needsAdapter)void import("./remux-matroska").catch(()=>{});},[needsAdapter]);
   const sources=useMemo(()=>props.sources.filter(source=>source.kind!=="torrent"),[props.sources]);
-  if(isAppleMobile(navigator.userAgent,navigator.platform,navigator.maxTouchPoints))return <ExternalPlayback {...props} sources={sources} key={props.playKey}/>;
+  if(!sources.some(source=>source.offlineId)&&isAppleMobile(navigator.userAgent,navigator.platform,navigator.maxTouchPoints))return <ExternalPlayback {...props} sources={sources} key={props.playKey}/>;
   return <Player {...props} sources={sources} mediaAdapter={adapt} loadHls={()=>import("./hls-playback")}/>;
 }

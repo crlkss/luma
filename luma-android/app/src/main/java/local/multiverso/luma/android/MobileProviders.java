@@ -206,7 +206,7 @@ final class MobileProviders {
         for (JSONObject provider : ordered) {
             String address=provider.optString("url");
             if (!provider.optBoolean("enabled")) continue;
-            if(downloading){String name=provider.optString("name").toLowerCase(Locale.ROOT);if(name.matches(".*(?:nuve|primer\\s*latino).*")||!(name.contains("torrent")||name.contains("torbox")||name.contains("prowlarr")))continue;}
+            if(downloading){String name=provider.optString("name").toLowerCase(Locale.ROOT);if(!(name.contains("torbox")||name.contains("aiostreams")||name.matches(".*nuve[\\s._-]*debrid.*")||name.contains("torrent")||name.contains("prowlarr")))continue;}
             if (LIBRARY_ID.equals(provider.optString("id"))) {
                 JSONArray editions=mediaLibrary.optJSONArray(key);
                 if(editions==null) {

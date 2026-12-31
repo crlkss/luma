@@ -29,6 +29,9 @@ import GenreTiles from "./studio/GenreTiles";
 import GlobalSearch from "./GlobalSearch";
 import {navigateWithMotion,touchWeb} from "./CatalogMotion";
 import TitleDetails from "./studio/TitleDetails";
+import DownloadsPanel from "./studio/DownloadsPanel";
+import {offlinePlaybackUrl,supportsOfflineDownloads} from "./studio/offline-client";
+import {ArrowDownToLine} from "lucide-react";
 import LibraryModal from "./studio/LibraryModal";
 import ContinueWatching from "./studio/ContinueWatching";
 import {mergeCatalog,tvDiagnostic,useHomeDiscovery,type DiscoveryPage} from "./studio/useHomeDiscovery";
@@ -105,7 +108,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     [items, setItems] = useState<Media[]>(demo),
     [search, setSearch] = useState(""),
     [panel, setPanel] = useState<
-      "settings" | "profiles" | "library" | "references" | "party" | "groups" | "inbox" | null
+      "settings" | "profiles" | "library" | "downloads" | "references" | "party" | "groups" | "inbox" | null
     >(null),
     [selected, setSelected] = useState<Media | null>(null),
     [details, setDetails] = useState<Media | null>(null),
@@ -963,6 +966,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     window.scrollTo({top:0});
   }
   const profileActions=<nav className="luma-profile-tools" aria-label="Accesos del perfil">
+      {!television&&supportsOfflineDownloads()&&<button type="button" aria-label="Descargas" title="Descargas" onClick={()=>setPanel("downloads")}><span className="profile-menu-label">Descargas</span><ArrowDownToLine size={20}/></button>}
       <button type="button" data-tv-initial aria-label="Ajustes" title="Ajustes" onClick={()=>setPanel("settings")}><span className="profile-menu-label">Ajustes</span><Settings2 size={20} aria-hidden="true"/></button>
       <button type="button" aria-label="Historial" title="Historial" onClick={()=>navigateHome("history")}><span className="profile-menu-label">Historial</span><History size={20} aria-hidden="true"/></button>
       <button type="button" aria-label="Cambiar de perfil" title="Cambiar de perfil" onClick={()=>setPanel("profiles")}><span className="profile-menu-label">Cambiar de perfil</span><UserRound size={20} aria-hidden="true"/></button>
@@ -1345,6 +1349,14 @@ function StudioContent({web=false}:{web?:boolean}={}) {
           </button>
         </div>
       )}
+      {panel==="downloads"&&<Modal title="Descargas" close={()=>setPanel(null)} wide><DownloadsPanel profile={profile} onPlay={async entry=>{
+        try{
+          const url=await offlinePlaybackUrl(entry.id);
+          setPanel(null);setSelected(null);setDetails(null);setPlayKey(entry.key);
+          const source:Source={id:entry.id,offlineId:entry.id,name:"Archivo descargado",provider:"Descargas",url,filename:entry.name,kind:"http",priority:100,...(url.startsWith("blob:")&&/\.mkv$/i.test(entry.name)?{webPlayback:"matroska" as const}:{})};
+          setPlaying({media:entry.media,sources:[source],key:entry.key,preferredSourceId:source.id});
+        }catch(error){notify((error as Error).message);}
+      }}/></Modal>}
       {panel === "profiles" && (
         <Modal title="Perfiles" className="social-modal social-profiles" close={()=>setPanel(null)} wide>
           <ProfilePicker profiles={profiles} active={profile} onSelect={selectProfile} onSave={saveProfile} onRemove={removeProfile} onChanged={loadState}/>
@@ -1505,7 +1517,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
           </p>
         </Modal>
       )}
-      {selected&&details&&!playing&&<TitleDetails key={mediaKey(selected)} details={details} theme={detailTheme}
+      {selected&&details&&!playing&&<TitleDetails key={mediaKey(selected)} details={details} profile={profile} theme={detailTheme}
         openingRect={detailOpening.current} television={television} showPreview={!television&&!compactWeb}
         close={()=>{
           detailVersion.current++;
@@ -1586,6 +1598,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
               void getParties(profile,"party-state",{playKey:playing.key,paused:true,seconds:Number(seconds.toFixed(3))}).catch(()=>{});
             }
             setWatchingParty(undefined);
+            for(const source of playing.sources)if(source.offlineId&&source.url.startsWith("blob:"))URL.revokeObjectURL(source.url);
             setPlaying(null);
           }}
         />

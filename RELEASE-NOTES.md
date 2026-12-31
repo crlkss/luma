@@ -1,3 +1,9 @@
+# Luma 1.0.55 · Android, Android TV, Windows y Web
+
+- Biblioteca de descargas por perfil con progreso, pausa, cancelación y reproducción local.
+- Búsqueda de archivos directos autorizados de TorBox y Nuve Debrid, con selección automática.
+- Episodios con reproducción directa y menú compacto de tres puntos.
+
 # Luma 1.0.54 · Android, Android TV, Windows y Web
 
 - Actualizaciones OTA diferenciales con reconstrucción verificada del instalador o APK y alternativa completa cuando no exista un parche compatible.

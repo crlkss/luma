@@ -57,6 +57,7 @@ export type EpisodeNumbering = {
   providers:{provider:"kitsu"|"tvdb";seriesId:number;season?:number;episode:number;episodeId?:number;order?:string}[];
 };
 export type Source = {
+  offlineId?: string;
   http?: import("./http-source.cjs").HttpSource;
   webPlayback?: "matroska" | "probe-matroska" | "compat-hls"|"compat-hybrid";
   webUrlUpgraded?: boolean;

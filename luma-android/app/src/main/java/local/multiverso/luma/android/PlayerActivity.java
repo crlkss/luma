@@ -803,8 +803,8 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if("luma-p2p".equals(uri.getScheme()))return uri.getHost()!=null&&uri.getHost().matches("[0-9a-f]{40}");
         if(!"file".equals(uri.getScheme())||uri.getPath()==null)return false;
         try{
-            return new java.io.File(uri.getPath()).getCanonicalPath()
-                .startsWith(getCacheDir().getCanonicalPath()+java.io.File.separator);
+            String file=new java.io.File(uri.getPath()).getCanonicalPath();
+            return file.startsWith(getCacheDir().getCanonicalPath()+java.io.File.separator)||file.startsWith(new java.io.File(getFilesDir(),"offline-downloads").getCanonicalPath()+java.io.File.separator);
         }catch(java.io.IOException error){return false;}
     }
 

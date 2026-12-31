@@ -1,4 +1,4 @@
-import {Check,CheckCircle2,Link2,Play,Plus,Send,UsersRound,EyeOff,Eye} from "lucide-react";
+import {Check,CheckCircle2,Link2,Play,Plus,Send,UsersRound,EyeOff,Eye,Ellipsis} from "lucide-react";
 import {episodeImage,mediaKey,type Episode,type Media,type Progress} from "@/lib/types";
 import {isFinished} from "@/lib/watch-progress";
 import {episodeHasAired} from "../episode-refresh";
@@ -9,10 +9,12 @@ import {Artwork} from "../Primitives";
 import {DetailPreview} from "../PrismaPreview";
 import Modal from "./Modal";
 import DownloadButton from "./DownloadPanel";
+import {supportsOfflineDownloads} from "./offline-client";
 import type {Theme} from "./SettingsModal";
 
 type Props={
   details:Media;
+  profile:string;
   theme:Theme;
   openingRect?:DOMRect;
   television:boolean;
@@ -31,7 +33,7 @@ type Props={
   };
 };
 
-export default function TitleDetails({details,theme,openingRect,television,showPreview,close,playback,watchlist,recommendation,room,episodeList}:Props){
+export default function TitleDetails({details,profile,theme,openingRect,television,showPreview,close,playback,watchlist,recommendation,room,episodeList}:Props){
   const episodes=episodeList.items;
 
   function toggleRoom(){
@@ -93,7 +95,7 @@ export default function TitleDetails({details,theme,openingRect,television,showP
               onClick={toggleRoom}>
               <UsersRound size={17}/> Ver juntos
             </button>}
-            {!television&&details.type==="movie"&&<DownloadButton key={mediaKey(details)} media={details}/>}
+            {!television&&supportsOfflineDownloads()&&details.type==="movie"&&<DownloadButton key={mediaKey(details)} media={details} profile={profile}/>}
             {recommendation&&<button type="button" className="secondary detail-recommendation-action" aria-pressed={recommendation.hidden} onClick={recommendation.toggle}>
               {recommendation.hidden?<Eye size={18}/>:<EyeOff size={18}/>}
               {recommendation.hidden?"Volver a mostrar":"No me interesa"}
@@ -139,16 +141,14 @@ export default function TitleDetails({details,theme,openingRect,television,showP
                   </div>
                   {room.picking?<UsersRound size={18}/>:<Play size={18}/>}
                 </button>
-                {aired&&!inPartyPicker&&<button type="button" className="episode-watched" aria-disabled={watched} data-tv-retain-focus
-                  aria-label={watched?`Episodio ${ep.episode_number} visto`:`Marcar episodio ${ep.episode_number} como visto`}
-                  title={watched?"Visto":"Marcar como visto"} onClick={()=>episodeList.markWatched(ep,record)}>
-                  {watched?<CheckCircle2 size={18}/>:<Check size={17}/>}
-                </button>}
-                {!television&&aired&&!inPartyPicker&&<DownloadButton media={details} episode={ep}/>}
-                {room.available&&episodeList.share&&aired&&!inPartyPicker&&
-                  <button type="button" className="episode-share-group" title="Compartir episodio"
-                    aria-label={`Compartir episodio ${ep.episode_number} en un grupo`}
-                    onClick={()=>episodeList.share?.(ep)}><Send size={16} aria-hidden="true"/></button>}
+                {aired&&!inPartyPicker&&<details className="episode-actions-menu" onToggle={event=>{if(event.currentTarget.open)event.currentTarget.closest(".episodes")?.querySelectorAll<HTMLDetailsElement>(".episode-actions-menu[open]").forEach(menu=>{if(menu!==event.currentTarget)menu.open=false;});}}>
+                  <summary aria-label={`Opciones del episodio ${ep.episode_number}`} title="Más opciones"><Ellipsis size={22}/></summary>
+                  <div className="episode-actions-popover">
+                    {!television&&supportsOfflineDownloads()&&<DownloadButton media={details} episode={ep} profile={profile} withLabel/>}
+                    <button className="episode-menu-action" type="button" disabled={watched} onClick={event=>{episodeList.markWatched(ep,record);event.currentTarget.closest("details")?.removeAttribute("open");}}>{watched?<CheckCircle2 size={18}/>:<Check size={18}/>}<span>{watched?"Visto":"Marcar como visto"}</span></button>
+                    {room.available&&episodeList.share&&<button className="episode-menu-action" type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");episodeList.share?.(ep);}}><Send size={18}/><span>Compartir</span></button>}
+                  </div>
+                </details>}
                 </div>
               );})}
               {episodeList.windowStart+40<episodes.length&&<button type="button" className="episode-window-control"
