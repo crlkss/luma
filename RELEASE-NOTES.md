@@ -1,3 +1,9 @@
+# Luma 1.0.59 · Android, Android TV, Windows y Web
+
+- APK de Fire TV compatible con ARM de 32 y 64 bits.
+- Se comprueba la versión exacta y se recupera automáticamente de archivos de actualización incompatibles.
+- Aviso específico si la instalación pertenece a una firma antigua.
+
 # Luma 1.0.58 · Android, Android TV, Windows y Web
 
 - Refuerzo de seguridad de fuentes, perfiles, diagnóstico y comunicación entre la interfaz y el sistema.

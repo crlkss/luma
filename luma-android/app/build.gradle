@@ -4,9 +4,9 @@ plugins {
 def isolatedBuildDir = providers.environmentVariable('LUMA_ANDROID_BUILD_DIR')
 if (isolatedBuildDir.isPresent()) layout.buildDirectory.set(file(isolatedBuildDir.get()))
 def supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
-def singleAbi = providers.environmentVariable('LUMA_ANDROID_ABI').getOrElse('').trim()
-if (singleAbi && !supportedAbis.contains(singleAbi)) {
-    throw new GradleException('LUMA_ANDROID_ABI debe indicar una arquitectura compatible.')
+def requestedAbis = providers.environmentVariable('LUMA_ANDROID_ABI').getOrElse('').split(',').collect { it.trim() }.findAll { it }
+if (!supportedAbis.containsAll(requestedAbis) || requestedAbis.toSet().size() != requestedAbis.size()) {
+    throw new GradleException('LUMA_ANDROID_ABI debe indicar arquitecturas compatibles, separadas por comas.')
 }
 def updateFeed = providers.environmentVariable('LUMA_UPDATE_FEED_URL').getOrElse('').trim().replaceAll('/+$','')
 if (updateFeed) {
@@ -23,9 +23,9 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         minSdk 26
         targetSdk 35
-        versionCode 1000151
-        versionName '1.0.58'
-        ndk { abiFilters.addAll(singleAbi ? [singleAbi] : supportedAbis) }
+        versionCode 1000152
+        versionName '1.0.59'
+        ndk { abiFilters.addAll(requestedAbis ? requestedAbis : supportedAbis) }
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeed)
     }
     compileOptions { coreLibraryDesugaringEnabled true

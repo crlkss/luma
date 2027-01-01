@@ -34,6 +34,8 @@ final class LumaUpdates {
     private boolean checking;
     private boolean manualCheck;
     private boolean returningFromSettings;
+    private boolean forceFullDownload;
+    private long retriedVersion;
     private Call downloadCall;
     private Call deltaCall;
     private Release pending;
@@ -80,6 +82,8 @@ final class LumaUpdates {
         }
         if(downloadCall!=null||dialog!=null)return;
         manualCheck=true;
+        retriedVersion=0;
+        pending=null;
         handler.removeCallbacks(check);
         check();
     }
@@ -176,7 +180,7 @@ final class LumaUpdates {
             .header("Accept-Encoding","identity").build());
         downloadCall=call;
         Call candidate=null;
-        if(release.sha256()!=null&&release.size()>0){
+        if(!forceFullDownload&&release.sha256()!=null&&release.size()>0){
             try{
                 String variant=OtaDelta.variant(new File(activity.getApplicationInfo().sourceDir));
                 String url=assetUrl(BuildConfig.UPDATE_FEED_URL,release).replace(release.fire?"Luma-Fire-TV.apk":"Luma-Android.apk","luma-android-from-"+BuildConfig.VERSION_CODE+"-"+variant+".delta");
@@ -202,6 +206,7 @@ final class LumaUpdates {
         services.io.execute(()->{
             File apk=null;
             String failure=null;
+            boolean releaseMismatch=false,signatureMismatch=false;
             try{
                 apk=UpdateApk.prepare(context,call,patch,release,percent->handler.post(()->{
                     if(downloadCall!=call||call.isCanceled())return;
@@ -210,16 +215,28 @@ final class LumaUpdates {
                     status.setText(percent<0?"Descargando…":percent+" %");
                 }));
             }catch(Exception error){
+                releaseMismatch=error instanceof UpdateApk.ReleaseMismatch;
+                signatureMismatch=error instanceof UpdateApk.SignatureMismatch;
                 failure=error instanceof java.net.SocketTimeoutException?"La conexión tardó demasiado.":error.getMessage();
             }
             File ready=apk;
             String reason=failure;
+            boolean retryManifest=releaseMismatch,wrongCertificate=signatureMismatch;
             handler.post(()->{
                 downloadCall=null;deltaCall=null;
                 if(activity.isDestroyed()||activity.isFinishing())return;
                 dismiss();
                 if(call.isCanceled()){offeredVersion=0;schedule(3000);return;}
                 if(ready==null){
+                    clearHandoff();
+                    if(retryManifest&&foreground&&retriedVersion!=release.code){
+                        retriedVersion=release.code;forceFullDownload=true;pending=null;offeredVersion=0;
+                        notify("Comprobando otra vez la versión publicada…");check();return;
+                    }
+                    if(wrongCertificate){
+                        if(foreground)show(prompt().setTitle("Firma de instalación diferente").setMessage(reason).setPositiveButton("Entendido",null));
+                        return;
+                    }
                     if(foreground)show(prompt().setTitle("No se pudo descargar la actualización")
                         .setMessage(reason==null?"Inténtalo de nuevo.":reason)
                         .setNegativeButton("Más tarde",null)
@@ -227,6 +244,7 @@ final class LumaUpdates {
                     else offeredVersion=0;
                     return;
                 }
+                forceFullDownload=false;retriedVersion=0;
                 installOnResume=new Prepared(release,ready);
                 if(foreground)install(installOnResume);
             });

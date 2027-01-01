@@ -3,7 +3,7 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {reconstruct}=require('../multiverso-local/desktop/app/ota.cjs');
-const [previous,current]=process.argv.slice(2);
+const [previous,current,mode]=process.argv.slice(2);
 if(!previous||!current)throw Error('Usage: node tools/prepare-ota.cjs previous-release-directory current-release-directory');
 const read=(directory,file)=>JSON.parse(fs.readFileSync(path.join(directory,file),'utf8'));
 async function build(base,target,name,release){
@@ -17,8 +17,10 @@ async function build(base,target,name,release){
   finally{if(fs.existsSync(verified))fs.unlinkSync(verified);}
 }
 async function main(){
-  const old=read(previous,'luma-desktop.json'),next=read(current,'luma-desktop.json');
-  await build(path.join(previous,`luma-${old.version}-Instalador.exe`),path.join(current,`luma-${next.version}-Instalador.exe`),`luma-desktop-from-${old.version}.delta`,next);
+  if(mode!=="--android-only"){
+    const old=read(previous,'luma-desktop.json'),next=read(current,'luma-desktop.json');
+    await build(path.join(previous,`luma-${old.version}-Instalador.exe`),path.join(current,`luma-${next.version}-Instalador.exe`),`luma-desktop-from-${old.version}.delta`,next);
+  }
   const oldAndroid=read(previous,'luma-android.json'),android=read(current,'luma-android.json');
   // A separate signed ABI-specific APK keeps Fire TV updates compact.
   const target=path.join(current,'Luma-Android.apk');

@@ -22,6 +22,13 @@ final class UpdateApk {
 
     private UpdateApk() {}
 
+    static final class SignatureMismatch extends IOException {
+        SignatureMismatch(){super("La instalación actual utiliza una firma antigua o distinta. Si tu perfil está sincronizado, descarga la edición oficial y vuelve a iniciar sesión después de desinstalar la instalación antigua.");}
+    }
+    static final class ReleaseMismatch extends IOException {
+        ReleaseMismatch(String message){super(message);}
+    }
+
     static void clean(Context context,long installedVersion){
         File directory=new File(context.getCacheDir(),"updates");
         File[] files=directory.listFiles();
@@ -78,7 +85,7 @@ final class UpdateApk {
             long length=body.contentLength();
             long expected=promised>0?promised:length;
             if(expected==0||expected>MAX_BYTES||length>MAX_BYTES||(promised>0&&length>=0&&length!=promised))
-                throw new IOException("El tamaño del APK no coincide con el anunciado.");
+                throw new ReleaseMismatch("El servidor entregó un archivo distinto del anunciado. Se buscará de nuevo la actualización.");
             try(var input=body.byteStream();var output=new FileOutputStream(target)){
                 byte[] buffer=new byte[64*1024];
                 long received=0;
@@ -111,18 +118,19 @@ final class UpdateApk {
         if(apk.length()<=0||apk.length()>MAX_BYTES||(release.size()>0&&apk.length()!=release.size()))
             throw new IOException("El tamaño del APK no es válido.");
         if(release.sha256()!=null&&!MessageDigest.isEqual(release.sha256(),digest))
-            throw new IOException("El archivo descargado no coincide con el publicado.");
+            throw new ReleaseMismatch("El archivo descargado no coincide con el publicado. Se buscará de nuevo la actualización.");
         int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
         PackageManager manager=context.getPackageManager();
         PackageInfo current=manager.getPackageInfo(context.getPackageName(),flags);
         PackageInfo archive=manager.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
-        if(archive==null||!current.packageName.equals(archive.packageName)||
-            version(archive)!=release.code()||version(archive)<=version(current))
-            throw new IOException("El APK no es una actualización válida de Luma.");
+        if(archive==null||!current.packageName.equals(archive.packageName))
+            throw new ReleaseMismatch("Android no pudo reconocer el APK descargado como Luma.");
+        if(version(archive)!=release.code()||!release.name().equals(archive.versionName)||version(archive)<=version(current))
+            throw new ReleaseMismatch("La versión del APK no corresponde a Luma "+release.name()+". Se buscará de nuevo la actualización.");
         Signature[] installed=signers(current),downloaded=signers(archive);
         if(installed==null||installed.length==0||downloaded==null||
             !new HashSet<>(Arrays.asList(installed)).equals(new HashSet<>(Arrays.asList(downloaded))))
-            throw new IOException("La firma del APK no coincide con la de Luma instalada.");
+            throw new SignatureMismatch();
     }
 
     @SuppressWarnings("deprecation")

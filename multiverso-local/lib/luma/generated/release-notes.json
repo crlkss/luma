@@ -1,7 +1,12 @@
 {
-  "latest": "1.0.58",
-  "updatedAt": "2027-01-01T03:10:18.346Z",
+  "latest": "1.0.59",
+  "updatedAt": "2027-01-01T05:23:00.389Z",
   "versions": {
+    "1.0.59": [
+      "APK de Fire TV compatible con ARM de 32 y 64 bits.",
+      "Se comprueba la versión exacta y se recupera automáticamente de archivos de actualización incompatibles.",
+      "Aviso específico si la instalación pertenece a una firma antigua."
+    ],
     "1.0.58": [
       "Refuerzo de seguridad de fuentes, perfiles, diagnóstico y comunicación entre la interfaz y el sistema.",
       "Dependencias actualizadas y validación de solicitudes, permisos y redirecciones.",

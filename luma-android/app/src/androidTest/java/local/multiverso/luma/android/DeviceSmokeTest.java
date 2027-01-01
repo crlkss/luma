@@ -25,6 +25,19 @@ public class DeviceSmokeTest {
         assertEquals("https://github.com/crlkss/luma/releases/download/v1.0.54/Luma-Fire-TV.apk",LumaUpdates.assetUrl("https://github.com/crlkss/luma/releases/latest/download",release));
     }
 
+    @Test public void updateVariantRecognizesArm64AndArm32Televisions() throws Exception {
+        java.io.File directory=InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir();
+        for(String[] fixture:new String[][]{{"arm","armeabi-v7a"},{"arm","arm64-v8a"},{"arm","armeabi-v7a","arm64-v8a"},{"universal","x86_64"},{"universal","x86_64","arm64-v8a","armeabi-v7a"}}){
+            java.io.File apk=java.io.File.createTempFile("variant-",".apk",directory);
+            try{
+                try(var zip=new java.util.zip.ZipOutputStream(new FileOutputStream(apk))){
+                    for(int i=1;i<fixture.length;i++){zip.putNextEntry(new java.util.zip.ZipEntry("lib/"+fixture[i]+"/libtest.so"));zip.write(0);zip.closeEntry();}
+                }
+                assertEquals(fixture[0],OtaDelta.variant(apk));
+            }finally{apk.delete();}
+        }
+    }
+
     @Test public void catalogEncodesQueriesOnOlderAndroid() {
         assertEquals("Canci%C3%B3n%20%26%20%2B%20%2F%3F",Catalog.encode("Canción & + /?"));
         assertEquals("tt1748166",Catalog.encode("tt1748166"));

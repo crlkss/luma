@@ -12,7 +12,9 @@ final class OtaDelta {
 
     static String variant(File base) throws IOException {
         try(var zip=new java.util.zip.ZipFile(base)){
-            return zip.stream().anyMatch(entry->entry.getName().startsWith("lib/arm64-v8a/"))?"universal":"arm";
+            boolean arm=zip.stream().anyMatch(entry->entry.getName().startsWith("lib/armeabi-v7a/")||entry.getName().startsWith("lib/arm64-v8a/"));
+            boolean x86=zip.stream().anyMatch(entry->entry.getName().startsWith("lib/x86_64/")||entry.getName().startsWith("lib/x86/"));
+            return arm&&!x86?"arm":"universal";
         }
     }
 
