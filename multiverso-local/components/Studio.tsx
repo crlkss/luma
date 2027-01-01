@@ -2,6 +2,7 @@
 
 import {readHiddenRecommendations,hideRecommendation,restoreRecommendation} from "@/lib/luma/recommendation-feedback";
 import {titleAliases as recommendationAliases} from "@/lib/luma/taste-ranking";
+import {normalizeProfiles,normalizeMedia,normalizeNotes,normalizeProgress,mergeProfileProgress,retainEqual} from "./studio/profile-state";
 import {api,resolveFast,currentSources,syncAccountProviders} from "./studio/client";
 import Modal from "./studio/Modal";
 import SettingsModal,{type SettingsTab,type Theme} from "./studio/SettingsModal";
@@ -292,9 +293,8 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       const d = await api(`state?profile=${encodeURIComponent(profile)}${rosterOnly?"&roster=1":""}`);
       if(version!==stateVersion.current)return;
       if(typeof d.familyVersion==="number")renderedFamilyVersion.current={profile:d.profileId??profile,version:d.familyVersion};
-      const usableProfiles:Profile[]=Array.isArray(d.profiles)?d.profiles.filter((item:any)=>item&&typeof item.id==="string"&&
-        /^[\w-]{1,80}$/.test(item.id)&&typeof item.name==="string"&&item.name.trim().length>0):[];
-      setProfiles([...new Map(usableProfiles.map(item=>[item.id,item])).values()]);
+      const usableProfiles=normalizeProfiles(d.profiles);
+      setProfiles(usableProfiles);
       setFamilyLinked(!!d.familyLinked);
       setProfilesLoaded(true);
       if(d.profileId&&d.profileId!==profile){
@@ -310,25 +310,11 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       if(!skipProviderSync&&profileChosen&&!d.needsPin&&d.profileId===profile&&usableProfiles.some(item=>item.id===profile&&item.cloud)){
         void syncAccountProviders(profile,legacyProviderOwner.current===profile).then(changed=>{if(changed&&version===stateVersion.current)void loadState(true);}).catch(()=>{});
       }
-      const validMedia=(rows:unknown[])=>rows.filter((item):item is Media=>!!item&&typeof item==="object"&&
-        Number.isFinite((item as Media).id)&&["movie","tv"].includes((item as Media).type)&&typeof (item as Media).title==="string");
-      setLibrary(Array.isArray(d.library)?validMedia(d.library):[]);
-      setWatchlist(previous=>{const next=Array.isArray(d.watchlist)?validMedia(d.watchlist):[];return JSON.stringify(previous)===JSON.stringify(next)?previous:next;});
-      const savedNotes=(Array.isArray(d.watchnotes)?d.watchnotes:[]).filter((item:WatchNote)=>item&&
-        typeof item.key==="string"&&item.key.length>0&&typeof item.note==="string"&&
-        (item.rating===null||typeof item.rating==="number"&&Number.isFinite(item.rating)&&item.rating>=0&&item.rating<=10));
+      setLibrary(normalizeMedia(d.library));
+      setWatchlist(previous=>retainEqual(previous,normalizeMedia(d.watchlist)));
+      const savedNotes=normalizeNotes(d.watchnotes);
       setWatchnotes(previous=>previous&&previous.profile===(d.profileId||profile)&&JSON.stringify(previous.entries)===JSON.stringify(savedNotes)?previous:{profile:d.profileId||profile,entries:savedNotes});
-      const savedProgress=(Array.isArray(d.progress)?d.progress:[])
-        .filter((item:Progress)=>item&&typeof item.key==="string"&&item.key.length>0&&item.media&&
-          Number.isFinite(item.media.id)&&["movie","tv"].includes(item.media.type)&&typeof item.media.title==="string"&&
-          Number.isFinite(item.seconds)&&item.seconds>=0&&Number.isFinite(item.duration)&&item.duration>=0)
-        .sort((a:Progress,b:Progress)=>progressTimestamp(a)-progressTimestamp(b));
-      setProgress(previous=>{
-        const records=new Map<string,Progress>(savedProgress.map((p:Progress)=>[p.key,p]));
-        for(const record of previous){if(progressTimestamp(record)>=startedAt&&progressTimestamp(record)>(records.has(record.key)?progressTimestamp(records.get(record.key)!):0))records.set(record.key,record);}
-        const next=[...records.values()].sort((a,b)=>progressTimestamp(b)-progressTimestamp(a));
-        return JSON.stringify(next)===JSON.stringify(previous)?previous:next;
-      });
+      setProgress(previous=>mergeProfileProgress(previous,normalizeProgress(d.progress),startedAt));
     } catch (e) {
       if(version===stateVersion.current){
         setProfilesLoaded(true);

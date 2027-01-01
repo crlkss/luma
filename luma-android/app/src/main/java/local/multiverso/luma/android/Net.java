@@ -27,15 +27,20 @@ final class Net {
             .dns(host -> {
                 List<InetAddress> addresses = Dns.SYSTEM.lookup(host);
                 for (InetAddress address : addresses) {
-                    byte[] b = address.getAddress();
-                    boolean ipv4Shared = b.length == 4 && (b[0] & 255) == 100 && (b[1] & 192) == 64;
-                    boolean ipv6Local = b.length == 16 && (b[0] & 254) == 252;
-                    if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
-                        || address.isSiteLocalAddress() || address.isMulticastAddress() || ipv4Shared || ipv6Local) {
-                        throw new java.net.UnknownHostException("Dirección de red local");
-                    }
+                    if (!PublicNetworkAddress.allowed(address))throw new java.net.UnknownHostException("Dirección de red local");
                 }
                 return addresses;
+            }).addInterceptor(chain -> {
+                var request=chain.request();
+                if(request.header("X-Plex-Token")==null&&!PublicNetworkAddress.allowedHost(request.url().host()))throw new IOException("Dirección de red local");
+                return chain.proceed(request);
+            }).addNetworkInterceptor(chain -> {
+                var initial=chain.call().request();var outgoing=chain.request();
+                if(initial.header("X-Plex-Token")==null&&!PublicNetworkAddress.allowedHost(outgoing.url().host()))throw new IOException("Dirección de red local");
+                if((initial.header("apikey")!=null||initial.header("X-Plex-Token")!=null||initial.header("Authorization")!=null)
+                    && (!initial.url().scheme().equals(outgoing.url().scheme())||!initial.url().host().equals(outgoing.url().host())||initial.url().port()!=outgoing.url().port()))
+                    throw new IOException("Redirección de credenciales no autorizada");
+                return chain.proceed(outgoing);
             }).build();
     }
 

@@ -1,6 +1,8 @@
 *
 !Dockerfile
 !server.mjs
+!config.mjs
+!protocol.mjs
 !upstream.mjs
 !hls.mjs
 !convert.mjs

@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {list,put} from "@/lib/db";
 import {getProviders} from "@/lib/default-providers";
-import {selectProviderProfile} from "@/lib/provider-accounts";
+import {selectProviderProfile,withProviderScope} from "@/lib/provider-accounts";
 import {cloudProfileFlags,decorateProfiles,hasCloudLink,importedProfile} from "@/lib/profile-cloud";
 import {localRequest} from "@/lib/luma/local-request";
 
@@ -30,7 +30,7 @@ export async function GET(req: Request) {
       profileId: profile,
       familyLinked: hasCloudLink(),
       needsPin,
-      providers: await getProviders(),
+      providers: await withProviderScope(profile,getProviders),
       library: await list("library"),
       progress: needsPin ? [] : await list(`progress:${profile}`),
       watchlist: needsPin ? [] : await list(`watchlist:${profile}`),

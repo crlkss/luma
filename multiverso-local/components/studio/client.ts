@@ -19,10 +19,11 @@ export type SourceRequest={
 type SourceResult={sources:Source[];errors:{provider:string;message:string}[]};
 
 
+function profileHeaders(){try{const profile=localStorage.getItem("multiverso-profile");return profile?{"X-Luma-Profile":profile}:{};}catch{return {};}}
 export async function api(path: string, body?: unknown, method?: string) {
   const r = await fetch(`/api/${path}`, {
     method: method || (body ? "POST" : "GET"),
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: {...profileHeaders(),...(body?{"Content-Type":"application/json"}:{})} as HeadersInit,
     body: body ? JSON.stringify(body) : undefined,
   });
   const d = await r.json();
@@ -31,7 +32,7 @@ export async function api(path: string, body?: unknown, method?: string) {
 }
 export async function resolveFast(body:SourceRequest,onSources:(sources:Source[])=>void,signal?:AbortSignal){
  const operationId=crypto.randomUUID();
- const response=await fetch("/api/resolve",{signal,method:"POST",headers:{"Content-Type":"application/json",Accept:"application/x-ndjson","X-Prisma-Operation":operationId},body:JSON.stringify(body)});
+ const response=await fetch("/api/resolve",{signal,method:"POST",headers:{...profileHeaders(),"Content-Type":"application/json",Accept:"application/x-ndjson","X-Prisma-Operation":operationId} as HeadersInit,body:JSON.stringify(body)});
  if(!response.ok)throw new Error("No se pudieron consultar las fuentes");
  const reader=response.body?.getReader();if(!reader)throw new Error("No se recibió respuesta");
  const decoder=new TextDecoder();let buffer="",result:SourceResult={sources:[],errors:[]};

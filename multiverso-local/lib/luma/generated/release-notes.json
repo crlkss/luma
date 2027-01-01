@@ -1,9 +1,14 @@
 {
-  "latest": "1.0.57",
-  "updatedAt": "2027-01-01T02:48:04.844Z",
+  "latest": "1.0.58",
+  "updatedAt": "2027-01-01T03:10:18.346Z",
   "versions": {
+    "1.0.58": [
+      "Refuerzo de seguridad de fuentes, perfiles, diagnóstico y comunicación entre la interfaz y el sistema.",
+      "Dependencias actualizadas y validación de solicitudes, permisos y redirecciones.",
+      "Nuevos módulos independientes de red, configuración, reproducción y datos de perfil."
+    ],
     "1.0.57": [
-      "Los complementos HTTPS configurados en un perfil sincronizado se recuperan autom�ticamente en tus dispositivos.",
+      "Los complementos HTTPS configurados en un perfil sincronizado se recuperan automáticamente en tus dispositivos.",
       "Las direcciones privadas se cifran y permanecen asociadas a la propia cuenta."
     ],
     "1.0.56": [

@@ -100,7 +100,10 @@ public final class LumaAndroidPlugin extends Plugin {
         if(raw.length()>1_000_000){reply(call,413,"application/json","{\"error\":\"La solicitud excede el tamaño permitido.\"}");return;}
         app.io.execute(()->{
             try {
-                Uri uri=Uri.parse(call.getString("path",""));
+                String path=call.getString("path","");
+                Uri uri=Uri.parse(path);
+                if(!java.util.Set.of("GET","POST","DELETE").contains(method)||path.length()>8192||uri.isAbsolute()||uri.getAuthority()!=null||uri.getFragment()!=null||uri.getPath()==null||!uri.getPath().startsWith("/api/")||uri.getPathSegments().stream().anyMatch(part->part.equals("..")||part.equals(".")))
+                    throw new IllegalArgumentException("Solicitud local inválida.");
                 JSONObject body=raw.isBlank()?new JSONObject():new JSONObject(raw);
                 if(method.equals("POST")&&"/api/resolve".equals(uri.getPath())&&
                     ("movie".equals(body.optString("type"))||"tv".equals(body.optString("type"))&&

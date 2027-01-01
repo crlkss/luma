@@ -1,3 +1,4 @@
+import {readLimitedJson} from "@/lib/luma/request-body";
 import {NextRequest,NextResponse} from "next/server";
 import {localRequest} from "@/lib/security";
 import {secret} from "@/lib/runtime-env";
@@ -79,7 +80,7 @@ export async function GET(req:NextRequest){const start=performance.now();try{
 }catch(e){return NextResponse.json({error:(e as Error).message},{status:400});}
  finally{webDiagnostic("opensubtitles-search",{operationId:diagnosticOperation(req),ms:Math.round(performance.now()-start)});}}
 export async function POST(req:NextRequest){try{
- localRequest(req);const {id}=await req.json();if(!Number.isSafeInteger(id)||id<=0)throw new Error("Subtítulo inválido");
+ localRequest(req);const {id}=await readLimitedJson(req,16384);if(!Number.isSafeInteger(id)||id<=0)throw new Error("Subtítulo inválido");
  let text=selected.get(id);if(!text){const data=await api("download",{file_id:id,sub_format:"srt"},req.signal);const url=new URL(data.link);if(url.protocol!=="https:"||!(url.hostname==="opensubtitles.com"||url.hostname.endsWith(".opensubtitles.com")))throw new Error("Destino de descarga inesperado");
  text=await requests("opensubtitles",req.signal,async()=>{
  const r=await fetch(url,{redirect:"error",signal:AbortSignal.any([req.signal,AbortSignal.timeout(15000)])});if(!r.ok)throw new Error("No se pudo descargar la pista");

@@ -2,7 +2,7 @@
   "name": "luma-android-build",
   "private": true,
   "devDependencies": {
-    "@babel/core": "7.28.5",
+    "@babel/core": "7.29.21",
     "@babel/preset-env": "7.28.5"
   },
   "dependencies": {

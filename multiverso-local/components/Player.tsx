@@ -15,6 +15,7 @@ import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
 import type {HlsPlayback,MediaAdapter,MediaAudioTrack,OpenHls} from "./media-adapter";
 import WebSubtitleMenu,{PlaybackChoice,playbackTrackLabel} from "./WebPlayerTracks";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
+import {usePlaybackDiagnosis} from "./player/usePlaybackDiagnosis";
 import {useWebSubtitles,type BrowserSubtitle} from "./player/useWebSubtitles";
 import {usePartyPlayback,type PartyPlayback} from "./WatchParty";
 export default function Player({
@@ -60,9 +61,7 @@ export default function Player({
   const [localMkv,setLocalMkv]=useState<File>();
   const localMkvInput=useRef<HTMLInputElement>(null);
   const [sourceFailures,setSourceFailures]=useState<Record<string,string>>({});
-  const [diagnosisCopy,setDiagnosisCopy]=useState("");
-  const diagnosis=useRef<string[]>([]);
-  const diagnosisId=useRef("");
+  const {diagnosisCopy,recordDiagnosis,copyDiagnosis,startDiagnosis}=usePlaybackDiagnosis(media.title,playKey,sourceDiagnostics);
   const [activePlayer,setActivePlayer]=useState<any>(null);
   const [adaptedAudio,setAdaptedAudio]=useState<MediaAudioTrack[]>([]);
   const [adaptedAudioId,setAdaptedAudioId]=useState<number>();
@@ -176,20 +175,6 @@ export default function Player({
     setSwitchNotice(`${reason}. Cambiando a la siguiente fuente (${next+1}/${sourcesRef.current.length})…`);
     switchTimer.current=setTimeout(()=>{switchTimer.current=null;setLocalUrl("");setSelected(next);},lumaWeb?220:1600);
   }
-  function recordDiagnosis(code:string,detail?:string){
-    diagnosis.current.push(`${new Date().toISOString()} ${code}${detail?" · "+detail:""}`);
-    if(diagnosis.current.length>65)diagnosis.current.shift();
-  }
-  function diagnosisText(){
-    return [`Luma Web · diagnóstico ${diagnosisId.current}`,`Título: ${media.title} (${playKey})`,
-      navigator.userAgent,...(sourceDiagnostics??[]).filter(line=>/PROXY-[A-Z]/.test(line)),...diagnosis.current].join("\n");
-  }
-  async function copyDiagnosis(){
-    try{
-      await navigator.clipboard.writeText(diagnosisText());
-      setDiagnosisCopy("Diagnóstico copiado");
-    }catch{setDiagnosisCopy(diagnosisText());}
-  }
   fallbackRef.current=nextSource;
   useEffect(()=>{
     if(awaitingSource.current)fallbackRef.current(awaitingSource.current);
@@ -265,7 +250,7 @@ export default function Player({
     if(!source)return;
     if(source.kind==="torrent"&&!localUrl&&!localMkv){setLoading(false);return;}
     if(lumaWeb){
-      diagnosisId.current||=crypto.randomUUID().slice(0,8);
+      startDiagnosis();
       const provider=(source.provider||"").replace(/https?:\/\/\S+/gi,"").replace(/[\r\n]/g," ").slice(0,60);
       recordDiagnosis("INTENTO",`${provider} · ${source.kind}${source.quality?` · ${source.quality}p`:""}`);
       let mediaOrigin="origen desconocido";

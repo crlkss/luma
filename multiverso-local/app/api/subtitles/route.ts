@@ -1,3 +1,4 @@
+import {readLimitedJson} from "@/lib/luma/request-body";
 import { NextRequest,NextResponse } from "next/server";
 import { lookup } from "node:dns/promises";
 import { localRequest,httpUrl,privateAddress } from "@/lib/security";
@@ -13,7 +14,7 @@ async function target(value:string){
 }
 export async function POST(req:NextRequest){
  try{
-  localRequest(req);const body=await req.json();if(typeof body.url!=="string"||body.url.length>5000)throw new Error("URL inválida");
+  localRequest(req);const body=await readLimitedJson(req,16384);if(typeof body.url!=="string"||body.url.length>5000)throw new Error("URL inválida");
   const previous=cache.get(body.url);if(previous&&previous.until>Date.now())return new Response(previous.text,{headers:{"Content-Type":"text/vtt; charset=utf-8"}});
   let url=await target(body.url);const signal=AbortSignal.timeout(15000);let response:Response|undefined;
   for(let hop=0;hop<5;hop++){

@@ -1,6 +1,7 @@
 import { getProviders, defaultProviders } from "@/lib/default-providers";
 import { libraryId } from "@/lib/open-media";
 import { secret } from "@/lib/runtime-env";
+import {readLimitedJson} from "@/lib/luma/request-body";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db,providerHealth,list, put, remove, ready, invalidateCache, deleteProfile, deleteProgress, deleteSeriesProgress } from "@/lib/db";
@@ -16,7 +17,7 @@ import {describeAddonManifest, nuvioManifestUrl, nuvioRepositories} from "@/lib/
 import {cineHackExternal,isCineHackManifest} from "@/lib/cinehack";
 import { randomUUID } from "node:crypto";
 import { ownsBackend } from "@/lib/luma/desktop-control";
-import {accountProviderAction,providerNamespace} from "@/lib/provider-accounts";
+import {accountProviderAction,providerNamespace,withProviderScope} from "@/lib/provider-accounts";
 import { cloudAction, cloudProfileFlags, requireProfile, updateCloudProfile } from "@/lib/profile-cloud";
 import { ConfiguredProvider, kindOf, normalizeAddonStream } from "@/lib/providers";
 export const runtime = "nodejs";
@@ -59,7 +60,7 @@ async function handle(req: NextRequest) {
         providerId:z.string().regex(/^[a-z0-9_.:-]{1,90}$/i),
         mediaKey:z.string().regex(/^(?:movie|tv):[0-9]+(?::[0-9]+:[0-9]+)?$/),
         resourceId:z.string().min(1).max(200).regex(/^[^\r\n]+$/),
-      }).parse(await req.json());
+      }).parse(await readLimitedJson(req,4096));
       const config=(await getProviders()).find(item=>item.enabled&&item.kind==="catalog-http"&&item.id===value.providerId);
       if(!config)return NextResponse.json({error:"Renovación no disponible"},{status:404});
       const source=await new ConfiguredProvider(config).renew(value.mediaKey,value.resourceId,
@@ -144,7 +145,7 @@ async function handle(req: NextRequest) {
 
     }
     if (req.method === "POST") {
-      const body = await req.json();
+      const body = await readLimitedJson(req);
       if (action === "setup-guide") {
         await put("setup-guide","welcome",{seen:true});
         return {ok:true};
@@ -440,7 +441,7 @@ async function handle(req: NextRequest) {
 }
 async function response(req: NextRequest) {
   try {
-    const result = await handle(req);
+    const result = await withProviderScope(req.headers.get("x-luma-profile"),()=>handle(req));
     return result instanceof NextResponse
       ? result
       : NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });

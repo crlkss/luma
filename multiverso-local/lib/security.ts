@@ -1,40 +1,9 @@
-import { secret } from "@/lib/runtime-env";
 import {providerDiagnostics,webDiagnostic} from "./web-diagnostics";
-
-
-import { isIP } from "node:net";
-
+import {providerTarget} from "./provider-network";
+import {readLimitedText} from "./luma/request-body";
+export {httpUrl} from "./http-url";
+export {privateAddress,allowedProvider} from "./provider-network";
 export {localRequest} from "./luma/local-request";
-
-export function httpUrl(value: string) {
-  const u = new URL(value);
-  if (!["http:", "https:"].includes(u.protocol) || u.username || u.password)
-    throw new Error("Usa una URL HTTP(S) sin credenciales");
-  return u;
-}
-
-export function privateAddress(ip: string) {
-  return /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|::1$|::$|f[cd]|fe[89ab]|::ffff:)/i.test(
-    ip,
-  );
-}
-
-export async function allowedProvider(value: string, configuredOrigin?:string) {
-  const u = httpUrl(value);
-  const allowed = (secret("PROVIDER_ALLOWED_HOSTS") || "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase());
-  allowed.push("torrentio.strem.fun", "thepiratebay-plus.strem.fun", "mediafusion.elfhosted.com");
-  allowed.push("87d6a6ef6b58-webstreamrmbg.baby-beamup.club", "pigamer37.alwaysdata.net");
-  if (u.origin!==configuredOrigin&&!allowed.includes(u.hostname.toLowerCase()))
-    throw new Error(`Autoriza ${u.hostname} en PROVIDER_ALLOWED_HOSTS`);
-  const addresses = isIP(u.hostname)
-    ? [{ address: u.hostname }]
-    : await publicAddresses(u.hostname);
-  if (!addresses.length || addresses.some((x) => privateAddress(x.address)))
-    throw new Error("Los complementos deben usar direcciones públicas");
-  return u;
-}
 
 export function retryAfter(value:string|null){
  if(!value)return 0;
@@ -54,8 +23,10 @@ export async function providerJson(url: string, parent?:AbortSignal, configuredO
   for (let hop = 0; hop <= 5; hop++) {
     const started=performance.now();
     const context=providerDiagnostics.getStore();
+    let agent: Awaited<ReturnType<typeof providerTarget>>["agent"]|undefined;
     try{
-    const target = await allowedProvider(current,configuredOrigin);
+    const permitted=await providerTarget(current,configuredOrigin);
+    const target=permitted.url;agent=permitted.agent;
     signal.throwIfAborted();
     const headers:Record<string,string>={Accept:"application/json"};
     if(browserHeaders&&target.origin===configuredOrigin){
@@ -63,11 +34,11 @@ export async function providerJson(url: string, parent?:AbortSignal, configuredO
       headers.Referer=target.origin+"/";
     }
     const r = await fetch(target.toString(), {
-      // Torrentio explicitly requires follow; Edge does not implement error.
-      redirect: target.hostname === "torrentio.strem.fun" ? "follow" : "manual",
+      redirect: "manual",
+      dispatcher: agent,
       headers,
       signal,
-    });
+    } as RequestInit);
     if(context){
       const mime=r.headers.get("content-type")||"";
       webDiagnostic("http-response",{...context,ms:Math.round(performance.now()-started),status:r.status,
@@ -94,8 +65,7 @@ export async function providerJson(url: string, parent?:AbortSignal, configuredO
         throw new ProviderHttpError(429,"Límite de consultas del proveedor (HTTP 429). Inténtalo más tarde.",retryAfter(r.headers.get("retry-after")));
       throw new ProviderHttpError(r.status);
     }
-    const body = await r.text();
-    if (body.length > 2_000_000) throw new Error("Respuesta demasiado grande");
+    const body = await readLimitedText(r,2_000_000);
     try { return JSON.parse(body); }
     catch { throw new Error("El proveedor no devolvió JSON válido"); }
     }catch(error){
@@ -103,16 +73,7 @@ export async function providerJson(url: string, parent?:AbortSignal, configuredO
         status:error instanceof ProviderHttpError?error.status:undefined,
         reason:signal.aborted?"aborted":error instanceof ProviderHttpError?"http-status":"validation-network-or-json"});
       throw error;
-    }
+    }finally{await agent?.destroy();}
   }
   throw new Error("No se pudo completar la redirección del proveedor");
-}
-
-async function publicAddresses(host:string):Promise<{address:string}[]> {
- const responses=await Promise.all(["A","AAAA"].map(async type=>{
- const r=await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`, {headers:{accept:"application/dns-json"},signal:AbortSignal.timeout(5000)});
- if(!r.ok) throw new Error("No se pudo validar el proveedor");
- const data=await r.json() as {Answer?:{type:number,data:string}[]};
- return (data.Answer||[]).filter(a=>a.type===1||a.type===28).map(a=>({address:a.data}));
- })); return responses.flat();
 }

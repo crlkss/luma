@@ -1,11 +1,21 @@
+import {AsyncLocalStorage} from "node:async_hooks";
 import {db,list,put} from "./db";
 import {cloudProfileFlags,requireProfile} from "./profile-cloud";
 import type {ProviderConfig} from "./types";
 import {providerMap,sameProviderMap,type ProviderMap} from "./luma/provider-sync";
 let selected:string|undefined;
-export function selectProviderProfile(profile:string,locked=false){selected=locked?"!locked":cloudProfileFlags(profile).cloud?profile:undefined;}
-export function providerNamespace(kind:string){return kind==="stremio"&&selected?`providers:${selected}`:"providers";}
-export async function storedProviders(){const local=await list<ProviderConfig>("providers");if(!selected)return local;return [...local.filter(row=>row.kind!=="stremio"),...(selected==="!locked"?[]:await list<ProviderConfig>(`providers:${selected}`))];}
+const scopeContext=new AsyncLocalStorage<{namespace?:string}>();
+function accountScope(profile:string){const flags=cloudProfileFlags(profile);return flags.needsPin?"!locked":flags.cloud?profile:undefined;}
+export function withProviderScope<T>(profile:string|null,work:()=>T):T{
+ const namespace=profile&&/^[\w-]{1,80}$/.test(profile)?accountScope(profile):selected;
+ return scopeContext.run({namespace},work);
+}
+function currentScope(){const context=scopeContext.getStore();const scope=context?context.namespace:selected;
+ return scope&&scope!=="!locked"&&cloudProfileFlags(scope).needsPin?"!locked":scope;
+}
+export function selectProviderProfile(profile:string,locked=false){selected=locked?"!locked":accountScope(profile);}
+export function providerNamespace(kind:string){const scope=currentScope();if(kind!=="stremio"||!scope)return "providers";if(scope==="!locked")throw Error("Abre tu perfil con su PIN.");return `providers:${scope}`;}
+export async function storedProviders(){const scope=currentScope();const local=await list<ProviderConfig>("providers");if(!scope)return local;return [...local.filter(row=>row.kind!=="stremio"),...(scope==="!locked"?[]:await list<ProviderConfig>(`providers:${scope}`))];}
 export async function accountProviderAction(input:{profile:string;operation:string;importLegacy?:boolean;expected?:ProviderMap;providers?:ProviderMap}){
  const profile=input.profile;if(!cloudProfileFlags(profile).cloud)throw Error("Abre un perfil sincronizado.");requireProfile(profile);
  const namespace=`providers:${profile}`;

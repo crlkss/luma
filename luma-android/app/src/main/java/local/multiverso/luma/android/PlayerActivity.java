@@ -797,16 +797,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         super.finish();
     }
 
-    private boolean isPlayableUri(Uri uri) {
-        if(uri==null)return false;
-        if("https".equals(uri.getScheme())||"http".equals(uri.getScheme())||"content".equals(uri.getScheme()))return true;
-        if("luma-p2p".equals(uri.getScheme()))return uri.getHost()!=null&&uri.getHost().matches("[0-9a-f]{40}");
-        if(!"file".equals(uri.getScheme())||uri.getPath()==null)return false;
-        try{
-            String file=new java.io.File(uri.getPath()).getCanonicalPath();
-            return file.startsWith(getCacheDir().getCanonicalPath()+java.io.File.separator)||file.startsWith(new java.io.File(getFilesDir(),"offline-downloads").getCanonicalPath()+java.io.File.separator);
-        }catch(java.io.IOException error){return false;}
-    }
+    private boolean isPlayableUri(Uri uri){return PlaybackMediaPolicy.isPlayableUri(this,uri);}
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
@@ -881,7 +872,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
             Uri subtitle=skipExternalSubtitles?null:selectedSubtitle();
             if(subtitle!=null){
                 item.setSubtitleConfigurations(java.util.Collections.singletonList(new MediaItem.SubtitleConfiguration.Builder(subtitle)
-                    .setMimeType(subtitleMimeType(subtitle)).setLanguage(subtitleLanguage(subtitle)).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()));
+                    .setMimeType(PlaybackMediaPolicy.subtitleMimeType(subtitle)).setLanguage(subtitleLanguage(subtitle)).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()));
             }
             if(selected!=null){
                 String kind=selected.optString("kind");
@@ -924,7 +915,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         for(int i=0;tracks!=null&&i<tracks.length();i++){
             JSONObject track=tracks.optJSONObject(i);
             if(track==null||track.optBoolean("forced"))continue;
-            int rank=SubtitlePreference.rank(preferences,subtitleCode(track));
+            int rank=SubtitlePreference.rank(preferences,PlaybackMediaPolicy.subtitleCode(track));
             if(rank>=best)continue;
             String address=Catalog.artwork(track.optString("url"));
             if(address.isEmpty())continue;
@@ -940,23 +931,9 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         for(int i=0;tracks!=null&&i<tracks.length();i++){
             JSONObject entry=tracks.optJSONObject(i);
             if(entry!=null&&trackUri.toString().equals(Catalog.artwork(entry.optString("url"))))
-                return subtitleCode(entry);
+                return PlaybackMediaPolicy.subtitleCode(entry);
         }
         return null;
-    }
-
-    private static String subtitleMimeType(Uri uri) {
-        String path=uri.getPath()==null?"":uri.getPath().toLowerCase(java.util.Locale.ROOT);
-        if(path.endsWith(".ass")||path.endsWith(".ssa"))return MimeTypes.TEXT_SSA;
-        if(path.endsWith(".vtt")||("commons.wikimedia.org".equals(uri.getHost())&&"/w/api.php".equals(path)
-            &&"timedtext".equals(uri.getQueryParameter("action"))&&"vtt".equals(uri.getQueryParameter("trackformat"))))
-            return MimeTypes.TEXT_VTT;
-        return MimeTypes.APPLICATION_SUBRIP;
-    }
-
-    private static String subtitleCode(JSONObject entry){
-        String language=entry.optString("lang",entry.optString("language")).replace('_','-');
-        return SubtitlePreference.normalize(language);
     }
 
     private void updateTorrent() throws org.json.JSONException {
@@ -1773,7 +1750,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 if(track==null)continue;
                 String address=Catalog.artwork(track.optString("url"));
                 if(address.isBlank()||!seen.add(address))continue;
-                String code=subtitleCode(track);
+                String code=PlaybackMediaPolicy.subtitleCode(track);
                 String title=trackName(code);
                 Uri candidate=Uri.parse(address);
                 choices.add(new PlayerControls.Choice(title,"Fuente externa",candidate.equals(subtitleOriginal)&&!disabled,
@@ -1893,7 +1870,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                 String sentKey=key;
                 double seconds=Math.max(0,player.getCurrentPosition())/1000.0;
                 JSONObject playback;
-                try{playback=castPayload(sentKey,seconds);}
+                try{playback=PlaybackMediaPolicy.castPayload(media,sentKey,seconds);}
                 catch(Exception e){input.setError("Este contenido no se puede enviar.");return;}
                 button.setEnabled(false);
                 app.io.execute(()->{
@@ -1919,28 +1896,6 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         prompt.show();
     }
 
-    private JSONObject castPayload(String playKey,double seconds) throws Exception{
-        JSONObject payload=new JSONObject().put("title",media.optString("title"));
-        if(media.optBoolean("live")){
-            JSONObject channel=media.getJSONObject("liveChannel");
-            return payload.put("type","live").put("providerId",channel.getString("providerId"))
-                .put("channelId",channel.getString("channelId")).put("channelType",channel.getString("channelType"))
-                .put("providerName",channel.optString("providerName"));
-        }
-        String type=media.optString("type");
-        payload.put("type",type).put("id",media.getLong("id")).put("seconds",Math.min(seconds,999999))
-            .put("imdb",media.optString("imdb")).put("year",media.optString("year"))
-            .put("metadataSource",media.optString("metadataSource"));
-        if(type.equals("tv")){
-            JSONObject episode=media.optJSONObject("playbackEpisode");
-            String[] parts=playKey.split(":");
-            if(episode!=null)payload.put("season",episode.getInt("season_number")).put("episode",episode.getInt("episode_number"));
-            else if(parts.length==4)payload.put("season",Integer.parseInt(parts[2])).put("episode",Integer.parseInt(parts[3]));
-            else throw new IllegalArgumentException("Selecciona un episodio.");
-        }
-        return payload;
-    }
-
     private void attachment(boolean text){
         EditText input=new EditText(this);input.setSingleLine();input.setHint("https://");
         new AlertDialog.Builder(this).setTitle(text?"Subtítulos externos":"Audio de la misma edición")
@@ -1954,7 +1909,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void selectSubtitle(Uri target,String language){
-        externalSubtitles.load(target,subtitleMimeType(target),subtitleDataSource,()->{
+        externalSubtitles.load(target,PlaybackMediaPolicy.subtitleMimeType(target),subtitleDataSource,()->{
             subtitleOriginal=target;subtitle=target;externalSubtitleLanguage=language;skipExternalSubtitles=false;
             if(language!=null&&!language.isBlank())rememberSeriesLanguage(C.TRACK_TYPE_TEXT,language);
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -1979,7 +1934,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                     String text=subsenseSubtitle!=null&&Uri.fromFile(subsenseSubtitle).equals(original)
                         ?new String(java.nio.file.Files.readAllBytes(subsenseSubtitle.toPath()),java.nio.charset.StandardCharsets.UTF_8)
                         :app.net.get(original.toString(),5000);
-                    String extension=MimeTypes.TEXT_VTT.equals(subtitleMimeType(original))?".vtt":".srt";
+                    String extension=MimeTypes.TEXT_VTT.equals(PlaybackMediaPolicy.subtitleMimeType(original))?".vtt":".srt";
                     adjusted=java.io.File.createTempFile("luma-subtitle-",extension,getCacheDir());
                     try(var output=new java.io.FileOutputStream(adjusted)){
                         output.write(SubtitleTiming.shift(text,Math.round(seconds*1000)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1989,7 +1944,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
                         if(player==null||!original.equals(subtitleOriginal)){ready.delete();return;}
                         java.io.File previous=adjustedSubtitle;
                         adjustedSubtitle=ready;subtitle=Uri.fromFile(ready);
-                        externalSubtitles.load(subtitle,subtitleMimeType(subtitle),subtitleDataSource,()->{},
+                        externalSubtitles.load(subtitle,PlaybackMediaPolicy.subtitleMimeType(subtitle),subtitleDataSource,()->{},
                             ()->Toast.makeText(this,"No se pudo ajustar el subtítulo.",Toast.LENGTH_SHORT).show());
                         if(previous!=null)previous.delete();
                     });

@@ -6,8 +6,7 @@ import {browserSources,httpsUrl,libraryProvider} from "./browser-sources";
 import {mergeWebProviders,webProviderDefaults,type WebProvider} from "./stremio-settings";
 import {nuveRecommendations} from "@/lib/stremio-presets";
 import {browserFamily,type DocumentKind} from "./browser-family";
-import {readDeviceRecord,writeDeviceRecord} from "@/lib/luma/device-vault";
-import {providerMap,sameProviderMap,type ProviderMap} from "@/lib/luma/provider-sync";
+import {browserProviderAccounts} from "./browser-provider-accounts";
 
 type RecordSet = { progress:Record<string,Progress>;watchlist:Record<string,Media>;watchnotes:Record<string,WatchNote> };
 type Store = { profiles:Profile[]; data:Record<string,RecordSet>; providers:WebProvider[]; hiddenProviders?:string[]; library:Media[]; seen:boolean; nuvePriorityVersion?:number };
@@ -44,40 +43,8 @@ export function installBrowserApi() {
     try{localStorage.setItem(storageKey,JSON.stringify(data));cachedStore=data;}
     catch(error){cachedStore=undefined;throw error;}
   };
-  let scope="", scoped:{rows:WebProvider[];baseline:ProviderMap}={rows:[],baseline:{}};
-  const scopeKey=(id:string)=>"luma:provider-account:"+id;
-  async function selectProviderScope(profile:Profile){
-    const next=profile.needsPin?"!locked":family.isCloud(profile.id)?profile.id:"";
-    if(scope===next)return;
-    scope=next;scoped={rows:[],baseline:{}};
-    if(next&&next!=="!locked"){
-      const saved=await readDeviceRecord<typeof scoped>(scopeKey(next)).catch(()=>undefined);
-      if(scope===next&&saved)scoped=saved;
-    }
-  }
-  const providersFor=(store:Store)=>scope?mergeWebProviders([...store.providers.filter(row=>row.kind!=="stremio"),...scoped.rows]):store.providers;
-  async function saveProvider(store:Store,item:WebProvider){
-    if(scope&&item.kind==="stremio"){
-      if(scope==="!locked")throw Error("Abre tu perfil.");
-      scoped.rows=[...scoped.rows.filter(row=>row.id!==item.id),item];await writeDeviceRecord(scopeKey(scope),scoped);
-    }else{store.providers=[...store.providers.filter(row=>row.id!==item.id),item];commit(store);}
-  }
-  async function providerAccount(body:any,store:Store){
-    if(scope!==body.profile||family.mediaSession()?.profile!==body.profile)throw Error("Abre tu perfil con su PIN.");
-    if(body.operation==="read"){
-      if(body.importLegacy&&!scoped.rows.length&&!Object.keys(scoped.baseline).length&&!await readDeviceRecord("luma:provider-legacy-owner")){
-        const defaults=new Map(webProviderDefaults.map(row=>[row.id,row.url]));
-        const imported=store.providers.filter(row=>row.kind==="stremio"&&row.url&&defaults.get(row.id)!==row.url);
-        if(imported.length){scoped.rows=imported;await writeDeviceRecord(scopeKey(scope),scoped);await writeDeviceRecord("luma:provider-legacy-owner",scope);}
-      }
-      return {current:providerMap(scoped.rows),baseline:scoped.baseline};
-    }
-    if(body.operation!=="apply"||!body.expected||!body.providers)throw Error("Operación inválida");
-    if(!sameProviderMap(providerMap(scoped.rows),body.expected))return {applied:false};
-    const clean=providerMap(Object.values(body.providers) as WebProvider[]);
-    if(!sameProviderMap(clean,body.providers))throw Error("Configuración remota inválida");
-    scoped={rows:Object.values(clean) as WebProvider[],baseline:clean};await writeDeviceRecord(scopeKey(scope),scoped);return {applied:true};
-  }
+  const accounts=browserProviderAccounts(family,commit);
+  const {selectProviderScope,providersFor,saveProvider,providerAccount}=accounts;
   const records=(data:Store,id:string)=>family.isCloud(id)?family.records(id):data.data[id]??=emptyRecords();
   const error=(message:string,status=400)=>Response.json({error:message},{status});
   const ok=()=>Response.json({ok:true});
@@ -175,7 +142,7 @@ export function installBrowserApi() {
           store.profiles=store.profiles.filter(item=>item.id!==key);delete store.data[key];commit(store);
         } else if(action==="provider"){
           const configured=providersFor(store).find(row=>row.id===part);
-          if(scope&&configured?.kind==="stremio"){if(configured.builtin)await saveProvider(store,{...configured,enabled:false});else {scoped.rows=scoped.rows.filter(row=>row.id!==part);await writeDeviceRecord(scopeKey(scope),scoped);}return ok();}
+          if(configured?.kind==="stremio"&&accounts.isScoped()){await accounts.removeProvider(store,configured);return ok();}
           if(part===libraryProvider.id)store.providers=store.providers.map(item=>item.id===part?{...item,enabled:false}:item);
           else {
             store.providers=store.providers.filter(item=>item.id!==part);

@@ -17,6 +17,8 @@ let discordMedia;
 
 const relayControl=crypto.randomBytes(32).toString("hex");
 const appLifetime=new AbortController(),services=require('./service-lifecycle.cjs');
+const security=require('./luma/security.cjs');
+const {audioCandidates,donorFileKey}=require('./luma/track-donors.cjs');
 const ORIGIN='http://127.0.0.1:3002';let win,pipWindow,mpv,socket,shutdown=false,playGeneration=0,currentState={},pipRestore=null,mainVideoBounds=null,pipSkipShortcut=false,pipShortcutReleaseTimer=null;const children=new Set();
 let pipWindowChrome;
 function getPipWindowChrome(){
@@ -514,7 +516,7 @@ function waitFor(url,process,timeout=STARTUP_TIMEOUT,method='HEAD',headers,statu
  return services.ready(url,process,{timeout,method,headers,status,pollMs,signal:appLifetime.signal});
 }
 
-function trusted(event){if(event.sender!==win?.webContents||new URL(event.senderFrame.url).origin!==ORIGIN)throw new Error('Origen no permitido');}
+function trusted(event){security.assertTrustedFrame(event,win?.webContents,ORIGIN);}
 ipcMain.handle('luma:release-info',event=>{trusted(event);return releaseInfo;});
 const offlineDownloads=require('./offline-downloads.cjs').createOfflineDownloads(path.join(DATA,'offline-downloads'));
 ipcMain.handle('luma:download-media',(event,request)=>{trusted(event);return offlineDownloads.start(win.webContents,request);});
@@ -1292,47 +1294,6 @@ ipcMain.handle('player:cancel-alternate-audio',(event,generation)=>{
  if(generation===playGeneration)alternateAudioJob?.abort('cancelled');
 });
 
-function audioCandidates(sources,exclude,limit){
- const seen=new Set();
- const candidates=[];
- for(const source of sources.slice(0,64)){
-   const hints={quality:Number.isFinite(source?.quality)?source.quality:undefined,
-     seeders:Number.isFinite(source?.seeders)?Math.max(0,source.seeders):undefined,
-     audioScore:Number.isFinite(source?.audioScore)?Math.max(0,Math.min(3,source.audioScore)):0,
-     edition:typeof source?.edition==='string'&&/^[a-z0-9_.-]{1,40}$/i.test(source.edition)?source.edition:undefined};
-   if(['http','hls','dash'].includes(source?.kind)){
-     try{
-       const url=new URL(source.url);
-       if(!['http:','https:'].includes(url.protocol)||url.username||url.password||source.url.length>8000||seen.has(donorFileKey(source)))continue;
-       seen.add(donorFileKey(source));candidates.push({id:source.id,kind:source.kind,url:source.url,http:source.http,filename:source.filename,...hints});
-       if(candidates.length===limit)break;
-     }catch{}
-     continue;
-   }
-   const hash=String(source?.infoHash||'').toLowerCase();
-   const key=donorFileKey(source);
-   if(source?.kind!=='torrent'||!/^[a-f0-9]{40}$/.test(hash)||hash===String(exclude||'').toLowerCase()||seen.has(key))continue;
-   seen.add(key);
-   candidates.push({kind:'torrent',infoHash:hash,...hints,
-     episodePack:source.episodePack===true,
-     episodeNumbering:source.episodeNumbering,
-     fileIdx:Number.isInteger(source.fileIdx)&&source.fileIdx>=0?source.fileIdx:undefined,
-     filename:typeof source.filename==='string'?source.filename.slice(0,500):undefined,
-     ...(typeof source.name==='string'?{name:source.name.slice(0,500)}:{}),
-     trackers:(Array.isArray(source.trackers)?source.trackers:[]).slice(0,20).filter(tracker=>
-       typeof tracker==='string'&&tracker.length<500&&/^(?:tracker:)?(?:https?|udp|wss?):\/\//i.test(tracker))});
-   if(candidates.length===limit)break;
- }
- return candidates;
-}
-
-const validAudioLanguage=language=>typeof language==='string'&&language!=='und'&&/^(?:[a-z]{2,3}|es-ES|es-419)$/.test(language);
-function donorFileKey(source){
- if(source?.kind!=='torrent')return require('./http-source.cjs').identity(source)||'';
- return JSON.stringify([String(source?.infoHash||'').toLowerCase(),
-   Number.isInteger(source?.fileIdx)?source.fileIdx:null,
-   typeof source?.filename==='string'?source.filename.replace(/\\/g,'/').toLowerCase():null]);
-}
 function findHttpDonor(context,candidates,url){
  return candidates.find(source=>source.kind!=='torrent'&&context.donorUrls.get(donorFileKey(source))===url);
 }
@@ -2213,13 +2174,13 @@ win=new BrowserWindow({width:1440,height:920,minWidth:800,minHeight:600,fullscre
  </style><body><div role="status" aria-label="Cargando"></div></body></html>`));
 
  win.webContents.setWindowOpenHandler(({url,frameName})=>{
-   if(url==='about:blank'&&/^multiverso-player-controls-[a-f0-9-]{36}$/.test(frameName)&&new URL(win.webContents.getURL()).origin===ORIGIN){
+   if(url==='about:blank'&&/^multiverso-player-controls-[a-f0-9-]{36}$/.test(frameName)&&security.sameOrigin(win.webContents.getURL(),ORIGIN)){
      return {action:'allow',overrideBrowserWindowOptions:{
        parent:win,show:false,frame:false,transparent:true,resizable:false,movable:false,
        skipTaskbar:true,hasShadow:false,fullscreenable:false,backgroundColor:'#00000000',
      }};
    }
-   if(/^https?:\/\//.test(url))void shell.openExternal(url);
+   const external=security.externalUrl(url);if(external)void shell.openExternal(external).catch(()=>{});
    return {action:'deny'};
  });
  win.webContents.on('did-create-window',(overlay,details)=>{
@@ -2249,9 +2210,9 @@ win=new BrowserWindow({width:1440,height:920,minWidth:800,minHeight:600,fullscre
    });
  });
 
- win.webContents.on('will-navigate',(e,url)=>{if(new URL(url).origin!==ORIGIN)e.preventDefault();});
+ security.protectNavigation(win.webContents,ORIGIN);
 
- win.webContents.session.setPermissionRequestHandler((wc,permission,callback)=>callback(wc===win.webContents&&wc.getURL().startsWith(ORIGIN+'/')&&['fullscreen','local-network-access'].includes(permission)));
+ security.configurePermissions(win.webContents,ORIGIN);
 
  const webStarted=performance.now();
  await Promise.all([splash,waitFor(ORIGIN+'/api/desktop-ready',server,STARTUP_TIMEOUT,'GET',{

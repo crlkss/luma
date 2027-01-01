@@ -1,7 +1,10 @@
 import {createServer} from "node:http";
 import {createReadStream} from "node:fs";
 import {mkdir,readFile,realpath,rm,stat} from "node:fs/promises";
-import {join,resolve} from "node:path";
+import {join} from "node:path";
+import {loadConfig} from "./config.mjs";
+export {loadConfig} from "./config.mjs";
+import {tokenPattern,profilePattern,keyPattern,stremioPattern} from "./protocol.mjs";
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as delay} from "node:timers/promises";
@@ -14,11 +17,6 @@ const mib=1024*1024;
 const fragmentLimit=48*mib;
 const playlistLimit=mib;
 const handle=()=>randomBytes(24).toString("hex");
-const tokenPattern=/^[a-f0-9]{48}$/;
-const hashPattern=/^[a-f0-9]{64}$/;
-const profilePattern=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const keyPattern=/^(?:movie|tv):\d{1,14}(?::\d{1,4}:\d{1,5})?$/;
-const stremioPattern=/^(?:tt\d{7,12}|tmdb:\d{1,12})(?::\d{1,4}:\d{1,5})?$/;
 const localAsset=/^(?:index\.m3u8|track-(?:video|audio[0-7])\.m3u8|init-(?:video|audio[0-7])(?:-\d+)?\.mp4|segment-(?:video|audio[0-7])-\d{6,8}\.m4s)$/;
 const playlistType="application/vnd.apple.mpegurl";
 const knownTypes=new Set([playlistType,"video/mp2t","video/mp4","audio/mp4","audio/aac",
@@ -30,46 +28,6 @@ const json=(res,status,body)=>{
   res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
   res.end(JSON.stringify(body));
 };
-
-export function loadConfig(raw){
-  const origins=new Set((raw.origins??[]).map(value=>{
-    const origin=new URL(value);
-    if(origin.protocol!=="https:"||origin.origin!==value)throw new Error("Configura orígenes HTTPS exactos.");
-    return origin.origin;
-  }));
-  if(!origins.size)throw new Error("Faltan los orígenes web de Luma.");
-  const names=values=>new Set((values??[]).map(value=>{
-    if(typeof value!=="string"||!/^[a-z0-9]+(?:[.-][a-z0-9]+)+$/.test(value))throw new Error("Configura nombres de dominio exactos.");
-    return value;
-  }));
-  const sources=(raw.sources??[]).slice(0,32).map(group=>{
-    const policy={hosts:names(group.hosts),publicHttp:names(group.publicHttp),upgradeHttp:names(group.upgradeHttp)};
-    policy.httpRedirects=new Map((group.httpRedirects??[]).map(({from,to})=>[from,names(to)]));
-    policy.torboxMedia=group.torboxMedia===true;
-    const addon=group.manifest?sourceUrl(group.manifest,policy):undefined;
-    const clientHost=group.clientManifestHost;
-    if(clientHost&&(!policy.hosts.has(clientHost)||!["plus.nuvehub.app","debrid.nuvehub.app","deluxe.nuvehub.app","www.primerlatino.com"].includes(clientHost)))throw new Error("Complemento de usuario no permitido.");
-    if(addon&&(addon.protocol!=="https:"||!addon.pathname.endsWith("/manifest.json")))
-      throw new Error("El complemento debe tener un manifiesto HTTPS.");
-    if(!/^[\p{L}\p{N} .+_-]{1,45}$/u.test(group.name??""))
-      throw new Error("El proveedor necesita un nombre visible.");
-    const profiles=new Set((group.profiles??[]).filter(value=>typeof value==="string"&&profilePattern.test(value)));
-    if(!clientHost&&(addon||group.allProfiles!==true)&&!profiles.size)throw new Error("Asigna los perfiles autorizados de cada proveedor.");
-    return {name:group.name,policy,addon,clientHost,profiles,allProfiles:!addon&&group.allProfiles===true,
-      headers:authorizedHeaders(group.headers),items:group.items??{}};
-  });
-  if(raw.accessHash!==undefined&&(typeof raw.accessHash!=="string"||!hashPattern.test(raw.accessHash)))
-    throw new Error("Código de acceso inválido.");
-  return {origins,sources,workspace:resolve(raw.workspace??"./work"),
-    accessHash:raw.accessHash?Buffer.from(raw.accessHash,"hex"):undefined,
-    maxFileBytes:Math.max(64,Math.min(32768,Number(raw.maxFileMiB)||2048))*mib,
-    maxOutputBytes:Math.max(64,Math.min(16384,Number(raw.maxOutputMiB)||2048))*mib,
-    threads:Math.max(1,Math.min(2,Number(raw.threads)||2)),
-    maxConversions:Math.max(1,Math.min(2,Number(raw.maxConversions)||2)),
-    maxStored:Math.max(1,Math.min(3,Number(raw.maxStored)||3)),
-    maxSpoolBytes:Math.max(16,Math.min(32768,Number(raw.maxSpoolMiB)||Number(raw.maxFileMiB)||2048))*mib,
-    clientRemux:raw.clientRemux===true};
-}
 
 export async function verifyProfile(profile,token,signal){
   if(!profilePattern.test(profile)||!tokenPattern.test(token))return false;
@@ -230,7 +188,10 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
   function allowed(key,count){
     const now=Date.now();
     let bucket=quota.get(key);
-    if(!bucket||bucket.until<=now){bucket={until:now+60_000,count:0};quota.set(key,bucket);}
+    if(!bucket||bucket.until<=now){
+      if(!bucket&&quota.size>=4096){for(const [id,entry] of quota)if(entry.until<=now)quota.delete(id);if(quota.size>=4096)return false;}
+      bucket={until:now+60_000,count:0};quota.set(key,bucket);
+    }
     return ++bucket.count<=count;
   }
   function createSession(owner,source,policy,preferred,viewer){
@@ -540,6 +501,9 @@ export function mediaGateway(config,{checkProfile=verifyProfile,upstream=openUps
   });
   server.requestTimeout=15_000;
   server.headersTimeout=10_000;
+  server.maxHeadersCount=64;
+  server.maxConnections=256;
+  server.maxRequestsPerSocket=1000;
   server.on("close",()=>{clearInterval(cleanup);for(const session of sessions.values())void discard(session);});
   return server;
 }
