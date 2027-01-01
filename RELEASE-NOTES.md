@@ -1,3 +1,8 @@
+# Luma 1.0.57 · Android, Android TV, Windows y Web
+
+- Los complementos HTTPS configurados en un perfil sincronizado se recuperan automáticamente en tus dispositivos.
+- Las direcciones privadas se cifran y permanecen asociadas a la propia cuenta.
+
 # Luma 1.0.56 Â· Android, Android TV, Windows y Web
 
 - Descargas tiene su propia secciÃ³n en la navegaciÃ³n principal de los dispositivos compatibles.

@@ -99,6 +99,7 @@ final class MobileApi {
             case "download-action" -> {return new JSONObject().put("items",OfflineDownloads.from(context).action(body.getString("profile"),body.getString("id"),body.getString("command")));}
             case "addon" -> {return providers.addon(body);}
             case "provider","provider-url","provider-toggle","provider-priority" -> providers.change(route,body);
+            case "provider-account" -> {return providers.account(body); }
             case "setup-guide" -> app.store.put("setup-guide","welcome",ok());
             case "refresh" -> {}
             case "profile" -> saveProfile(body);
@@ -362,6 +363,7 @@ final class MobileApi {
         String namespace=locked?"":profileNamespace(id);
         JSONObject state=new JSONObject().put("profiles",roster).put("profileId",id).put("needsPin",locked)
             .put("familyLinked",app.together.connected()).put("setupPending",app.store.get("setup-guide","welcome")==null);
+        providers.selectProfile(id,profile.optBoolean("cloud"),locked||rosterOnly);
         if(rosterOnly)return state;
         return state.put("providers",providers.list()).put("library",app.store.list("library"))
             .put("progress",locked?new JSONArray():app.store.list("progress:"+namespace))
@@ -385,6 +387,7 @@ final class MobileApi {
 
     private JSONObject family(JSONObject body) throws Exception {
         String action=body.getString("action"), selected="";
+        if(action.equals("providers-sync")){String id=body.getString("profileId");if(!app.together.isUnlocked(id))throw new IllegalArgumentException("Abre tu perfil con su PIN.");return app.together.action(action,body);}
         switch(action) {
             case "status" -> {}
             case "create","join" -> {app.together.connect(action,body.optString("code",""));app.together.cacheProfiles();}

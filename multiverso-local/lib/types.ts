@@ -97,6 +97,7 @@ export type ProviderConfig = {
   kind: "stremio" | "nuvio-plugin" | "direct" | "prowlarr" | "catalog-http" | "realdebrid" | "alldebrid";
   addonPlatform?: "stremio" | "nuvio";
   addonCatalogs?: boolean;
+  addonTmdbStreams?: boolean;
   enabled: boolean;
   url: string;
   priority: number;

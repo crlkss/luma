@@ -6,6 +6,7 @@ type FamilyStatus = {
   connected: boolean;
   configured: boolean;
   selected?: string;
+  providers?: import("./provider-sync").ProviderMap;
   profiles?: Profile[];
   parties?: Party[];
   lastSync?: number;

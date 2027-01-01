@@ -1,4 +1,4 @@
-import { list } from "./db";
+import {storedProviders} from "./provider-accounts";
 import { mediaKey,type ProviderConfig } from "./types";
 import {playbackExample,playbackExampleUrl} from "./demo";
 import {libraryId,libraryProvider,retiredLibraryIds} from "./open-media";
@@ -13,7 +13,7 @@ export const defaultProviders: ProviderConfig[] = [
  ...stremioPresets,
 ];
 export async function getProviders():Promise<ProviderConfig[]> {
- const stored=await list<ProviderConfig>("providers");
+ const stored=await storedProviders();
  const presets=process.env.LUMA_NUVIO_PLUGINS==="1"?[...defaultProviders,...nuvioPluginPresets]:defaultProviders;
  const merged=presets.map(preset=>{
    const saved=stored.find(item=>item.id===preset.id&&item.kind===preset.kind)

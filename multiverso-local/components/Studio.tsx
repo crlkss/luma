@@ -2,7 +2,7 @@
 
 import {readHiddenRecommendations,hideRecommendation,restoreRecommendation} from "@/lib/luma/recommendation-feedback";
 import {titleAliases as recommendationAliases} from "@/lib/luma/taste-ranking";
-import {api,resolveFast,currentSources} from "./studio/client";
+import {api,resolveFast,currentSources,syncAccountProviders} from "./studio/client";
 import Modal from "./studio/Modal";
 import SettingsModal,{type SettingsTab,type Theme} from "./studio/SettingsModal";
 import SourceSettings,{useSourcePriority} from "./studio/SourceSettings";
@@ -274,6 +274,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
     finally{creatingPartyRef.current=false;setCreatingParty(false);}
   }
   const stateVersion=useRef(0);
+  const legacyProviderOwner=useRef(typeof window!=="undefined"?localStorage.getItem("multiverso-profile"):null);
   const renderedFamilyVersion=useRef<{profile:string;version:number}|undefined>(undefined);
   const detailVersion = useRef(0);
   const detailOpening=useRef<DOMRect>(undefined);
@@ -281,7 +282,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   const resolveSearch=useRef<AbortController|null>(null);
   useEffect(()=>()=>resolveSearch.current?.abort(),[]);
   const notify = (s: string) => setToast(s);
-  async function loadState() {
+  async function loadState(skipProviderSync=false) {
     const startedAt=Date.now();
     const version=++stateVersion.current;
     const rosterOnly=television&&!profileChosen;
@@ -306,6 +307,9 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       setupPending.current=!!d.setupPending&&!setupSeen;
       if(rosterOnly)return;
       setProviders(previous=>{const next=Array.isArray(d.providers)?d.providers:[];return JSON.stringify(previous)===JSON.stringify(next)?previous:next;});
+      if(!skipProviderSync&&profileChosen&&!d.needsPin&&d.profileId===profile&&usableProfiles.some(item=>item.id===profile&&item.cloud)){
+        void syncAccountProviders(profile,legacyProviderOwner.current===profile).then(changed=>{if(changed&&version===stateVersion.current)void loadState(true);}).catch(()=>{});
+      }
       const validMedia=(rows:unknown[])=>rows.filter((item):item is Media=>!!item&&typeof item==="object"&&
         Number.isFinite((item as Media).id)&&["movie","tv"].includes((item as Media).type)&&typeof (item as Media).title==="string");
       setLibrary(Array.isArray(d.library)?validMedia(d.library):[]);
@@ -339,7 +343,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   }
   useEffect(() => {
     void loadState();
-  }, [profile,television&&profileChosen]);
+  }, [profile,profileChosen]);
   useEffect(()=>{
     if(television&&profilesLoaded&&!profileChosen)tvDiagnostic("profile-picker");
   },[television,profilesLoaded,profileChosen]);
@@ -356,7 +360,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
         const current=result.profiles?.find(item=>item.id===profile);
         if(profileChosen&&(current?.needsPin||(!current&&cloudProfileOpen)))setProfileChosen(false);
         const rendered=renderedFamilyVersion.current;
-        if(!web||result.familyVersion===undefined||rendered?.profile!==profile||rendered?.version!==result.familyVersion)
+        if(!web||profileChosen&&cloudProfileOpen||result.familyVersion===undefined||rendered?.profile!==profile||rendered?.version!==result.familyVersion)
           await loadState();
       }catch{/* Local playback and lists remain available during an outage. */}
       finally{pending=false;}
@@ -801,7 +805,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
   const saved = useMemo(()=>new Set(watchlist.map(item=>mediaKey(item))),[watchlist]);
   function selectProfile(id:string){
     if(television)tvDiagnostic("profile-selected");
-    if(id!==profile){stateVersion.current++;setProgress([]);setWatchlist([]);}
+    if(id!==profile){stateVersion.current++;setProgress([]);setWatchlist([]);setProviders([]);}
     setProfile(id);
     if(television&&id!==profile){setHydratedProfile(undefined);setSocialProfile(undefined);}
     try{localStorage.setItem("multiverso-profile",id);}catch{}

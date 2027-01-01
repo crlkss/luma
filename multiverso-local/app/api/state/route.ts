@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {list,put} from "@/lib/db";
 import {getProviders} from "@/lib/default-providers";
+import {selectProviderProfile} from "@/lib/provider-accounts";
 import {cloudProfileFlags,decorateProfiles,hasCloudLink,importedProfile} from "@/lib/profile-cloud";
 import {localRequest} from "@/lib/luma/local-request";
 
@@ -22,6 +23,7 @@ export async function GET(req: Request) {
     const candidate = importedProfile(requested) || requested;
     const profile = profiles.find(entry=>entry.id===candidate)?.id || profiles[0].id;
     const { needsPin } = cloudProfileFlags(profile);
+    selectProviderProfile(profile,needsPin);
     return Response.json({
       profiles,
       setupPending: !hasCloudLink() && (await list<{seen:boolean}>("setup-guide"))[0]?.seen === false,

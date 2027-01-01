@@ -16,6 +16,7 @@ import {describeAddonManifest, nuvioManifestUrl, nuvioRepositories} from "@/lib/
 import {cineHackExternal,isCineHackManifest} from "@/lib/cinehack";
 import { randomUUID } from "node:crypto";
 import { ownsBackend } from "@/lib/luma/desktop-control";
+import {accountProviderAction,providerNamespace} from "@/lib/provider-accounts";
 import { cloudAction, cloudProfileFlags, requireProfile, updateCloudProfile } from "@/lib/profile-cloud";
 import { ConfiguredProvider, kindOf, normalizeAddonStream } from "@/lib/providers";
 export const runtime = "nodejs";
@@ -220,6 +221,7 @@ async function handle(req: NextRequest) {
         }
         return resolveSources(operation,undefined,req.signal);
       }
+      if(action==="provider-account")return accountProviderAction(body);
       if (action === "provider-toggle") {
         const v = z
           .object({ id: z.string(), enabled: z.boolean() })
@@ -229,14 +231,14 @@ async function handle(req: NextRequest) {
         );
         if (!c) throw new Error("Conector no encontrado");
         if(v.enabled && !c.url && c.id!==libraryId) throw new Error(c.setupNote || "Configura la URL del proveedor");
-        await put("providers", c.id, { ...c, enabled: v.enabled });
+        await put(providerNamespace(c.kind), c.id, { ...c, enabled: v.enabled });
         return { ok: true };
       }
       if(action === "provider-priority") {
         const {id,priority}=z.object({id:z.string().uuid(),priority:z.number().int().min(0).max(10)}).parse(body);
         const connector=(await getProviders()).find(item=>item.id===id);
         if(!connector)throw new Error("Conector no encontrado");
-        await put("providers",id,{...connector,priority});
+        await put(providerNamespace(connector.kind),id,{...connector,priority});
         return {ok:true};
       }
       if(action === "provider-url") {
@@ -250,7 +252,7 @@ async function handle(req: NextRequest) {
         const addonPlatform=/^nuvio:\/\//i.test(v.url.trim())?"nuvio":c.addonPlatform;
         if(addonPlatform==="nuvio"&&url.protocol!=="https:")throw new Error("Usa un enlace HTTPS de Nuvio.");
         validateManifest(await providerJson(url.href,req.signal,url.origin),addonPlatform==="nuvio");
-        await put("providers",c.id,{...c,addonPlatform,url:url.href,enabled:true,setupNote:undefined});
+        await put(providerNamespace(c.kind),c.id,{...c,addonPlatform,url:url.href,enabled:true,setupNote:undefined});
         return {ok:true};
       }
       if (action === "provider") {
@@ -270,7 +272,7 @@ async function handle(req: NextRequest) {
           if(!["prowlarr","catalog-http"].includes(c.kind)&&!c.mediaKey)
             throw new Error("Asocia la fuente a una clave de título");
         }
-        await put("providers", c.id, c);
+        await put(providerNamespace(c.kind), c.id, c);
         return { ok: true };
       }
       if (action === "profile") {
@@ -424,8 +426,8 @@ async function handle(req: NextRequest) {
     }
     if (req.method === "DELETE" && action === "provider") {
       const builtIn=defaultProviders.find(c=>c.id===parts[1]);
-      if(builtIn) await put("providers",builtIn.id,{...builtIn,enabled:false});
-      else await remove("providers", parts[1]);
+      if(builtIn){const configured=(await getProviders()).find(item=>item.id===builtIn.id)||builtIn;await put(providerNamespace(builtIn.kind),builtIn.id,{...configured,enabled:false});}
+      else {const configured=(await getProviders()).find(item=>item.id===parts[1]);if(configured)await remove(providerNamespace(configured.kind),parts[1]);}
       return { ok: true };
     }
     throw new Error("Operación no disponible");

@@ -6,6 +6,8 @@ import {browserSources,httpsUrl,libraryProvider} from "./browser-sources";
 import {mergeWebProviders,webProviderDefaults,type WebProvider} from "./stremio-settings";
 import {nuveRecommendations} from "@/lib/stremio-presets";
 import {browserFamily,type DocumentKind} from "./browser-family";
+import {readDeviceRecord,writeDeviceRecord} from "@/lib/luma/device-vault";
+import {providerMap,sameProviderMap,type ProviderMap} from "@/lib/luma/provider-sync";
 
 type RecordSet = { progress:Record<string,Progress>;watchlist:Record<string,Media>;watchnotes:Record<string,WatchNote> };
 type Store = { profiles:Profile[]; data:Record<string,RecordSet>; providers:WebProvider[]; hiddenProviders?:string[]; library:Media[]; seen:boolean; nuvePriorityVersion?:number };
@@ -42,6 +44,40 @@ export function installBrowserApi() {
     try{localStorage.setItem(storageKey,JSON.stringify(data));cachedStore=data;}
     catch(error){cachedStore=undefined;throw error;}
   };
+  let scope="", scoped:{rows:WebProvider[];baseline:ProviderMap}={rows:[],baseline:{}};
+  const scopeKey=(id:string)=>"luma:provider-account:"+id;
+  async function selectProviderScope(profile:Profile){
+    const next=profile.needsPin?"!locked":family.isCloud(profile.id)?profile.id:"";
+    if(scope===next)return;
+    scope=next;scoped={rows:[],baseline:{}};
+    if(next&&next!=="!locked"){
+      const saved=await readDeviceRecord<typeof scoped>(scopeKey(next)).catch(()=>undefined);
+      if(scope===next&&saved)scoped=saved;
+    }
+  }
+  const providersFor=(store:Store)=>scope?mergeWebProviders([...store.providers.filter(row=>row.kind!=="stremio"),...scoped.rows]):store.providers;
+  async function saveProvider(store:Store,item:WebProvider){
+    if(scope&&item.kind==="stremio"){
+      if(scope==="!locked")throw Error("Abre tu perfil.");
+      scoped.rows=[...scoped.rows.filter(row=>row.id!==item.id),item];await writeDeviceRecord(scopeKey(scope),scoped);
+    }else{store.providers=[...store.providers.filter(row=>row.id!==item.id),item];commit(store);}
+  }
+  async function providerAccount(body:any,store:Store){
+    if(scope!==body.profile||family.mediaSession()?.profile!==body.profile)throw Error("Abre tu perfil con su PIN.");
+    if(body.operation==="read"){
+      if(body.importLegacy&&!scoped.rows.length&&!Object.keys(scoped.baseline).length&&!await readDeviceRecord("luma:provider-legacy-owner")){
+        const defaults=new Map(webProviderDefaults.map(row=>[row.id,row.url]));
+        const imported=store.providers.filter(row=>row.kind==="stremio"&&row.url&&defaults.get(row.id)!==row.url);
+        if(imported.length){scoped.rows=imported;await writeDeviceRecord(scopeKey(scope),scoped);await writeDeviceRecord("luma:provider-legacy-owner",scope);}
+      }
+      return {current:providerMap(scoped.rows),baseline:scoped.baseline};
+    }
+    if(body.operation!=="apply"||!body.expected||!body.providers)throw Error("Operación inválida");
+    if(!sameProviderMap(providerMap(scoped.rows),body.expected))return {applied:false};
+    const clean=providerMap(Object.values(body.providers) as WebProvider[]);
+    if(!sameProviderMap(clean,body.providers))throw Error("Configuración remota inválida");
+    scoped={rows:Object.values(clean) as WebProvider[],baseline:clean};await writeDeviceRecord(scopeKey(scope),scoped);return {applied:true};
+  }
   const records=(data:Store,id:string)=>family.isCloud(id)?family.records(id):data.data[id]??=emptyRecords();
   const error=(message:string,status=400)=>Response.json({error:message},{status});
   const ok=()=>Response.json({ok:true});
@@ -71,6 +107,7 @@ export function installBrowserApi() {
             const publicLibrary=await catalog.library().catch(()=>[]);
             const profiles=roster();
             const profile=profiles.find(item=>item.id===params.get("profile"))||profiles[0];
+            await selectProviderScope(profile);
             const items=profile.needsPin?emptyRecords():records(store,profile.id);
             const returned=!profile.needsPin?pendingExternalProgress(profile.id):undefined;
             if(returned){
@@ -82,7 +119,7 @@ export function installBrowserApi() {
             }
             return Response.json({profiles,profileId:profile.id,needsPin:!!profile.needsPin,
               setupPending:!store.seen,familyLinked:family.connected(),familyVersion:family.version(),
-              providers:store.providers,library:[...store.library,...publicLibrary],
+              providers:providersFor(store),library:[...store.library,...publicLibrary],
               progress:Object.values(items.progress),watchlist:Object.values(items.watchlist),watchnotes:Object.values(items.watchnotes)});
           }
           case "status": return Response.json({tmdb:false,tvdbConfigured:false,region:"MX"});
@@ -101,7 +138,7 @@ export function installBrowserApi() {
           case "recommendations": return Response.json({items:await catalog.related(type,Number(index),params,signal)});
           case "opensubtitles": return Response.json({items:[]});
           case "web-subtitle-tracks": {
-            const subtitleArgs=[params.get("imdb")||"",params.get("season"),params.get("episode"),store.providers,signal] as const;
+            const subtitleArgs=[params.get("imdb")||"",params.get("season"),params.get("episode"),providersFor(store),signal] as const;
             if(!request.headers.get("accept")?.includes("application/x-ndjson"))
               return Response.json({items:await sources.subtitles(...subtitleArgs)});
             const encoder=new TextEncoder();
@@ -137,6 +174,8 @@ export function installBrowserApi() {
           const key=decodeURIComponent(part);
           store.profiles=store.profiles.filter(item=>item.id!==key);delete store.data[key];commit(store);
         } else if(action==="provider"){
+          const configured=providersFor(store).find(row=>row.id===part);
+          if(scope&&configured?.kind==="stremio"){if(configured.builtin)await saveProvider(store,{...configured,enabled:false});else {scoped.rows=scoped.rows.filter(row=>row.id!==part);await writeDeviceRecord(scopeKey(scope),scoped);}return ok();}
           if(part===libraryProvider.id)store.providers=store.providers.map(item=>item.id===part?{...item,enabled:false}:item);
           else {
             store.providers=store.providers.filter(item=>item.id!==part);
@@ -152,9 +191,10 @@ export function installBrowserApi() {
       store=currentStore();
       switch(action){
         case "family": return Response.json(await family.request(body,store.profiles,signal));
+        case "provider-account":return Response.json(await providerAccount(body,store));
         case "resolve": {
           if(!request.headers.get("accept")?.includes("application/x-ndjson"))
-            return Response.json(await sources.resolve(body,signal,family.mediaSession(),store.providers));
+            return Response.json(await sources.resolve(body,signal,family.mediaSession(),providersFor(store)));
           const encoder=new TextEncoder();
           let cancelled=false;
           const stream=new ReadableStream({
@@ -162,7 +202,7 @@ export function installBrowserApi() {
               const send=(update:unknown)=>{
                 if(!cancelled&&!signal.aborted)controller.enqueue(encoder.encode(JSON.stringify(update)+"\n"));
               };
-              void sources.resolve(body,signal,family.mediaSession(),store.providers,early=>send({sources:early,errors:[],done:false}))
+              void sources.resolve(body,signal,family.mediaSession(),providersFor(store),early=>send({sources:early,errors:[],done:false}))
                 .then(send).catch(error=>send({error:error.message,done:true})).finally(()=>{if(!cancelled)controller.close();});
             },
             cancel(){cancelled=true;},
@@ -209,19 +249,19 @@ export function installBrowserApi() {
           commit(store);return ok();
         }
         case "addon": {
-          const config=store.providers.find(item=>item.enabled&&item.id===body.provider&&item.kind==="stremio");
+          const config=providersFor(store).find(item=>item.enabled&&item.id===body.provider&&item.kind==="stremio");
           if(!config)return error("Complemento no disponible.");
           return Response.json(await sources.addon(config,body.resource,body.type,body.id,signal,body.extra));
         }
         case "provider": case "provider-url": {
-          const old=store.providers.find(item=>item.id===body.id);
+          const old=providersFor(store).find(item=>item.id===body.id);
           const item={...old,...body} as WebProvider;
           if(item.addonPlatform==="nuvio"||!["stremio","direct"].includes(item.kind))
             return error("Usa un complemento Stremio o un enlace de video HTTPS.");
           if(item.kind==="stremio"){
             const {manifest:_,...validated}=await sources.inspect(item.url,signal);
             store=currentStore();
-            const existing=store.providers.find(config=>config.kind==="stremio"&&config.url===validated.url&&config.id!==item.id);
+            const existing=providersFor(store).find(config=>config.kind==="stremio"&&config.url===validated.url&&config.id!==item.id);
             if(old&&existing)return error(`Ese complemento ya aparece como ${existing.name}.`);
             Object.assign(item,validated,{addonPlatform:"stremio",enabled:true});
             const preset=old??existing??webProviderDefaults.find(config=>config.url===item.url);
@@ -234,25 +274,24 @@ export function installBrowserApi() {
             item.url=httpsUrl(item.url)?.href||"";
             if(!item.url||!item.name||!item.mediaKey)return error("Escribe un enlace HTTPS, el nombre y la clave del título.");
           }
-          store.providers=[...store.providers.filter(config=>config.id!==item.id),item];
-          commit(store);return ok();
+          await saveProvider(store,item);return ok();
         }
         case "provider-toggle": case "provider-priority": {
-          let item=store.providers.find(config=>config.id===body.id);
+          let item=providersFor(store).find(config=>config.id===body.id);
           if(!item)return error("No se encontró el conector.");
           if(action==="provider-toggle"){
             if(body.enabled&&item.kind==="stremio"){
               const checkedUrl=item.url;
               const {manifest:_,name:__,...validated}=await sources.inspect(checkedUrl,signal);
               store=currentStore();
-              item=store.providers.find(config=>config.id===body.id);
+              item=providersFor(store).find(config=>config.id===body.id);
               if(!item||item.url!==checkedUrl)return error("La fuente cambió mientras se comprobaba.");
               Object.assign(item,validated);
             }
             item.enabled=!!body.enabled;
           }
           else item.priority=Math.max(0,Math.min(10,Number(body.priority)||0));
-          commit(store);return ok();
+          await saveProvider(store,item);return ok();
         }
         case "subtitles": {
           const address=httpsUrl(body.url);

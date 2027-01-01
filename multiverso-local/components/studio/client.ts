@@ -1,4 +1,6 @@
 import type {Source} from "@/lib/types";
+import {familyRequest} from "@/lib/luma/family-client";
+import {providerChanges,sameProviderMap,type ProviderMap} from "@/lib/luma/provider-sync";
 
 export type SourceRequest={
   key:string;
@@ -39,4 +41,27 @@ export async function resolveFast(body:SourceRequest,onSources:(sources:Source[]
 export function currentSources(sources:Source[]){
  const minimum=Date.now()+5000;
  return sources.filter(source=>!source.http?.expiresAt||source.http.expiresAt>minimum);
+}
+
+const providerSyncs=new Map<string,Promise<boolean>>();
+export function syncAccountProviders(profile:string,importLegacy=false){
+ const pending=providerSyncs.get(profile);if(pending)return pending;
+ const task=(async()=>{
+   let local=await api("provider-account",{profile,operation:"read"}) as {current:ProviderMap;baseline:ProviderMap};
+   const initial=local.current;
+   if(importLegacy&&!Object.keys(local.current).length&&!Object.keys(local.baseline).length){
+     let remote:ProviderMap|undefined;
+     try{remote=(await familyRequest("providers-sync",{profileId:profile,changes:{}})).providers;}catch{
+       local=await api("provider-account",{profile,operation:"read",importLegacy:true});
+       return !sameProviderMap(initial,local.current);
+     }
+     if(remote&&!Object.keys(remote).length)local=await api("provider-account",{profile,operation:"read",importLegacy:true});
+   }
+   const result=await familyRequest("providers-sync",{profileId:profile,changes:providerChanges(local.current,local.baseline)});
+   if(!result.providers)return false;
+   const changed=!sameProviderMap(initial,result.providers);
+   const applied=await api("provider-account",{profile,operation:"apply",expected:local.current,providers:result.providers});
+   return Boolean(applied.applied&&changed);
+ })().finally(()=>providerSyncs.delete(profile));
+ providerSyncs.set(profile,task);return task;
 }

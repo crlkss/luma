@@ -12,6 +12,34 @@ final class MobileProviders {
     private static final String LIBRARY_ID="85987d65-2323-4289-9410-e6ee84dcac18";
     private static final Set<String> OLD_LIBRARY_IDS=Set.of("943f5671-9627-433f-87db-1f11b8bb4207","943f5671-9627-433f-87db-1f11b8bb4208");
     private final Services app;
+    private volatile String scope="";
+    void selectProfile(String profile,boolean cloud,boolean locked){scope=locked?"!locked":cloud?profile:"";}
+    private String bucket(String kind){return scope.isEmpty()||!"stremio".equals(kind)?"providers":"providers:"+scope;}
+    private String vaultKey(String bucket,String id){return bucket.equals("providers")?"provider:"+id:bucket+":"+id;}
+    private JSONObject syncMap(String bucket) throws Exception {
+        JSONObject map=new JSONObject();JSONArray rows=app.store.list(bucket);
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);String id=row.optString("id"),url=app.vault.get(vaultKey(bucket,id));
+            if(!"stremio".equals(row.optString("kind"))||url.isBlank()||!url.startsWith("https://")||!url.contains("/manifest.json"))continue;
+            JSONObject value=new JSONObject().put("id",id).put("kind","stremio").put("name",row.optString("name")).put("url",url).put("enabled",row.optBoolean("enabled")).put("priority",row.optInt("priority",5));
+            if(row.has("addonPlatform"))value.put("addonPlatform",row.getString("addonPlatform"));if(row.has("addonTmdbStreams"))value.put("addonTmdbStreams",row.getBoolean("addonTmdbStreams"));map.put(id,value);
+        }return map;
+    }
+    private boolean equal(JSONObject a,JSONObject b){try{if(a.length()!=b.length())return false;for(Iterator<String> keys=a.keys();keys.hasNext();){String key=keys.next();JSONObject x=a.optJSONObject(key),y=b.optJSONObject(key);if(x==null||y==null||!x.optString("id").equals(y.optString("id"))||!x.optString("name").equals(y.optString("name"))||!x.optString("url").equals(y.optString("url"))||x.optBoolean("enabled")!=y.optBoolean("enabled")||x.optInt("priority")!=y.optInt("priority")||!x.optString("addonPlatform").equals(y.optString("addonPlatform"))||!x.optString("addonTmdbStreams").equals(y.optString("addonTmdbStreams")))return false;}return true;}catch(Exception e){return false;}}
+    synchronized JSONObject account(JSONObject body) throws Exception {
+        String profile=body.getString("profile");if(!app.together.isUnlocked(profile))throw new IllegalArgumentException("Abre tu perfil con su PIN.");
+        String target="providers:"+profile,baseKey="provider-sync-base:"+profile;String old=app.vault.get(baseKey);JSONObject baseline=old.isBlank()?new JSONObject():new JSONObject(old);
+        if("read".equals(body.optString("operation"))){
+            if(body.optBoolean("importLegacy")&&syncMap(target).length()==0&&baseline.length()==0&&app.vault.get("provider-sync-legacy-owner").isBlank()){
+                JSONObject legacy=syncMap("providers");for(Iterator<String> it=legacy.keys();it.hasNext();){String id=it.next();JSONObject row=new JSONObject(legacy.getJSONObject(id).toString());app.vault.put(vaultKey(target,id),row.getString("url"));row.remove("url");app.store.put(target,id,row);}if(legacy.length()>0)app.vault.put("provider-sync-legacy-owner",profile);
+            }return new JSONObject().put("current",syncMap(target)).put("baseline",baseline);
+        }
+        if(!"apply".equals(body.optString("operation")))throw new IllegalArgumentException("Operación inválida");
+        JSONObject remote=body.getJSONObject("providers"),current=syncMap(target);if(!equal(current,body.getJSONObject("expected")))return new JSONObject().put("applied",false);
+        for(Iterator<String> keys=remote.keys();keys.hasNext();){String id=keys.next();JSONObject value=remote.getJSONObject(id);if(!id.matches("[a-zA-Z0-9_-]{1,100}")||!id.equals(value.optString("id"))||!"stremio".equals(value.optString("kind")))throw new IllegalArgumentException("Fuente inválida");Net.https(value.getString("url"));}
+        for(Iterator<String> keys=current.keys();keys.hasNext();){String id=keys.next();if(!remote.has(id)){app.store.put(target,id,null);app.vault.put(vaultKey(target,id),"");}}
+        for(Iterator<String> keys=remote.keys();keys.hasNext();){String id=keys.next();JSONObject value=new JSONObject(remote.getJSONObject(id).toString());app.vault.put(vaultKey(target,id),value.getString("url"));value.remove("url");app.store.put(target,id,value);}
+        app.vault.put(baseKey,remote.toString());return new JSONObject().put("applied",true);
+    }
     private final JSONArray presets;
     private final JSONObject mediaLibrary;
     private final JSONObject episodeAliases;
@@ -69,6 +97,7 @@ final class MobileProviders {
             rows.put(preset.getString("id"),preset);
         }
         JSONArray saved = app.store.list("providers");
+        if(!scope.isEmpty()) {JSONArray combined=new JSONArray();for(int i=0;i<saved.length();i++){JSONObject row=saved.getJSONObject(i);if(!"stremio".equals(row.optString("kind")))combined.put(row);}if(!scope.equals("!locked")){JSONArray scoped=app.store.list("providers:"+scope);for(int i=0;i<scoped.length();i++)combined.put(scoped.getJSONObject(i));}saved=combined;}
         for (int i=0;i<saved.length();i++) {
             JSONObject record = saved.getJSONObject(i);
             String id = record.getString("id");
@@ -80,12 +109,17 @@ final class MobileProviders {
                 rows.put(id,library);
                 continue;
             }
-            String encrypted = app.vault.get("provider:"+id);
+            String encrypted = app.vault.get(vaultKey(bucket(record.optString("kind")),id));
             if (!encrypted.isBlank()) record.put("url",encrypted);
             else if (rows.containsKey(id)) record.put("url",rows.get(id).optString("url"));
+            if(rows.containsKey(id)){
+                JSONObject merged=new JSONObject(rows.get(id).toString());
+                for(Iterator<String> keys=record.keys();keys.hasNext();){String key=keys.next();merged.put(key,record.get(key));}
+                record=merged;
+            }
             rows.put(id,record);
         }
-        for (int i=0;i<Sources.SLOTS;i++) {
+        for (int i=0;scope.isEmpty()&&i<Sources.SLOTS;i++) {
             String address = app.vault.get(Sources.addressKey(i));
             if (address.isBlank() || rows.values().stream().anyMatch(row->address.equals(row.optString("url")))) continue;
             String id = "legacy-"+i;
@@ -113,8 +147,8 @@ final class MobileProviders {
                 change("provider-toggle",new JSONObject().put("id",id).put("enabled",false));
                 return;
             }
-            app.store.put("providers",id,null);
-            app.vault.put("provider:"+id,"");
+            String bucket=bucket(find(id).optString("kind"));app.store.put(bucket,id,null);
+            app.vault.put(vaultKey(bucket,id),"");
             if (id.startsWith("legacy-")) app.store.put("provider-removed",id,new JSONObject());
             return;
         }
@@ -158,9 +192,9 @@ final class MobileProviders {
             } else Net.https(url);
             record.put("url",url).put("enabled",true);
         }
-        app.vault.put("provider:"+id,record.optString("url"));
+        String bucket=bucket(record.optString("kind"));app.vault.put(vaultKey(bucket,id),record.optString("url"));
         record.remove("url");
-        app.store.put("providers",id,record);
+        app.store.put(bucket,id,record);
     }
 
     JSONObject addon(JSONObject body) throws Exception {
