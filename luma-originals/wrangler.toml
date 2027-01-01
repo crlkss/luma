@@ -1,0 +1,11 @@
+name = "luma-originals"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-31"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "LIBRARY"
+bucket_name = "luma-originals-private"
+
+[observability]
+enabled = false
