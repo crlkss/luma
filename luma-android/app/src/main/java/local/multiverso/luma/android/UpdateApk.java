@@ -123,9 +123,15 @@ final class UpdateApk {
         PackageManager manager=context.getPackageManager();
         PackageInfo current=manager.getPackageInfo(context.getPackageName(),flags);
         PackageInfo archive=manager.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
+        // Some TV firmware does not populate SigningInfo for an APK queried from cache.
+        // Ask the legacy package parser only when certificate data is missing.
+        if(Build.VERSION.SDK_INT>=28&&(archive==null||!hasSigners(current)||!hasSigners(archive))){
+            current=manager.getPackageInfo(context.getPackageName(),PackageManager.GET_SIGNATURES);
+            archive=manager.getPackageArchiveInfo(apk.getAbsolutePath(),PackageManager.GET_SIGNATURES);
+        }
         if(archive==null||!current.packageName.equals(archive.packageName))
             throw new ReleaseMismatch("Android no pudo reconocer el APK descargado como Luma.");
-        if(version(archive)!=release.code()||!release.name().equals(archive.versionName)||version(archive)<=version(current))
+        if(version(archive)!=release.code()||(archive.versionName!=null&&!release.name().equals(archive.versionName))||version(archive)<=version(current))
             throw new ReleaseMismatch("La versión del APK no corresponde a Luma "+release.name()+". Se buscará de nuevo la actualización.");
         Signature[] installed=signers(current),downloaded=signers(archive);
         if(installed==null||installed.length==0||downloaded==null||
@@ -138,8 +144,17 @@ final class UpdateApk {
         return Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
     }
 
+    private static boolean hasSigners(PackageInfo info){
+        Signature[] certificates=signers(info);return certificates!=null&&certificates.length>0;
+    }
+
     @SuppressWarnings("deprecation")
     private static Signature[] signers(PackageInfo info){
-        return Build.VERSION.SDK_INT>=28&&info.signingInfo!=null?info.signingInfo.getApkContentsSigners():info.signatures;
+        if(info==null)return null;
+        if(Build.VERSION.SDK_INT>=28&&info.signingInfo!=null){
+            Signature[] certificates=info.signingInfo.getApkContentsSigners();
+            if(certificates!=null&&certificates.length>0)return certificates;
+        }
+        return info.signatures;
     }
 }
