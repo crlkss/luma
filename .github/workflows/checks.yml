@@ -28,3 +28,13 @@ jobs:
         working-directory: multiverso-local
       - run: npm run check
         working-directory: multiverso-local
+      - run: npm audit --audit-level=high
+        working-directory: multiverso-local
+      - run: npm audit --audit-level=high
+        working-directory: multiverso-local/desktop/app
+      - run: npm audit --audit-level=high
+        working-directory: luma-android
+      - run: npm audit --audit-level=high
+        working-directory: luma-web
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: node --test luma-web/media-gateway/gateway.test.mjs
