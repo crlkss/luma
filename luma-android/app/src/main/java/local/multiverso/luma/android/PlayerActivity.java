@@ -958,18 +958,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         if(state==Player.STATE_READY){
             playbackTrace("buffer_ready");
             int generation=sourceGeneration;
-            if(nuveNotice(selectedSource(),player.getDuration())){
-                if(!providerNotice){
-                    providerNotice=true;
-                    boolean autoplay=player.getPlayWhenReady();
-                    player.pause();
-                    playbackFailure="Nuve+ envió un aviso en lugar del video. Revisa el límite de reproducción.";
-                    handler.post(()->{
-                        if(player!=null&&!stopped&&generation==sourceGeneration)recover(sourceStartPosition,autoplay);
-                    });
-                }
-                return;
-            }
+            if(rejectShortSource())return;
             handler.post(()->checkTracks(generation));
             requestSegments();
         }
@@ -1066,7 +1055,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         }
     };
     @Override public void onRenderedFirstFrame(){
-        if(providerNotice)return;
+        if(rejectShortSource())return;
         handler.removeCallbacks(startupTimeout);
         boolean first=!rendered;
         if(first)playbackTrace("first_frame");
@@ -1155,10 +1144,24 @@ public final class PlayerActivity extends Activity implements Player.Listener {
         source=next;skipExternalSubtitles=false;load(position,autoplay);return true;
     }
 
-    static boolean nuveNotice(JSONObject source,long durationMs){
-        if(durationMs<=0||durationMs>25000||!isNuve(source))return false;
-        return source.optLong("sizeBytes")>=100L*1024*1024||
-            java.util.regex.Pattern.compile("(?i)\\b[0-9]+(?:[.,][0-9]+)?\\s*(?:GB|GiB)\\b").matcher(source.optString("name")).find();
+    private boolean rejectShortSource(){
+        if(providerNotice)return true;
+        if(player==null||!shortSource(player.getDuration()))return false;
+        providerNotice=true;
+        int generation=sourceGeneration;
+        boolean autoplay=player.getPlayWhenReady();
+        player.pause();
+        playbackFailure="La fuente devolvió un clip de aviso en lugar del título.";
+        handler.post(()->{
+            if(player!=null&&!stopped&&generation==sourceGeneration)recover(sourceStartPosition,autoplay);
+        });
+        return true;
+    }
+
+    private boolean shortSource(long durationMs){
+        JSONObject metadata=media.optJSONObject("playbackEpisode");
+        double expectedMinutes=metadata==null?media.optDouble("runtime",0):metadata.optDouble("runtime",media.optDouble("runtime",0));
+        return !live&&durationMs>0&&durationMs<60000&&!(expectedMinutes>0&&expectedMinutes<=1);
     }
 
     private static boolean isNuve(JSONObject source){
@@ -1350,7 +1353,7 @@ public final class PlayerActivity extends Activity implements Player.Listener {
     private void save(boolean force){
         if(media!=null&&media.optBoolean("live"))return;
         if(providerNotice)return;
-        if(player==null||!rendered||media.optLong("id")<=0||player.getDuration()<=0)return;
+        if(player==null||!rendered||media.optLong("id")<=0||player.getDuration()<=0||shortSource(player.getDuration()))return;
         long now=SystemClock.elapsedRealtime();
         if(!force&&(stopped||now-lastSaved<3000))return;
         lastSaved=now;

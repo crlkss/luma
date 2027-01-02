@@ -1,7 +1,12 @@
 {
-  "latest": "1.0.59",
-  "updatedAt": "2027-01-01T05:23:00.389Z",
+  "latest": "1.0.60",
+  "updatedAt": "2027-01-02T02:39:53.645Z",
   "versions": {
+    "1.0.60": [
+      "Detecta y descarta clips de aviso de menos de un minuto durante la selección de fuentes.",
+      "Prueba los metadatos antes de abrir el reproductor externo en iPhone.",
+      "Luma Originals está disponible para bibliotecas privadas y sincroniza el acceso por perfil."
+    ],
     "1.0.59": [
       "APK de Fire TV compatible con ARM de 32 y 64 bits.",
       "Se comprueba la versión exacta y se recupera automáticamente de archivos de actualización incompatibles.",

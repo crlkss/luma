@@ -25,6 +25,8 @@ export type OpenHls = (options:{
 export type MediaAdapter = (input:{
   source: Source;
   file?: File;
+  expectedDuration?: number;
+  live?: boolean;
   video: HTMLVideoElement;
   resume: number;
   audioLanguages: string[];

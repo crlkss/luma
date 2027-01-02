@@ -1,4 +1,5 @@
 import type {Media,Progress} from "@/lib/types";
+import {expectedDuration,isShortSource} from "@/lib/source-duration.cjs";
 import type {ExternalPlayer} from "./external-player";
 
 const prefix="luma:external-session:";
@@ -40,6 +41,7 @@ export function parseExternalReturn(address:string,lookup:(id:string)=>ExternalS
   const seconds=position!==null&&position.trim()!==""?Number(position):NaN;
   const reported=Number(params.get("duration"));
   const duration=reported>0&&reported<=86400?reported:session.duration;
+  if(isShortSource(duration,expectedDuration(session.media),session.media.live))return {session,status:"error"};
   if(status!=="error"&&!session.media.live&&Number.isFinite(seconds)&&seconds>=0&&duration&&duration>0&&seconds<=duration+2){
     const [,,season,episode]=session.key.split(":");
     record={key:session.key,media:session.media,platform:session.media.platform,season:season===undefined?undefined:Number(season),episode:episode===undefined?undefined:Number(episode),duration,seconds:Math.min(seconds,duration),updatedAt:new Date().toISOString()};

@@ -1,6 +1,6 @@
 import {Input,BlobSource,MATROSKA,WEBM,MP4,Output,Mp4OutputFormat,NullTarget,
   AudioSampleSource,EncodedAudioPacketSource,EncodedVideoPacketSource,EncodedPacketSink,UnsupportedInputFormatError} from "mediabunny";
-import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
+import {isShortSource,TOO_SHORT_MESSAGE} from "@/lib/source-duration.cjs";
 import type {MediaAdapter} from "@/components/media-adapter";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
 import {boundedMediaSource,NativePlaybackRequired,WebMediaReadError} from "./bounded-media-source";
@@ -31,7 +31,7 @@ function update(buffer:SourceBuffer,signal:AbortSignal,operation:()=>void){
   });
 }
 
-export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLanguages,audioPreference,audioTrack,signal,onError,diagnose})=>{
+export const remuxMatroska:MediaAdapter=async ({source,file,expectedDuration,live,video,resume,audioLanguages,audioPreference,audioTrack,signal,onError,diagnose})=>{
   if(signal.aborted)throw signal.reason;
   const input=new Input({
     formats:[MATROSKA,WEBM,MP4],
@@ -71,7 +71,7 @@ export const remuxMatroska:MediaAdapter=async ({source,file,video,resume,audioLa
     ]);
     const duration=metadataDuration??Infinity;
     diagnose?.("VIDEO-CODEC",videoConfig?.codec?.match(/^[\w.-]{1,90}$/)?.[0]||"desconocido");
-    if(nuveNotice(source,duration))throw Error(nuveNoticeMessage);
+    if(!file&&isShortSource(duration,expectedDuration,live))throw Error(TOO_SHORT_MESSAGE);
     if(!file&&format===MP4&&source.webPlayback==="matroska"&&!soundTracks.length&&duration>0&&duration<=10&&
       (source.providerId==="943f5671-9627-433f-87db-1f11b8bb4212"||/^nuve debrid\b/i.test(source.provider||""))){
       diagnose?.("FUENTE-AVISO");

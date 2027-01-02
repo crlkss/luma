@@ -19,6 +19,36 @@ function start(source,options={}){
  });
 }
 
+test('a fast 15-second provider notice cannot win the HTTP source race',async()=>{
+ const notice={...direct,url:'http://127.0.0.1/notice.mp4'};
+ const full={...direct,url:'http://127.0.0.1/full.mp4'};
+ const outcomes=[];
+ const race=start(notice,{
+   position:{source:notice,mediaId:32,expectedDuration:2400},
+   inspect:async(_,signal,source)=>{
+     await wait(source===notice?5:80,undefined,{signal});
+     return {...video(),format:{duration:source===notice?15:2400}};
+   },
+   log:(outcome,source)=>outcomes.push([outcome,source.url]),
+ });
+ race.add([notice,full]);race.seal();
+ assert.equal((await race.result).source,full);
+ assert.ok(outcomes.some(([outcome,url])=>outcome==='short-source'&&url===notice.url));
+});
+
+test('duration validation rejects notice clips while preserving real short films and live streams',()=>{
+ const {isShortSource,expectedDuration}=require('../lib/source-duration.cjs');
+ assert.equal(isShortSource(15,2400),true);
+ assert.equal(isShortSource(59,undefined),true);
+ assert.equal(isShortSource(60,2400),false);
+ assert.equal(isShortSource(15,30),false);
+ assert.equal(isShortSource(15,2400,true),false);
+ assert.equal(isShortSource(Infinity,2400),false);
+ assert.equal(isShortSource(NaN,2400),false);
+ assert.equal(isShortSource(0,2400),false);
+ assert.equal(expectedDuration({type:'tv',runtime:45,playbackEpisode:{runtime:24}}),1440);
+ assert.equal(expectedDuration({type:'movie',runtime:95}),5700);
+});
 test('startup prefers a sustainable known transfer when resolution and audio are equivalent',async()=>{
  const alternative={...direct,url:'http://127.0.0.1/another.mkv'};
  const race=start(direct,{health:source=>({margin:source===direct ? .88 : 1.8}),

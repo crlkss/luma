@@ -6,6 +6,8 @@ import {readSeriesTracks,preferredTrack} from "@/components/series-tracks";
 import {readTrackSettings,resolveTrackSettings} from "@/components/TrackSettings";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
 import type {Source} from "@/lib/types";
+import {expectedDuration} from "@/lib/source-duration.cjs";
+import {probeSourceDuration} from "./source-validation";
 import {externalPlayerLink,externalPlayerNames,externalPlayerOptions,externalPlayerStores,type ExternalPlayer} from "./external-player";
 import {createExternalSession,externalCallbackUrl,type ExternalReturn} from "./external-session";
 
@@ -35,11 +37,23 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
   const timeout=useRef<number|undefined>(undefined);
   const progressCallback=useRef(onProgress);progressCallback.current=onProgress;
   const nextRef=useRef(nextEpisode);nextRef.current=nextEpisode;
+  const [validated,setValidated]=useState<Record<string,"valid"|"short"|"unknown">>({});
+  const expected=expectedDuration(media);
   const candidates=useMemo(()=>sources.filter(source=>{
-    if(source.kind==="torrent"||Object.keys(source.webRequestHeaders??{}).length)return false;
+    if(source.kind==="torrent"||Object.keys(source.webRequestHeaders??{}).length||validated[source.url]==="short")return false;
     try{externalPlayerLink("outplayer",source.url,media.title,resume);return true;}catch{return false;}
-  }),[sources,media.title,resume]);
-  const source=candidates.find(item=>item.id===selectedSource)||candidates.find(item=>item.id===preferredSourceId)||candidates[0];
+  }),[sources,media.title,resume,validated]);
+  const candidate=candidates.find(item=>item.id===selectedSource)||candidates.find(item=>item.id===preferredSourceId)||candidates[0];
+  const source=candidate&&(media.live||validated[candidate.url])?candidate:undefined;
+  useEffect(()=>{
+    if(!candidate||media.live||validated[candidate.url])return;
+    const abort=new AbortController();
+    const url=candidate.url;
+    void probeSourceDuration(url,expected,abort.signal).then(result=>{
+      if(!abort.signal.aborted)setValidated(previous=>({...previous,[url]:result}));
+    });
+    return()=>abort.abort();
+  },[candidate?.url,expected,media.live,validated]);
   const subtitleTracks=useMemo(()=>[...new Map([...(source?.subtitles??[]),...remoteSubs].map(track=>[track.url,track])).values()].filter(track=>{
     try{const url=new URL(track.url);return url.protocol==="https:"&&!url.username&&!url.password;}catch{return false;}
   }),[source,remoteSubs]);
@@ -100,7 +114,7 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
 
   function launch(player:ExternalPlayer){
     if(!source)return;
-    const duration=episodeProgress?.find(entry=>entry.key===playKey)?.duration||(media.type==="movie"&&media.runtime?media.runtime*60:undefined);
+    const duration=expected||episodeProgress?.find(entry=>entry.key===playKey)?.duration;
     const session=standalone?undefined:createExternalSession(profile,playKey,media,player,duration);
     sessionId.current=session?.id;
     if(standalone&&typeof Notification!=="undefined"&&Notification.permission==="granted"){
@@ -143,8 +157,8 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
         <a href={externalPlayerStores[player]}>Instalar</a>
       </div>)}</div>
     </>}
-    {!source&&(sourcesPending?<p role="status">Buscando fuente…</p>:<p role="alert">No hay enlaces directos disponibles.</p>)}
-    {selection&&(fallback||!source&&!sourcesPending)&&<>
+    {!source&&(candidate?<p role="status">Comprobando duración…</p>:sourcesPending?<p role="status">Buscando fuente…</p>:<p role="alert">{Object.values(validated).includes("short")?"Las fuentes disponibles devolvieron clips de aviso.":"No hay enlaces directos disponibles."}</p>)}
+    {selection&&(fallback||!candidate&&!sourcesPending)&&<>
       {standalone&&returnPermission!=="granted"&&returnPermission!=="unsupported"&&<button type="button" className="external-store" onClick={()=>void enableReturn()}>Activar acceso de regreso a Luma</button>}
       {standalone&&returnPermission==="granted"&&<p>Al terminar, toca la notificación Volver a Luma en el Centro de notificaciones.</p>}
       {returnNotice&&<p role="status" className="external-return-notice">{returnNotice==="Progreso guardado"&&<Check size={16}/>} {returnNotice}</p>}
@@ -152,7 +166,7 @@ export default function ExternalPlayback({media,sources,sourcesPending,resume,on
       {nextEpisode&&<button type="button" className="external-store" onClick={()=>void nextEpisode.play()}><SkipForward size={18}/> Siguiente episodio</button>}
       {onSelectEpisode&&<button type="button" className="external-store" onClick={()=>setEpisodeMenu(value=>!value)}><Film size={18}/> Elegir episodio</button>}
       {episodeMenu&&onSelectEpisode&&<div className="external-episode-picker"><EpisodePicker media={media} playKey={playKey} progress={episodeProgress} onSelect={onSelectEpisode}/></div>}
-      {candidates.length>1&&<label className="external-field">Fuente<select value={source?.id??""} onChange={event=>{setSelectedSource(event.target.value);setFallback(true);}}>{candidates.map(item=><option value={item.id} key={item.id}>{item.provider} · {item.quality?`${item.quality}p` : item.name}</option>)}</select></label>}
+      {candidates.length>1&&<label className="external-field">Fuente<select value={candidate?.id??""} onChange={event=>{setSelectedSource(event.target.value);setFallback(true);}}>{candidates.map(item=><option value={item.id} key={item.id}>{item.provider} · {item.quality?`${item.quality}p` : item.name}</option>)}</select></label>}
       {subtitleTracks.length>0&&<label className="external-field">Subtítulos externos<select value={selectedSubtitle??""} onChange={event=>setManualSubtitle(event.target.value)}><option value="">Sin subtítulo externo</option>{subtitleTracks.map(track=><option value={track.url} key={track.url}>{track.label||track.lang}</option>)}</select></label>}
       <a className="external-store" href={externalPlayerStores[selection]}>Instalar {externalPlayerNames[selection]}</a>
       <button type="button" className="external-store" onClick={changePlayer}>Cambiar reproductor</button>

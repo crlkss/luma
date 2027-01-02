@@ -11,7 +11,7 @@ import {preferredTrack,trackPreference} from "./series-tracks";
 import {loadVideoJS} from "@/lib/videojs-loader";
 import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import {subtitleVtt} from "@/lib/subtitles";
-import {nuveNotice,nuveNoticeMessage} from "@/lib/nuve-notice";
+import {isShortSource,expectedDuration,TOO_SHORT_MESSAGE} from "@/lib/source-duration.cjs";
 import type {HlsPlayback,MediaAdapter,MediaAudioTrack,OpenHls} from "./media-adapter";
 import WebSubtitleMenu,{PlaybackChoice,playbackTrackLabel} from "./WebPlayerTracks";
 import {trackLanguage,trackLanguagePriority} from "@/lib/track-language.cjs";
@@ -171,7 +171,7 @@ export default function Player({
     }
     if(next<0){exhausted.current=true;setSwitchNotice("");setLoading(false);setError(`${reason}. Se agotaron las fuentes disponibles. Puedes elegir otra manualmente en las opciones.`);return;}
     awaitingSource.current="";
-    resumeRef.current=video.current?.currentTime||resumeRef.current;void save();
+    if(playback.current.started)resumeRef.current=video.current?.currentTime||resumeRef.current;void save();
     setSwitchNotice(`${reason}. Cambiando a la siguiente fuente (${next+1}/${sourcesRef.current.length})…`);
     switchTimer.current=setTimeout(()=>{switchTimer.current=null;setLocalUrl("");setSelected(next);},lumaWeb?220:1600);
   }
@@ -243,7 +243,7 @@ export default function Player({
   },[]);
   useEffect(() => {
     const mediaRequest=new AbortController();
-    let cancelled=false,instance:any;let waitingTimer:ReturnType<typeof setTimeout>|undefined;let resumeApplied=false;
+    let cancelled=false,instance:any;let waitingTimer:ReturnType<typeof setTimeout>|undefined;let resumeApplied=false, rejectedDuration=false;
     waitingForTap.current=false;autoplayMuted.current=false;setShowPlayButton(false);
     setError("");setLoading(true);setTracks([]);setText([]);setQuality("auto");setNativeAudio([]);
     setAdaptedAudio([]);setAdaptedAudioId(undefined);setAudioNotice("");
@@ -340,8 +340,9 @@ export default function Player({
           recordDiagnosis("NAVEGADOR-REQUIERE-TOQUE");
         }
         instance.on("loadedmetadata",()=>{
-          if(lumaWeb&&!preparingGateway&&!localMkv&&nuveNotice(source,instance.duration())){
-            instance.pause();setLoading(false);fallbackRef.current(nuveNoticeMessage);return;
+          if(rejectedDuration)return;
+          if(!preparingGateway&&!localMkv&&isShortSource(instance.duration(),expectedDuration(media),media.live)){
+            rejectedDuration=true;playback.current.started=false;instance.pause();recordDiagnosis("FUENTE-AVISO");fallbackRef.current(TOO_SHORT_MESSAGE);return;
           }
           if(!resumeApplied){resumeApplied=true;
             // The local HLS manifest already carries the start position. Seeking
@@ -356,9 +357,10 @@ export default function Player({
           applyAudioPreference();refreshAudio();
           if(playbackPreferences.current.play)instance.play()?.catch(handlePlayFailure);
         });
-        instance.on("loadeddata",()=>setLoading(false));instance.on("playing",()=>{waitingForTap.current=false;setShowPlayButton(false);setLoading(false);playback.current.started=true;playback.current.lastAdvance=Date.now();setSwitchNotice("");});instance.on("waiting",()=>{if(waitingTimer)clearTimeout(waitingTimer);waitingTimer=setTimeout(()=>{if(!cancelled&&!instance.isDisposed()&&instance.readyState()<3)setLoading(true);},900);});
-        instance.on("canplay",()=>{if(waitingTimer)clearTimeout(waitingTimer);setLoading(false);});
+        instance.on("loadeddata",()=>{if(!rejectedDuration)setLoading(false);});instance.on("playing",()=>{if(rejectedDuration){instance.pause();return;}waitingForTap.current=false;setShowPlayButton(false);setLoading(false);playback.current.started=true;playback.current.lastAdvance=Date.now();setSwitchNotice("");});instance.on("waiting",()=>{if(waitingTimer)clearTimeout(waitingTimer);waitingTimer=setTimeout(()=>{if(!cancelled&&!instance.isDisposed()&&instance.readyState()<3)setLoading(true);},900);});
+        instance.on("canplay",()=>{if(rejectedDuration)return;if(waitingTimer)clearTimeout(waitingTimer);setLoading(false);});
         if(lumaWeb&&!localMkv)instance.one("playing",()=>{
+          if(rejectedDuration)return;
           setSourceFailures(previous=>{
             if(!previous[source.id])return previous;
             const healed={...previous};delete healed[source.id];return healed;
@@ -428,7 +430,7 @@ export default function Player({
               resolve(result);
             };
             const loadstart=()=>recordDiagnosis("NATIVO-PETICION",`${Math.round(performance.now()-openedAt)} ms`);
-            const ready=()=>{recordDiagnosis("NATIVO-PRIMER-FOTOGRAMA",`${Math.round(performance.now()-openedAt)} ms`);finish(true);};
+            const ready=()=>{if(rejectedDuration){finish(false);return;}recordDiagnosis("NATIVO-PRIMER-FOTOGRAMA",`${Math.round(performance.now()-openedAt)} ms`);finish(true);};
             const stalled=()=>recordDiagnosis("NATIVO-SIN-DATOS",`${Math.round(performance.now()-openedAt)} ms · readyState ${candidate.readyState} · networkState ${candidate.networkState}`);
             const failed=()=>{
               if(!mediaRequest.signal.aborted){
@@ -447,6 +449,7 @@ export default function Player({
             };
             const metadata=()=>{
               recordDiagnosis("NATIVO-METADATOS",`${Math.round(performance.now()-openedAt)} ms`);
+              if(rejectedDuration){finish(false);return;}
               extend(10000);
             };
             const progress=()=>{
@@ -494,7 +497,7 @@ export default function Player({
         // produce metadata promptly, continue with the range-based remux path.
         const nativeFirst=source.webPlayback==="probe-matroska";
         if(nativeCandidate&&nativeFirst&&await openNative(nativeCandidate))return;
-        if(cancelled||instance.isDisposed())return;
+        if(cancelled||instance.isDisposed()||rejectedDuration)return;
 
         let adapterError:unknown;
         if(preparingGateway)nativeOpening.current=true;
@@ -502,7 +505,7 @@ export default function Player({
         if(cancelled||instance.isDisposed())return;
         const adapted=prepared||(!localUrl&&(localMkv||source.webPlayback)?await mediaAdapter?.({
           source:localMkv?{...source,filename:localMkv.name,provider:"Archivo local",webPlayback:"matroska"}:source,
-          file:localMkv,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
+          file:localMkv,expectedDuration:expectedDuration(media),live:media.live,video:playbackElement instanceof HTMLVideoElement?playbackElement:element,resume:resumeRef.current,audioLanguages,
           audioPreference:seriesTracks.current.audio,
           audioTrack:explicitAudio.current?.source===source.id?explicitAudio.current.id:undefined,
           signal:mediaRequest.signal,onError:message=>fallbackRef.current(message),
@@ -513,7 +516,7 @@ export default function Player({
         if(!adapted&&nativeCandidate&&!triedNative&&(!adapterError||
           adapterError instanceof Error&&adapterError.name==="WebMediaReadError")){
           if(await openNative(nativeCandidate))return;
-          if(cancelled||instance.isDisposed())return;
+          if(cancelled||instance.isDisposed()||rejectedDuration)return;
           throw adapterError||Error("Safari no pudo abrir esta edición. Elige otra fuente.");
         }
         if(adapterError)throw adapterError;

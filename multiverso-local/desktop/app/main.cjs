@@ -664,6 +664,7 @@ function startSourceRace(payload,signal,generation){
 }
 
 async function play(payload){
+ const {isShortSource,TOO_SHORT_MESSAGE}=require('./source-duration.cjs');
 
  clearSubtitleAudioBuffer();
  const generation=++playGeneration;stopMpv();
@@ -864,6 +865,10 @@ async function play(payload){
      if(error.reason?.startsWith("expired")||error.reason?.startsWith("renewal-")||[401,403].includes(error.httpStatus))
        throw new Error(require("./http-media.cjs").recoveryMessage(error));
      throw error;
+   }
+   if(isShortSource(Number(httpPlayback.metadata?.format?.duration),payload.expectedDuration,payload.live)){
+     httpPlayback.release();
+     throw new Error(TOO_SHORT_MESSAGE);
    }
    url=httpPlayback.url;
    if(startup?.http){
@@ -1068,13 +1073,18 @@ async function play(payload){
    publish({phase:'ended'});
  };
 
- socket.on('error',()=>{});socket.on('data',chunk=>{buffer+=chunk.toString();let newline;while((newline=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,newline);buffer=buffer.slice(newline+1);try{const e=JSON.parse(line);if(e.request_id&&pendingCommands.has(e.request_id)){const p=pendingCommands.get(e.request_id);clearTimeout(p.timer);pendingCommands.delete(e.request_id);e.error==='success'?p.resolve(e.data):p.reject(new Error('mpv: '+e.error));}if(generation!==playGeneration)continue;if(e.event==='property-change'){const map={'time-pos':'time','duration':'duration','pause':'paused','track-list':'tracks','paused-for-cache':'buffering','seeking':'seeking','demuxer-cache-duration':'cachedSeconds','audio-delay':'audioDelay','sub-delay':'subDelay','sub-speed':'subSpeed','cache-buffering-state':'bufferPercent','volume':'volume','speed':'speed','mute':'muted','panscan':'panscan','container-fps':'videoFps'};if(e.name==='time-pos'){
+ socket.on('error',()=>{});socket.on('data',chunk=>{buffer+=chunk.toString();let newline;while((newline=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,newline);buffer=buffer.slice(newline+1);try{const e=JSON.parse(line);if(e.request_id&&pendingCommands.has(e.request_id)){const p=pendingCommands.get(e.request_id);clearTimeout(p.timer);pendingCommands.delete(e.request_id);e.error==='success'?p.resolve(e.data):p.reject(new Error('mpv: '+e.error));}if(generation!==playGeneration||failed)continue;if(e.event==='property-change'){const map={'time-pos':'time','duration':'duration','pause':'paused','track-list':'tracks','paused-for-cache':'buffering','seeking':'seeking','demuxer-cache-duration':'cachedSeconds','audio-delay':'audioDelay','sub-delay':'subDelay','sub-speed':'subSpeed','cache-buffering-state':'bufferPercent','volume':'volume','speed':'speed','mute':'muted','panscan':'panscan','container-fps':'videoFps'};if(e.name==='time-pos'){
    if(Number.isFinite(e.data)){
      firstPosition??=e.data;
      if(currentState.phase==='loading'&&e.data>firstPosition+.12)publish({phase:'playing',time:e.data});
      currentState.time=e.data;
    }
    if(Date.now()-lastTimelineUpdate>=180){lastTimelineUpdate=Date.now();publish({});}
+ }else if(e.name==='duration'&&isShortSource(e.data,payload.expectedDuration,payload.live)){
+   failed=true;
+   publish({phase:'error',error:TOO_SHORT_MESSAGE,time:Number(payload.resume)||0,duration:0});
+   expectedExits.add(thisMpv);thisMpv.kill();
+   continue;
  }else if(e.name==='cache-speed'){
    cacheSpeed=e.data;
  }else if(e.name==='audio-params'&&e.data?.samplerate&&!audioReported){

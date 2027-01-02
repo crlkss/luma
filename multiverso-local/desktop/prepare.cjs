@@ -24,6 +24,7 @@ fs.writeFileSync(standaloneEntry,entry.replace('process.chdir(__dirname)',
 fs.cpSync(path.join(root,'.next','static'),path.join(target,'.next','static'),{recursive:true});
 fs.cpSync(path.join(root,'public'),path.join(target,'public'),{recursive:true});
 fs.copyFileSync(path.join(root,'lib','track-language.cjs'),path.join(__dirname,'app','track-language.cjs'));
+fs.copyFileSync(path.join(root,'lib','source-duration.cjs'),path.join(__dirname,'app','source-duration.cjs'));
 fs.copyFileSync(path.join(root,'lib','http-health.cjs'),path.join(__dirname,'app','http-health.cjs'));
 fs.copyFileSync(path.join(root,'lib','http-source.cjs'),path.join(__dirname,'app','http-source.cjs'));
 fs.copyFileSync(path.join(root,'lib','racing.cjs'),path.join(__dirname,'app','racing.cjs'));

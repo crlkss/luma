@@ -694,7 +694,7 @@ function StudioContent({web=false}:{web?:boolean}={}) {
       let earlyStarted=false;
       let candidates:Source[]=[];
       const episode=pickedEpisode??(nextKey===key?next:episodes.find(item=>selected?.id===m.id&&item.season_number===s&&item.episode_number===ep));
-      const playbackMedia={...m,imdb:full.imdb,tmdbId:full.tmdbId??m.tmdbId,originalLanguage:full.originalLanguage??m.originalLanguage,originalTitle:full.originalTitle??m.originalTitle,seasons:full.seasons??m.seasons,platform:playbackPlatform,playbackEpisode:episode};
+      const playbackMedia={...m,runtime:full.runtime??m.runtime,imdb:full.imdb,tmdbId:full.tmdbId??m.tmdbId,originalLanguage:full.originalLanguage??m.originalLanguage,originalTitle:full.originalTitle??m.originalTitle,seasons:full.seasons??m.seasons,platform:playbackPlatform,playbackEpisode:episode};
       const prepared=preparedEpisode.current;
       if(prepared&&prepared.key!==key){prepared.abort.abort();preparedEpisode.current=null;}
       const preparedSources=prepared?.key===key&&prepared.sources ? currentSources(prepared.sources) : [];

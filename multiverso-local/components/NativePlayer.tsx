@@ -9,6 +9,7 @@ import TrackList from "./TrackList";
 import {readTrackSettings,resolveTrackSettings} from "./TrackSettings";
 import { trackLabel, trackLanguage, matchesTrackLanguage } from "@/lib/track-language.cjs";
 import { playbackSourceLabel } from "@/lib/luma/playback-labels";
+import {expectedDuration,isShortSource} from "@/lib/source-duration.cjs";
 import LumaRoomChat from "./LumaRoomChat";
 import {ChevronRight,Minus,Square} from "lucide-react";
 import NextEpisodeButton from "./NextEpisodeButton";
@@ -45,7 +46,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    return {pip:!!initial?.pip,fullscreen:!!initial?.fullscreen,phase:'resolving',time:resume};
  }),[index,setIndex]=useState(0),[retry,setRetry]=useState(0),[fileIdx,setFileIdx]=useState<number|undefined>(),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null),latest=useRef<any>({time:resume}),lastSave=useRef(0),lastSavedPosition=useRef(""),queue=useRef(Promise.resolve()),resumeAt=useRef(resume),callback=useRef(onProgress);callback.current=onProgress;
- function save(){if(media.live)return queue.current;const s=latest.current;if(!["playing","paused","ended"].includes(s.phase)||!(s.duration>0)||!Number.isFinite(s.time))return queue.current;const position=Math.max(0,Math.min(s.time,s.duration));const stamp=playKey+":"+Math.round(position)+":"+JSON.stringify(s.playbackFacts??null);if(lastSavedPosition.current===stamp)return queue.current;lastSavedPosition.current=stamp;const parts=playKey.split(':');const record={key:playKey,platform:media.platform,seconds:position,duration:s.duration,media,playback:s.playbackFacts,updatedAt:new Date().toISOString(),season:parts[2]?Number(parts[2]):undefined,episode:parts[3]?Number(parts[3]):undefined};callback.current?.(record);queue.current=queue.current.then(async()=>{const r=await fetch('/api/progress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...record,profile}),keepalive:true});if(!r.ok)throw new Error('No se pudo guardar el progreso');}).catch(()=>{if(lastSavedPosition.current===stamp)lastSavedPosition.current='';});return queue.current;}
+ function save(){if(media.live)return queue.current;const s=latest.current;if(!["playing","paused","ended"].includes(s.phase)||!(s.duration>0)||isShortSource(s.duration,expectedDuration(media),media.live)||!Number.isFinite(s.time))return queue.current;const position=Math.max(0,Math.min(s.time,s.duration));const stamp=playKey+":"+Math.round(position)+":"+JSON.stringify(s.playbackFacts??null);if(lastSavedPosition.current===stamp)return queue.current;lastSavedPosition.current=stamp;const parts=playKey.split(':');const record={key:playKey,platform:media.platform,seconds:position,duration:s.duration,media,playback:s.playbackFacts,updatedAt:new Date().toISOString(),season:parts[2]?Number(parts[2]):undefined,episode:parts[3]?Number(parts[3]):undefined};callback.current?.(record);queue.current=queue.current.then(async()=>{const r=await fetch('/api/progress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...record,profile}),keepalive:true});if(!r.ok)throw new Error('No se pudo guardar el progreso');}).catch(()=>{if(lastSavedPosition.current===stamp)lastSavedPosition.current='';});return queue.current;}
  const startupToken=useRef<string|undefined>(undefined);
  const startupCause=useRef("initial");
  const closing=useRef(false);
@@ -103,7 +104,7 @@ export default function NativePlayer({media,sources,profile,playKey,resume,onClo
    const resolving={phase:'resolving',time:resumeAt.current,pip:!!initial?.pip,fullscreen:!!initial?.fullscreen};
    latest.current=resolving;
    setState(resolving);
-   void bridge.play({engine,automatic,startupCause:startupCause.current,startupToken:token,sourcesPending:automatic&&sourcesPending,mediaId:media.id,
+   void bridge.play({engine,automatic,startupCause:startupCause.current,startupToken:token,sourcesPending:automatic&&sourcesPending,mediaId:media.id,expectedDuration:expectedDuration(media),live:media.live,
      ...(media.type==='tv'?{season:seasonNumber,episode:episodeNumber,previous:previousPoint,next:nextPoint}:{}),
      alternativeIds:startupCandidates().map(source=>source.id),
      source:{...sources[index],...(fileIdx!==undefined?{fileIdx}:{})},

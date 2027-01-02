@@ -1,5 +1,6 @@
 const {createPool,createRace,adaptiveBudget}=require('./racing.cjs');
 const {key}=require('./verification-cache.cjs');
+const {isShortSource,TOO_SHORT_MESSAGE}=require('./source-duration.cjs');
 const {trackLanguage,trackLanguagePriority}=require('./track-language.cjs');
 
 const budget=23000; // Existing maximum for GoStorm metadata.
@@ -82,6 +83,8 @@ exports.start=function start({position,signal,cache,health=()=>({}),resolvePeer,
      }else{
        progress.verifying();
        metadata=await inspect(source.url,task,source);
+       if(isShortSource(Number(metadata?.format?.duration),position.expectedDuration,position.live))
+         throw Object.assign(new Error(TOO_SHORT_MESSAGE),{reason:'short-source',incompatible:true});
        if(!metadata?.streams?.some(track=>track.codec_type==='video')){
          throw Object.assign(new Error('No video track'),{incompatible:true});
        }

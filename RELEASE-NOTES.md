@@ -1,3 +1,9 @@
+# Luma 1.0.60 · Android, Android TV, Windows y Web
+
+- Detecta y descarta clips de aviso de menos de un minuto durante la selección de fuentes.
+- Prueba los metadatos antes de abrir el reproductor externo en iPhone.
+- Luma Originals está disponible para bibliotecas privadas y sincroniza el acceso por perfil.
+
 # Luma 1.0.59 · Android, Android TV, Windows y Web
 
 - APK de Fire TV compatible con ARM de 32 y 64 bits.

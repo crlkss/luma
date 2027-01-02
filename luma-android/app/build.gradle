@@ -23,8 +23,8 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         minSdk 26
         targetSdk 35
-        versionCode 1000152
-        versionName '1.0.59'
+        versionCode 1000153
+        versionName '1.0.60'
         ndk { abiFilters.addAll(requestedAbis ? requestedAbis : supportedAbis) }
         buildConfigField 'String', 'UPDATE_FEED_URL', groovy.json.JsonOutput.toJson(updateFeed)
     }

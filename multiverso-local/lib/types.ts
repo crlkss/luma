@@ -30,7 +30,7 @@ export type Media = {
   episodes?: Episode[];
   live?: boolean;
   liveChannel?:{providerId:string;providerName?:string;channelId:string;channelType:string};
-  playbackEpisode?: Pick<Episode,"name"|"overview"|"season_number"|"episode_number">;
+  playbackEpisode?: Pick<Episode,"name"|"overview"|"season_number"|"episode_number"|"runtime">;
 };
 export type Episode = {
   id: number;
